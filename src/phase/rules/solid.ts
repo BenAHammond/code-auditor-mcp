@@ -611,8 +611,7 @@ const throwingOverrideSubstitution: RuleDefinition<typeof THROWING_OVERRIDE_NEED
 
     for (const cls of classes) {
       if (!cls.extends) continue;
-      // Parent resolution is within-file, matching the old analyzer
-      // (`adapter.extractClasses(ast)` over one file's AST).
+      // Parent resolution is within-file.
       const parent = classes.find((c) => c.file === cls.file && c.name === cls.extends);
       if (!parent) continue;
       const parentMethods = new Map(parent.methods.map((m) => [m.name, m]));

@@ -14,7 +14,7 @@
  */
 
 import { lengthToPx } from '../../core/cssValues.js';
-import { BUILT_IN_TAILWIND_TOKENS } from '../../facts/styles.js';
+import { BUILT_IN_TAILWIND_TOKENS } from '../../config/defaults.js';
 
 /** The minimal token shape `buildDeclaredScale` needs. */
 export interface StyleTokenLike {

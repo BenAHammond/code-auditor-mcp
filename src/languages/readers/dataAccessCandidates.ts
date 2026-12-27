@@ -993,8 +993,7 @@ export function isPrepareAssignedToVariable(
 
   // Scan the enclosing function scope for a `<varName>.bind(…)` member call.
   // Walk the subtree structurally: a `.bind(` inside a comment or string is text,
-  // not a member expression, so it is not seen (the old regex over the function
-  // text matched `// stmt.bind(x)` comments).
+  // not a member expression, so it is not seen (`// stmt.bind(x)` is a comment).
   const fnNode = findEnclosingFunctionNode(prepareCall, adapter);
   if (!fnNode) return false;
 
@@ -1206,8 +1205,8 @@ function collectOrmTableReferences(
  * detector only; SQL relations are derived structurally by sqlAst's
  * `extractTableNames`, not here (Spec 70 R2 site #1). The default `orm` patterns
  * carry only the non-structural `table: 'users'` / `table = "users"` shape; the
- * `.from(x)` / join / Kysely-verb shapes that used to live there as regexes are
- * now read structurally, so a `.from(…)` inside a string argument is not a table.
+ * `.from(x)` / join / Kysely-verb shapes are read structurally, so a `.from(…)`
+ * inside a string argument is not a table.
  * @param node The ORM/query-builder candidate node.
  * @param adapter The language adapter (drives node traversal).
  * @param sourceCode The file source text.

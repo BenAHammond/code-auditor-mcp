@@ -13,18 +13,14 @@
  *
  * The rule's job is the pure-text classification the producer could not do
  * without deciding — `isConfigPath` (dynamic-require) — and the
- * finding/message/resolution construction. There is no test/fixture skip: the
- * legacy per-file early return is gone, and which files are tests is decided by
- * `excludePaths` alone. The producers never decided "is this
+ * finding/message/resolution construction. There is no test/fixture skip: which
+ * files are tests is decided by `excludePaths` alone. The producers never decided "is this
  * a finding"; they projected the positional context and the resolved
  * name/prop, exactly as `secretCandidates.ts` does for `secret-candidates`.
  *
- * The helper function (`isConfigPath`) is re-homed
- * verbatim — copied, not imported, because `UniversalSecurityAnalyzer` is
- * deleted in §15 and the rule must not couple the new pipeline to a class about
- * to disappear. The finding messages are the full legacy literals (not the
- * registry's shortened `{method}`/`{path}`/`{field}` templates), matching how
- * `hardcoded-connection` and `hardcoded-secret` carry their pre-migration text.
+ * The finding messages are full sentences, not the registry's shortened
+ * `{method}`/`{path}`/`{field}` templates, as with `hardcoded-connection` and
+ * `hardcoded-secret`.
  */
 
 import { declareNeeds } from '../languageCoverage.js';
@@ -60,7 +56,7 @@ const DYNAMIC_REQUIRE_NEEDS = declareNeeds({
 });
 type SecurityDefectNeeds = typeof SECURITY_DEFECT_NEEDS | typeof DYNAMIC_REQUIRE_NEEDS;
 
-// ── Classification (re-homed verbatim from UniversalSecurityAnalyzer) ───────
+// ── Classification ──────────────────────────────────────────────────────────
 
 /** Is this specifier a project-config-path-derived one (the config candidate /
  *  project-root join / directory-walk result this rule exists to catch)? */

@@ -172,11 +172,15 @@ export function getEnvironmentDefaults(env: string): Partial<AuditConfig> {
   }
 }
 
+/** The `file_path` of a Tailwind token that comes from Tailwind's built-in theme,
+ *  not a project config: rules that judge the project's own scale skip it. */
+export const BUILT_IN_TAILWIND_TOKENS = 'built-in defaults';
+
 /**
  * The value-drift colour threshold — the single source of truth for the
  * `styles.colorDeltaE` config key (Spec 70 colour directive, item 2). The phase
- * rule (`src/phase/rules/styles.ts`) and the legacy analyzer
- * defaults (DEFAULT_STYLES_CONFIG, below) both read this symbol;
+ * rule (`src/phase/rules/styles.ts`, through DEFAULT_STYLES_CONFIG below)
+ * reads this symbol;
  * the literal must not be re-declared elsewhere.
  *
  * `1.0` is the CIEDE2000 (ΔE00) just-noticeable difference. The CIEDE2000
@@ -342,6 +346,30 @@ export function gateBudgetResolutions(): number {
 }
 
 /**
+ * The documentation rules' defaults: the one copy the analyzer config, the
+ * documentation rules and the file-header rule all read.
+ */
+export const DEFAULT_DOCUMENTATION_CONFIG = {
+  requireFunctionDocs: true,
+  requireClassDocs: true,
+  minDescriptionLength: 2, // Spec 11 R3 sweep: 10 → 2 (precision-first)
+  exemptPatterns: DOCUMENTATION_EXEMPT_PATTERNS as readonly string[],
+  scope: 'public' as const,
+  docsMinLines: 5,
+  // fileHeaders: unset on purpose: Go package comments are checked, TypeScript
+  // @fileoverview headers are not, unless a project sets it either way.
+  headerSkipGlobs: [
+    '**/index.{ts,tsx,js}',
+    '**/migrations/**',
+    '**/pages/**',
+    '**/api/**',
+    '**/routes/**',
+    '**/*.config.*',
+    '**/*.d.ts',
+  ] as readonly string[],
+};
+
+/**
  * Default analyzer configurations
  */
 export const DEFAULT_ANALYZER_CONFIGS = {
@@ -359,25 +387,10 @@ export const DEFAULT_ANALYZER_CONFIGS = {
     },
   },
 
-  // Spec-17: documentation analyzer defaults
   documentation: {
-    requireFunctionDocs: true,
-    requireClassDocs: true,
-    minDescriptionLength: 2,       // Spec 11 R3 sweep: 10 → 2 (precision-first)
-    exemptPatterns: [...DOCUMENTATION_EXEMPT_PATTERNS],
-    scope: 'public',
-    docsMinLines: 5,
-    // fileHeaders: unset on purpose: Go package comments are checked, TypeScript
-    // @fileoverview headers are not, unless a project sets it either way.
-    headerSkipGlobs: [
-      '**/index.{ts,tsx,js}',
-      '**/migrations/**',
-      '**/pages/**',
-      '**/api/**',
-      '**/routes/**',
-      '**/*.config.*',
-      '**/*.d.ts',
-    ],
+    ...DEFAULT_DOCUMENTATION_CONFIG,
+    exemptPatterns: [...DEFAULT_DOCUMENTATION_CONFIG.exemptPatterns],
+    headerSkipGlobs: [...DEFAULT_DOCUMENTATION_CONFIG.headerSkipGlobs],
   },
 
   // Spec-17 R2: schema analyzer defaults

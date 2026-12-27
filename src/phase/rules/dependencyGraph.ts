@@ -2,12 +2,9 @@
  * Spec 68 §3.2 — the dependency-graph rules, migrated to `analyze(ctx)`.
  *
  * The six rules here read the `cross-language-entities` fact (a flat array of
- * `Entity`) and reduce it through `DependencyGraphBuilder` — the same pure class
- * the legacy Stage-4 reducer ran. The reducer (`createDependencyGraphReducer`
- * in pipelineAdapters.ts) already took `entities` + built references + called
- * `buildGraph` + `analyzeDependencyHealth` and then mapped `DependencyIssue` /
- * `DependencySuggestion` records to findings; that mapping is re-homed verbatim
- * here, one rule per issue/suggestion type:
+ * `Entity`) and reduce it through `DependencyGraphBuilder` (`buildGraph` +
+ * `analyzeDependencyHealth`), mapping each `DependencyIssue` /
+ * `DependencySuggestion` type to one rule:
  *
  *   issue type        → rule                suggestion type     → rule
  *   circular-dependency → circular-dependency  break-cycles        → break-cycles
@@ -16,14 +13,8 @@
  *
  * Each rule re-derives the graph from the fact (the phase model hands every
  * rule the full corpus-wide `Entity[]`), so the graph build is recomputed once
- * per rule in the in-process runner; §6's corpus processors move it to a single
- * shared computation. Recomputing per rule is correct and deterministic — the
- * graph algorithms iterate in entity order, and the fact array order is fixed.
- *
- * `buildReferences` is re-homed (not imported) from `clBuildReferences` in
- * pipelineAdapters.ts, because that private helper is deleted with the reducer
- * in §15. `DependencyGraphBuilder` itself survives §15 — it imports no analyzer
- * class and no pipeline, so the rules import it directly.
+ * per rule. Recomputing is deterministic — the graph algorithms iterate in
+ * entity order, and the fact array order is fixed.
  *
  * The seventh dependency-graph rule, `unreferenced-module`, is not here: it reads
  * the file-level `imports`/`hasExports` half of the cross-language visitor, a
@@ -182,7 +173,7 @@ function isFreeFunction(e: Entity): boolean {
 
 /**
  * Build the call cross-references by resolving each entity's extracted callee
- * names against the corpus entity-name index (re-homed from `clBuildReferences`).
+ * names against the corpus entity-name index.
  */
 function buildReferences(entities: Entity[], links: readonly ModuleLinkFact[] = []): CrossReference[] {
   const byName = new Map<string, Entity[]>();

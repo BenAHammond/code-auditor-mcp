@@ -58,10 +58,9 @@ export type StringLiteralFact = {
  * SQLite transaction-batching commit). The per-file `batch-functions` producer
  * walks function nodes and projects only the location span; `multi-table-write`
  * checks whether a writer's line falls inside one of these spans to skip the
- * transaction-boundary flag — the legacy `enclosingFunctionBatches` re-parse
- * (`readFileSync` + `parseFile` + ancestor walk) re-homed as a fact. A function
- * is emitted only when its full node range contains `.batch(` (the legacy test),
- * so containment here is `startLine <= writeLine <= endLine`.
+ * transaction-boundary flag without re-parsing the file. A function is emitted
+ * only when its full node range contains `.batch(`, so containment here is
+ * `startLine <= writeLine <= endLine`.
  */
 export type BatchFunctionFact = {
   file: string;

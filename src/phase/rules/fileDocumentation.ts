@@ -17,15 +17,12 @@
  * then the per-language gate (an explicit `fileHeaders`, or the deprecated
  * `requireFileDocs`, decides for every language; unset, each reader's
  * `expectedByDefault` decides: Go package comments yes, TypeScript headers no).
- * The judgment itself is `undocumentedUnits` in src/core/fileDocumentation.ts. Only after all
- * three pass does a header
- * that is absent or lacks a header marker fire.
+ * The judgment itself is `undocumentedUnits` in src/core/fileDocumentation.ts.
+ * Only after all three pass does a header that is absent or lacks a header
+ * marker fire.
  *
- * The finding message is the legacy `checkFileHeader` text re-homed verbatim
- * (not the registry's `message` field, which the other slices keep as the
- * `RuleDefinition.message` metadata); the parity pin is on
- * `(file, line, column, rule, severity)`, and this keeps the full-pipeline
- * output byte-identical to the legacy visitor.
+ * The finding message is the rule's own text, not the registry's `message`
+ * field (which stays `RuleDefinition.message` metadata).
  */
 
 import { declareNeeds } from '../languageCoverage.js';
@@ -35,7 +32,7 @@ import { matchesAnyGlob } from '../../utils/globMatch.js';
 import { undocumentedUnits } from '../../core/fileDocumentation.js';
 import { isExempt } from '../../core/documentation.js';
 import { pathBelow } from '../../core/paths.js';
-import { DOCUMENTATION_EXEMPT_PATTERNS } from '../../config/defaults.js';
+import { DEFAULT_DOCUMENTATION_CONFIG } from '../../config/defaults.js';
 
 /** The shared declaration for this rule. */
 const FILE_DOCUMENTATION_NEEDS = declareNeeds({
@@ -53,27 +50,12 @@ interface FileDocConfig {
   exemptPatterns: string[];
 }
 
-/**
- * The defaults re-declared from `DEFAULT_DOCUMENTATION_CONFIG`
- * (UniversalDocumentationAnalyzer.ts), the same merge the legacy analyzer did
- * before `checkFileHeader`. `headerSkipGlobs` matches the analyzer's
- * `HEADER_SKIP_GLOBS_DEFAULT`; `exemptPatterns` matches its `exemptPatterns`
- * list verbatim (the `.tsx$`/`.jsx$` entries are why a TSX file is skipped
- * before the header check is ever reached).
- */
+/** The file-header rule's defaults, from the shared documentation defaults. */
 const FILE_DOC_DEFAULTS: FileDocConfig = {
   // `fileHeaders` (and its legacy alias `requireFileDocs`) has no default: unset
   // means each language's own convention (each reader's `expectedByDefault`).
-  headerSkipGlobs: [
-    '**/index.{ts,tsx,js}',
-    '**/migrations/**',
-    '**/pages/**',
-    '**/api/**',
-    '**/routes/**',
-    '**/*.config.*',
-    '**/*.d.ts',
-  ],
-  exemptPatterns: [...DOCUMENTATION_EXEMPT_PATTERNS],
+  headerSkipGlobs: [...DEFAULT_DOCUMENTATION_CONFIG.headerSkipGlobs],
+  exemptPatterns: [...DEFAULT_DOCUMENTATION_CONFIG.exemptPatterns],
 };
 
 /** Merge the (default-merged) thresholds onto the file-doc defaults. */

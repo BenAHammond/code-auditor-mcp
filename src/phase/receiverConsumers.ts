@@ -950,8 +950,7 @@ export function classifyUnresolvedQuerySites(
  * @param candidates the raw `schema-usage-candidates` facts (one per TS-family file)
  * @param resolution the per-corpus resolution inputs (facts + dialect/project tail)
  * @returns the unparseable-SQL records re-admitted via `identifyHandle`, each
- *   stamped with its `file` (the legacy visitor emitted `checkUnparseableSql`
- *   per-file, so the caller must be able to re-group by file)
+ *   stamped with its `file`, so the caller can group them by file
  */
 export function classifyUnparseableSql(
   candidates: readonly SchemaUsageCandidatesFact[],
@@ -1386,8 +1385,7 @@ function statementWritesRows(sql: string | null): boolean {
  * filter (language-independent string-arg, the SQL literal as admission proof)
  * and its `root === null` skip (re-folded
  * via `reFoldHandleVerdict`'s null on a missing root). This is the source for the
- * `cannot-fire` coverage diagnostic, re-homed from `collectCannotFireDiagnostics`
- * (which read the pre-pass's `unprovenQueryReceivers`).
+ * `cannot-fire` coverage diagnostic.
  *
  * @param candidates the raw `data-access-calls-candidates` facts (one per file)
  * @param resolution the per-corpus resolution inputs (facts + dialect/project tail)

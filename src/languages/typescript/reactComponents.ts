@@ -14,13 +14,11 @@
  * rules own the classification: they re-cast the fact back to
  * `ComponentScanResult` (structurally identical) and run the existing
  * `analyzeComponent` / `checkCircularDependencies` / `checkErrorBoundaryUsage` /
- * `checkRawElements` detectors, so the classification half is bit-identical to
- * the legacy path.
+ * `checkRawElements` detectors.
  *
- * `extractHooks` is always true here: the legacy visitor tied it to
- * `checkHooksRules`, but `hooks-naming` gates on that flag itself, so the
- * extraction choice has no effect on findings — and a fact should carry the
- * full projection regardless of which rules happen to be enabled.
+ * `extractHooks` is always true here: `hooks-naming` gates on
+ * `checkHooksRules` itself, and a fact carries the full projection regardless
+ * of which rules are enabled.
  */
 
 import type { ReaderFile } from '../readerFile.js';

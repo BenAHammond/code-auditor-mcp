@@ -1,22 +1,17 @@
 /**
  * Spec 68 §3.2 — the react slice, migrated to `analyze(ctx)`.
  *
- * The legacy react visitor did two things: per-file, it called
- * `scanFile` (read off disk + re-parse) and ran `analyzeComponent` over every
- * scanned component; cross-file, its `finalizeCrossComponent` ran
- * `checkCircularDependencies` / `checkErrorBoundaryUsage` / `checkRawElements`
- * over the accumulated scan results. Both halves are re-homed here over the
- * `react-component` fact, whose producer (`scanParsedFile`) already resolved the
- * projection half — the tree-sitter walk that builds the component universe —
- * and lets the tree die with the file.
+ * Per component, `analyzeComponent`; across components,
+ * `checkCircularDependencies` / `checkErrorBoundaryUsage` / `checkRawElements`.
+ * Both read the `react-component` fact, whose producer (`scanParsedFile`) did
+ * the tree-sitter walk that builds the component universe and lets the tree die
+ * with the file.
  *
- * The rules re-cast the fact back to `ComponentScanResult` (structurally
- * identical) and run the existing detectors, so the classification half is
- * bit-identical to the legacy path. `extractHooks` is pinned true in the
- * producer; the legacy visitor tied it to `checkHooksRules`, but `hooks-naming`
- * gates on that flag itself, so the extraction choice has no effect on findings.
+ * The rules re-cast the fact to `ComponentScanResult` (structurally identical)
+ * and run the detectors over it. `extractHooks` is pinned true in the producer;
+ * `hooks-naming` gates on `checkHooksRules` itself.
  *
- * `complexity` aggregates both of the legacy emitters that share the rule ID:
+ * `complexity` aggregates both emitters that share the rule ID:
  * the per-component `checkComponentComplexity` (inside `analyzeComponent`) and
  * the cross-component `checkCircularDependencies`. `performance` likewise
  * aggregates every `analyzeComponent` finding whose `rule` is `performance`
@@ -50,9 +45,8 @@ const REACT_NEEDS = declareNeeds({
 });
 type ReactNeeds = typeof REACT_NEEDS;
 
-/** Merge the runtime react defaults under the resolved threshold keys — the same
- *  `{ ...DEFAULT_REACT_CONFIG, ...config }` the legacy visitor did, so a partial
- *  config still yields every required field. */
+/** Merge the runtime react defaults under the resolved threshold keys, so a
+ *  partial config still yields every required field. */
 function reactConfig(t: ThresholdValues): ReactAnalyzerConfig {
   return { ...DEFAULT_REACT_CONFIG, ...(t as Partial<ReactAnalyzerConfig>) };
 }

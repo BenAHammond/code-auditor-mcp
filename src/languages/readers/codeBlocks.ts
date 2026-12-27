@@ -28,7 +28,7 @@ import { buildLocationIndex, locationKey } from '../locationIndex.js';
 import type { CodeBlockFact } from '../../facts/codeBlocks.js';
 import { vocabularyOf } from '../vocabulary.js';
 
-// ── Normalization (re-homed verbatim; the default ignore flags are fixed) ──
+// ── Normalization (the default ignore flags are fixed) ──────────────────────
 // `ignoreComments` / `ignoreWhitespace` are internal normalization knobs, not
 // the DRY rules' declared threshold surface (`minLineThreshold` /
 // `similarityThreshold` / `minShapeNames`) and not config keys, so they are

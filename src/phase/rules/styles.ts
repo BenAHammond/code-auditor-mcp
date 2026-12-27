@@ -25,23 +25,17 @@
  * near-miss has no `Finding` shape: it is reported on the same channel as an
  * `undefined-class-not-found` coverage gap, never a finding.
  *
- * The detector logic was re-homed verbatim from the legacy styles analyzer
- * (since deleted). The re-home operates on the legacy *snake_case* `StyleDeclRow` (`raw_value`,
- * `normalized_value`, `file_path`, `token_ref`) so the detector bodies are
- * byte-identical to the pre-migration code; a `toDeclRow` adapter maps the
- * camelCase fact back onto that shape (`normalized_value` is the DB's
- * `JSON.stringify(NormalizedValue)` encoding). The two pure modules it reads —
- * `core/cssValues.ts` (value normalization) and `styleScale.ts` (the declared design
- * scale) — survive §15.
+ * The detectors read a snake_case `StyleDeclRow` (`raw_value`,
+ * `normalized_value`, `file_path`, `token_ref`); a `toDeclRow` adapter maps the
+ * camelCase fact onto that shape (`normalized_value` is the
+ * `JSON.stringify(NormalizedValue)` encoding). The two pure modules they read are
+ * `core/cssValues.ts` (value normalization) and `styleScale.ts` (the declared
+ * design scale).
  *
- * Config resolution mirrors the legacy analyzer's `{...DEFAULT_STYLES_CONFIG,
- * ...config}` merge; the defaults are re-declared here (the legacy class is
- * deleted in §15) except `colorDeltaE`, which reads the single source
- * `DEFAULT_COLOR_DELTA_E` from `src/config/defaults.ts` (colour directive item
- * 2). The §10 bridge (`resolvePhaseThresholds`) already merges the
- * same default into `ctx.thresholds`, so the merge is idempotent in production
- * and load-bearing only for the parity test, which passes raw config to both
- * sides.
+ * Config is `{...DEFAULT_STYLES_CONFIG, ...thresholds}`. The phase threshold
+ * bridge (`resolvePhaseThresholds`) already merges the same default into
+ * `ctx.thresholds`, so in production the merge only matters when a caller
+ * passes raw config.
  */
 
 import type { StyleDeclarationsFile, StylesDeclaration, StylesClassUsage, DefinedClassesFact, StyleMechanism, TailwindClassVerdicts } from '../../facts/styles.js';
@@ -49,7 +43,7 @@ import { declareNeeds } from '../languageCoverage.js';
 import type { AnalysisContext, RuleDefinition, Finding, ColorValuesFact, ThresholdValues } from '../types.js';
 import { remedyOf } from '../types.js';
 import { ciede2000 } from '../colorMath.js';
-import { DEFAULT_STYLES_CONFIG } from '../../config/defaults.js';
+import { BUILT_IN_TAILWIND_TOKENS, DEFAULT_STYLES_CONFIG } from '../../config/defaults.js';
 import { join } from 'node:path';
 import type { Severity, Resolution } from '../../types.js';
 import { registryFields } from '../../analyzers/ruleRegistry.js';
@@ -63,7 +57,6 @@ import {
 import { DISMISS_COMMAND, DISMISS_WITH_REASON } from '../../core/remedies.js';
 import { editDistance } from '../../core/editDistance.js';
 import { pushTo } from '../../core/collections.js';
-import { BUILT_IN_TAILWIND_TOKENS } from '../../facts/styles.js';
 
 /** The shared declaration for every styles rule in this slice. */
 const STYLES_NEEDS = declareNeeds({
@@ -85,7 +78,7 @@ const VALUE_DRIFT_NEEDS = declareNeeds({
 });
 type ValueDriftNeeds = typeof VALUE_DRIFT_NEEDS;
 
-// ── Config surface (re-declared from DEFAULT_STYLES_CONFIG) ─────────────────
+// ── Config surface ──────────────────────────────────────────────────────────
 
 /** The config surface the migrated rules read (the finding-relevant subset). */
 interface StylesConfig {
@@ -212,7 +205,7 @@ const makeFinding: StylesViolationReporter = (filePath, line, message, classific
   return f;
 };
 
-// ── Leaf helpers (re-homed from the legacy styles analyzer) ─────────────────
+// ── Leaf helpers ────────────────────────────────────────────────────────────
 
 function declValueKey(d: StyleDeclRow): string {
   const prop = d.property ?? '';
@@ -1354,13 +1347,9 @@ const zIndexSingleton: RuleDefinition<StylesNeeds> = {
 
 // ── Detector 9: Undefined Class ─────────────────────────────────────────────
 //
-// Re-homed from the legacy analyzer's `collectUndefinedClassCandidates`
-// / `flagUnresolvedClasses` / `createDefinedClassSuggester`, but against the
-// camelCase `StylesClassUsage` + `DefinedClassesFact` facts instead of the
-// snake_case DB rows and the batched `IN (...)` index lookup. The `defined-classes`
-// producer already loads the full catalog (one row per class name), so membership
-// and near-miss are in-memory over that fact — the same full-catalog scan the
-// legacy suggester ran (`createDefinedClassSuggester` loads the whole table once).
+// Reads the camelCase `StylesClassUsage` + `DefinedClassesFact` facts. The
+// `defined-classes` producer loads the full catalog (one row per class name), so
+// membership and near-miss are in-memory over that fact.
 //
 // The compile-probe crosses too, now that `AnalysisContext` carries the threaded
 // `projectRoot` (A1): `expander.init` builds the probe, `validateBatch` populates
@@ -1443,7 +1432,7 @@ export function nearMissClassFinding<R>(
  *  filters distinguishing definitions, known classes, and extraction artifacts
  *  from genuine consumptions of an unknown class. The `definedClasses` argument is
  *  always empty at the call site (the defined check is the deferred `definedSet`
- *  membership in `undefinedClassRule.analyze`), matching the legacy path. */
+ *  membership in `undefinedClassRule.analyze`). */
 function collectUndefinedClassCandidates(
   classUsage: readonly StylesClassUsage[],
   definedClasses: Set<string>,

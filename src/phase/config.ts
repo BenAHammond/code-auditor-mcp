@@ -1,20 +1,12 @@
 /**
- * Spec 68 §11.1 — threshold resolution for the both-paths phase model.
+ * Threshold resolution for the phase model's rules.
  *
- * The migrated rules read *flat* threshold keys with documented fallbacks
- * (solid's `maxMethodComplexity`, data-access's `joinedTableCount`, …). The
- * legacy analyzers read the same values through their own namespace config,
- * default-merged inside `analyzeAST` / `analyzeWithFacts`. To serve a migrated
- * rule with the *identical* effective value its legacy path would have used,
- * resolve its thresholds from the same two inputs the analyzer merges — the
- * runtime default (`RUNTIME_DEFAULT_CONFIGS`) under the user's
- * `analyzerConfigs` — then flatten the one nested key the rules read flat
+ * The rules read *flat* threshold keys with documented fallbacks (solid's
+ * `maxMethodComplexity`, data-access's `joinedTableCount`, …). Each rule's
+ * thresholds are its analyzer namespace's runtime default
+ * (`RUNTIME_DEFAULT_CONFIGS`) under the user's `analyzerConfigs`, with the one
+ * nested key the rules read flat flattened
  * (`performanceThresholds.joinedTableCount` → `joinedTableCount`).
- *
- * This is the minimal §10 bridge for the transitional state. §10 proper replaces
- * the dot-path vocabulary and the per-analyzer namespace with the rule/threshold
- * surface; until then the bridge keeps the two paths bit-identical so the parity
- * pins and the production count hold.
  */
 
 import { MIGRATED_RULES } from './rules/registry.js';
@@ -24,7 +16,7 @@ import type { ThresholdValues } from './types.js';
 /**
  * Resolve the per-rule threshold map for every migrated rule from the
  * pipeline's per-analyzer config (user overrides only — defaults come from
- * {@link RUNTIME_DEFAULT_CONFIGS}, matching the legacy analyzers' internal merge).
+ * {@link RUNTIME_DEFAULT_CONFIGS}).
  *
  * @param analyzerConfigs - The pipeline's per-analyzer user config overrides.
  * @returns A `ruleId` → `ThresholdValues` map for every migrated rule.

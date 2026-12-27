@@ -61,9 +61,8 @@ export function extractClassUsage(
     // template literals, etc.). Mark all extracted fragments as unresolvable
     // so the undefined-class detector skips them individually rather than
     // false-flagging runtime values as missing CSS definitions.
-    // Spec 22 Task #254 — root cause: the old code only set unresolvable
-    // when the expression contained ${} template interpolation, missing
-    // simple variable/ternary/function-call expressions.
+    // Any expression is dynamic, not only `${}` interpolation: a variable,
+    // ternary or function call is just as unresolvable.
     const isDynamic = !!(match[4] ?? match[3]);
 
     for (const className of classes) {

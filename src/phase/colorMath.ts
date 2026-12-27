@@ -1,12 +1,8 @@
 /**
- * Spec 69 R4 — the CIELAB color conversion, re-homed out of the
- * `styles/value-drift` rule body into a shared module.
- *
- * The move is the one placement correction R4 named: `value-drift` was the only
- * migrated rule whose body still *computed* a derived value — parsing a raw
- * color string to sRGB and converting it to CIELAB Lab. That conversion is a
- * pure, threshold-independent derivation from the raw declaration value, exactly
- * the "one level up from raw source text" computation a processor should own.
+ * The CIELAB color conversion the `styles/value-drift` rule reads: parsing a
+ * raw color string to sRGB and converting it to CIELAB Lab. It is a pure,
+ * threshold-independent derivation from the raw declaration value, so it lives
+ * outside the rule body.
  *
  * These four functions are the conversion (`parseColorToRGB`, `rgbToLab`) plus
  * two colour-difference metrics over Lab: `labDistance` (CIE76, ΔE76) and

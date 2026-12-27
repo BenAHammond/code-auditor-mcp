@@ -5,11 +5,8 @@
  * `schema-usage` fact: `written-never-read` and `read-never-written`. Both ask
  * "is this table used on one side of the read/write lifecycle but not the
  * other?" — a pure set-difference over the table names in the fact, with the
- * one-sided detector anchored to a single row per table. Their violation logic
- * is re-homed verbatim from `CrossDomainAnalyzer`'s `detectWrittenNeverRead` /
- * `detectReadNeverWritten` (and its `nonQueryBuilderTableFilter` /
- * `usageIdentityLabel` helpers), which were SQL-over-`schema_usage` queries with
- * no other input.
+ * one-sided detector anchored to a single row per table. The fact is their
+ * only input.
  *
  * The facade-origin exclusion is the one subtlety: a table whose *every* row
  * carries a facade `origin` (`query-builder` for a fluent knex-style builder, or
@@ -203,7 +200,7 @@ function cmpUsage(a: SchemaUsageFact, b: SchemaUsageFact): number {
   );
 }
 
-// ── Identity label (re-homed from CrossDomainAnalyzer) ──────────────────────
+// ── Identity label ──────────────────────────────────────────────────────────
 
 /**
  * The display label for a usage row: the declaration name when present, else a
@@ -222,7 +219,7 @@ function usageIdentityLabel(
   return functionName ?? `fn:${startLine}:${startColumn}`;
 }
 
-// ── Detectors (re-homed from CrossDomainAnalyzer, SQL → fact-array) ─────────
+// ── Detectors ───────────────────────────────────────────────────────────────
 
 /** The tables with at least one non-facade row and no `collection-adapter` row.
  *  A facade row is a `query-builder` fluent selector or a `collection-adapter`
@@ -574,8 +571,7 @@ function expandWrittenTablesFact(
 /**
  * Whether any `batch-functions` span (same file) encloses the write line. A
  * single `.batch(` commit is the transaction scope, so the multi-table shape
- * carries no boundary risk — the legacy `enclosingFunctionBatches` re-parse
- * re-homed as location containment over the fact.
+ * carries no boundary risk. Location containment over the fact; no re-parse.
  */
 function enclosingFunctionBatchesFact(batches: BatchFunctionFact[], filePath: string, writeLine: number): boolean {
   for (const b of batches) {
@@ -711,8 +707,7 @@ function importSources(imports: readonly ImportSpecifiersFact[]): Map<string, Ma
 }
 
 /**
- * Build the validator function-ID set in priority order (re-homed from
- * `buildValidatorIds`): user-configured validators, then provenanced validators
+ * Build the validator function-ID set in priority order: user-configured validators, then provenanced validators
  * (exported functions whose own `usedImports` array includes a validator
  * package), then a name-based heuristic fallback only when both prior sources
  * are silent. Item 4 2b — `usedImports` is now the `function-index` array carried
@@ -780,7 +775,7 @@ function buildValidatorIdsFact(
 
 /**
  * BFS through the call graph up to maxDepth, checking whether any path from
- * `startFuncId` reaches a validator id (re-homed from `bfsReachesValidator`).
+ * `startFuncId` reaches a validator id.
  */
 function bfsReachesValidatorFact(
   graph: CallGraphFact,

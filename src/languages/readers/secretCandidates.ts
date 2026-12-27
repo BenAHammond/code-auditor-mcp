@@ -8,10 +8,10 @@
  * `assignmentKey`, `pairKeyAndValue`) — while leaving the *classification*
  * (`isSecretName`, `looksLikeRealSecret`, `isCredentialSelector`) to the rule. The producer only projects what the AST
  * makes reachable: a candidate's name/key/args plus the enclosing node's start
- * position (the legacy analyzer anchored at the enclosing node, not the string).
+ * position (findings anchor at the enclosing node, not the string).
  *
  * A `call` candidate carries the sibling string-argument *values* (not nodes) so
- * the rule can re-run the selector/secret split `checkCredentialCall` did. The
+ * the rule can split selectors from secrets. The
  * producer emits a call candidate only when the call has ≥2 string arguments
  * (the legacy early-return), but does not apply `isCredentialSelector` — that is
  * the rule's pure decision over the extracted text.

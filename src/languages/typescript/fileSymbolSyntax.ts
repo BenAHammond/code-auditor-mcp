@@ -16,13 +16,13 @@ function raises(node: ASTNode): boolean {
   return found;
 }
 
-// ── Documentation skip signals (re-homed from UniversalDocumentationAnalyzer) ─
+// ── Documentation skip signals ────────────────────────────────────────────────
 
 /**
  * True when a method is non-public: an accessibility modifier of `private` /
  * `protected`, or a `#`-prefixed (JS private) / `_`-prefixed (convention) name.
  * This is the R1.2 signal `method-documentation` and the method arm of the
- * function/param/return skip use. Re-homed verbatim — it reads the AST node's
+ * function/param/return skip use. Computed here because it reads the AST node's
  * children and name, which the rule cannot reach once the tree is freed.
  */
 function isNonPublicMethod(
@@ -79,8 +79,8 @@ function getMethodName(
 /**
  * True when the node is an anonymous arrow/function expression used as a call
  * argument, JSX attribute value, object/array literal passed as an argument, or
- * an IIFE (R1.1 — inline callables are skipped, not downgraded). Re-homed
- * verbatim; the rule cannot reach the parent chain once the tree is freed.
+ * an IIFE (R1.1 — inline callables are skipped, not downgraded). Computed here:
+ * the rule cannot reach the parent chain once the tree is freed.
  */
 function isAnonymousOrCallback(node: ASTNode, adapter: LanguageAdapter): boolean {
   const nodeType = adapter.getNodeType(node);

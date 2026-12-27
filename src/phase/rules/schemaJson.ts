@@ -1,10 +1,10 @@
 /**
  * Spec 68 §3.2 — the schema-json rules, migrated to `analyze(ctx)`.
  *
- * The legacy JSON-schema validation was one monolithic free function
- * (`analyzeJsonSchemas` in `jsonSchema.ts`) that emitted 17 distinct rule ids
- * with hardcoded `line:1, column:1` anchors (JSON files have no AST position
- * the old path read). The phase model splits that into:
+ * JSON-schema validation is one free function (`analyzeJsonSchemas` in
+ * `jsonSchema.ts`) that emits 17 distinct rule ids anchored at `line:1,
+ * column:1` (a JSON document has no finer position). The phase model splits
+ * that into:
  *
  *   - a `json-document` producer (the parsed value of each `.json` file);
  *   - the `schema-validations` corpus processor (the one `analyzeJsonSchemas`

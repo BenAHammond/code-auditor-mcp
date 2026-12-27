@@ -66,11 +66,10 @@ export interface EffectiveConfigResult {
  * Cross-domain has no flat `DEFAULT_*_CONFIG` export; its runtime defaults are
  * inline `??` fallbacks in CrossDomainAnalyzer. `schemaLifecycle` is always on.
  * `validatorBypass` and `coverage` are opt-in and intentionally absent here: the
- * legacy `runDetectors` gates each on `if (bypass)` / `if (coverage)`, and the
- * migrated rules reproduce that gate on `ctx.thresholds[...]`. Including them
- * here would make the always-merged phase thresholds flip the opt-in on, so a
- * full-pipeline audit would emit `no-validator-reachable`/`uncovered-risk`
- * findings the legacy path never produces.
+ * rules gate on `ctx.thresholds[...]` (their `enabledBy`). Including them here
+ * would make the always-merged phase thresholds flip the opt-in on, so every
+ * audit would emit `no-validator-reachable`/`uncovered-risk` findings nobody
+ * opted into.
  */
 const CROSS_DOMAIN_DEFAULT: Record<string, unknown> = {
   schemaLifecycle: {

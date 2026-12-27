@@ -18,7 +18,7 @@ import { runGit } from '../git.js';
 import type { StyleToken, TailwindThemeTokens } from '../facts/styles.js';
 import type { CoverageDiagnostic } from '../types.js';
 import { readStaticModuleExport } from '../languages/staticModuleExport.js';
-import { BUILT_IN_TAILWIND_TOKENS } from '../facts/styles.js';
+import { BUILT_IN_TAILWIND_TOKENS } from '../config/defaults.js';
 
 
 // ---------------------------------------------------------------------------

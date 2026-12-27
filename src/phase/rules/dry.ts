@@ -317,7 +317,7 @@ function byFileAndLine(a: CodeBlockBlock, b: CodeBlockBlock): number {
 }
 
 /**
- * Deduplicate overlapping blocks (re-homed verbatim): prefer the innermost block
+ * Deduplicate overlapping blocks: prefer the innermost block
  * when one fully contains another, the earliest when only partially overlapping.
  */
 function deduplicateBlocks(blocks: CodeBlockBlock[]): CodeBlockBlock[] {
@@ -467,7 +467,7 @@ export function longestCommonSubsequence(a: string[], b: string[]): string[] {
 /**
  * Method names from well-known fluent APIs (query/schema builders, validators,
  * commander, promises, DOM/stdlib chains) — "structurally similar by design",
- * so the default-on expression rule stays quiet on them (re-homed verbatim).
+ * so the default-on expression rule stays quiet on them.
  */
 const FLUENT_CHAIN_METHODS = new Set([
   // SQL query builders (knex, Kysely, Drizzle, …)
@@ -1071,7 +1071,7 @@ function detectPolicyCrossFileDuplicates(facts: readonly CodeBlockFact[], exclud
   return findings;
 }
 
-// ── dry-pair seeding (Spec 70 2b: the diverging-clone write, moved here) ──────
+// ── dry-pair seeding ──────────────────────────────────────────────────────────
 
 /** One duplicate/structure pair seeded into `dry_pair_history`, re-homing the
  *  legacy `UniversalDRYAnalyzer.seedPair` output. `rule` is the legacy tag
@@ -1143,9 +1143,8 @@ function computePairFingerprint(original: CodeBlockBlock, block: CodeBlockBlock)
  *
  * The three block *rules* re-apply `minLineThreshold`/`similarityThreshold` in
  * `detectExactDuplicates`/`detectStructuralDuplicates`; the seed repeats the
- * same per-file filter/dedupe so the written `(fingerprint, contentHash, line)`
- * tuple is byte-identical to what the legacy visitor accumulated (with its
- * gate on).
+ * same per-file filter/dedupe, so a seeded `(fingerprint, contentHash, line)`
+ * tuple is exactly a block the rules judge.
  *
  * @param codeBlocks - The assembled `code-block` corpus fact.
  * @param config - The default-merged dry config (the rule's `resolveBlockConfig`).

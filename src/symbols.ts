@@ -6,12 +6,8 @@
  * fingerprints differently across surfaces, silently breaking baseline
  * matching and task deduplication.
  *
- * Spec 68 §7 — one finding identity: the symbol is a single field, `symbol`,
- * populated by the processor (phase rule `analyze`) or legacy analyzer that
- * located the finding. The nine pre-§7 symbol-bearing fields
- * (`functionName`/`className`/`componentName`/`methodName`/`hookName`/
- * `interfaceName`/`name`/`enclosingSymbol`) are gone; there is no fallback
- * chain to resurrect.
+ * One finding identity: the symbol is a single field, `symbol`, populated by
+ * the rule that located the finding.
  */
 
 import type { Violation } from './types.js';

@@ -3,9 +3,7 @@
  *
  * Projects the adapter's `extractImports` (`ImportInfo[]`) onto the serializable
  * `ImportFact`: `source` plus the 1-based start position. The `duplicate-import`
- * rule groups by `(file, source)`, so the fact keeps `file` on every element and
- * the rule re-does the per-file grouping the legacy analyzer did implicitly by
- * running `checkDuplicateImports` once per AST.
+ * rule groups by `(file, source)`, so the fact keeps `file` on every element.
  */
 
 import type { ReaderFile } from '../readerFile.js';

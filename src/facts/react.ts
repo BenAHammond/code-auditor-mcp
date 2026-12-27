@@ -12,7 +12,7 @@
  * The rules re-cast this shape back to `ComponentMetadata`/`ComponentScanResult`
  * (structurally identical) and run the existing `analyzeComponent` /
  * `checkCircularDependencies` / `checkErrorBoundaryUsage` / `checkRawElements`
- * detectors, so the classification half is bit-identical to the legacy path.
+ * detectors.
  */
 export type ReactComponentScan = {
   filePath: string;

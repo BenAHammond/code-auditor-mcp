@@ -119,7 +119,7 @@ export interface PhaseModelResult {
    *  unresolvable identifier, re-derived corpus-side from the raw
    *  `schema-usage-candidates` fact + the `receiver-provenance` fixed point with
    *  no AST (`identifyHandle` re-admits each, so only DB handles qualify). Feeds
-   *  the `unresolved-query` coverage diagnostic re-homed in the caller. Empty when
+   *  the caller's `unresolved-query` coverage diagnostic. Empty when
    *  `schema-usage` was not needed. */
   unresolvedQuerySites: readonly UnresolvedQuerySite[];
   /** Spec 70 R2 — the re-admitted tagged-template/DB-call SQL arguments whose
@@ -127,9 +127,9 @@ export interface PhaseModelResult {
    *  the raw `schema-usage-candidates` fact + the `receiver-provenance` fixed
    *  point with no AST (`classifyUnparseableSql` mirrors
    *  `classifyUnresolvedQuerySites`, collecting `parseSqlTables().unparseable`
-   *  that `classifySchemaUsage` discards). Feeds the `unparseable` cannot-fire
-   *  diagnostic re-homed in the caller; each record is stamped with its `file`
-   *  so the caller can group per file as the legacy visitor did. Empty when
+   *  that `classifySchemaUsage` discards). Feeds the caller's `unparseable` cannot-fire
+   *  diagnostic; each record is stamped with its `file` so the caller can group
+   *  per file. Empty when
    *  `schema-usage` was not needed. */
   unparseableSql: readonly (UnparseableSql & { file: string })[];
   /** Spec 68 §8 — the modules `unreferenced-module` could not prove dead: no
@@ -342,8 +342,7 @@ export async function runPhaseModel(
     try {
       files.push({ path: p, content: await fs.readFile(p, 'utf8') });
     } catch (err) {
-      // Unreadable — the traverse's own read attempt records the reason (the
-      // legacy read-failure push moved here); skip, don't fail.
+      // Unreadable: record the reason; skip, don't fail.
       unread.push({ filePath: p, reason: `read failed: ${err instanceof Error ? err.message : String(err)}` });
     }
   }
@@ -680,7 +679,7 @@ async function buildFacts(
  * Spec 70 2c — the fifth receiver consumer (a plain reduction, not a registry
  * fact kind): re-derive the coverage diagnostics from the raw facts + the
  * `receiver-provenance` fixed point. All four halves exist only to feed the
- * `cannot-fire` coverage diagnostic (re-homed in the caller), never a rule's
+ * caller's `cannot-fire` coverage diagnostic, never a rule's
  * declared facts.
  */
 function deriveCoverageDiagnostics(

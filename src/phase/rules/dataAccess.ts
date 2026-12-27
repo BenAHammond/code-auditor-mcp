@@ -8,12 +8,7 @@
  * (complex-query), `hasFilter` / `queryText` (unfiltered-query) — so `analyze`
  * never touches a tree, an adapter, or source text.
  *
- * The violation logic is re-homed verbatim from `UniversalDataAccessAnalyzer`
- * (`analyzeQuery` + `checkViolations` + the write/read classifiers). It is
- * copied, not imported, because that analyzer is deleted in §15 and the rule
- * must not couple the new pipeline to a class that is about to disappear. The
- * tenant-tier predicate is imported from `orgFilterTiers.ts` — a pure module
- * free of analyzer/pipeline imports that §15 keeps.
+ * The tenant-tier predicate is imported from `core/orgFilterTiers.ts`.
  *
  * Not here, by design:
  *   - `hardcoded-connection` — walks string literals, a different extraction
@@ -117,7 +112,7 @@ const MISSING_ORG_FILTER_NEEDS = declareNeeds({
 });
 type MissingOrgFilterNeeds = typeof MISSING_ORG_FILTER_NEEDS;
 
-// ── Write/read classifiers (re-homed from UniversalDataAccessAnalyzer) ──────
+// ── Write/read classifiers ──────────────────────────────────────────────────
 //
 // Spec 70 R2 — the write/upsert/insert facts are AST-derived by the producer
 // (sites #3/#6): the regex bodies (`hasWriteVerb`, `hasMassWriteVerb`,

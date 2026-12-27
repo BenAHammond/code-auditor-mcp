@@ -4,10 +4,9 @@
  * Projects `parseFileImports` (conventionMiner.ts) onto the serializable
  * `ImportFormFact`: the module source plus the classified import form, and the
  * 1-based line the `conventions/import-form` finding anchors to. The producer
- * re-runs the same regex the legacy miner/detector ran over raw source text —
- * NOT the AST `imports` fact — because the legacy path classified forms the AST
- * extractor does not (`default`-plus-`named`, `require` destructuring,
- * `side-effect`). It reads `file.source` alone, so it never narrows to `ReaderFile`.
+ * reads raw source text, not the AST `imports` fact, because it classifies
+ * forms the AST extractor does not (`default`-plus-`named`, `require`
+ * destructuring, `side-effect`). It reads `file.source` alone, so it never narrows to `ReaderFile`.
  */
 
 import type { ReaderFile } from '../readerFile.js';

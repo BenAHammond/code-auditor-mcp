@@ -87,9 +87,8 @@ interface ComponentImport {
  * re-reading from disk or re-parsing. `ast` is the tree-sitter parse (`ast.root`
  * is the node the walk starts from); `content` is the source the node text is
  * sliced from; `filePath` stamps every component's identity. The phase producer
- * always passes `extractHooks: true` (the legacy visitor tied it to
- * `checkHooksRules`, but the `hooks-naming` rule gates on that flag itself, so
- * the extraction has no effect on findings).
+ * always passes `extractHooks: true`; the `hooks-naming` rule gates on
+ * `checkHooksRules` itself.
  *
  * @param ast - Tree-sitter parse of the file (`ast.root` is the walk start).
  * @param content - Source text the node text is sliced from.

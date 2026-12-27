@@ -8,8 +8,8 @@
  * `duplicate-import` rule groups by `(file, source)`: the legacy
  * `checkDuplicateImports` ran per AST, so two files importing the same module
  * once are NOT duplicates — only repeats within one file are. `specifiers` is
- * not projected (no migrated rule reads it; `conventions/import-form`, which
- * does, stays on the legacy path and reads source text via `parseFileImports`).
+ * not projected (no rule reads it; `conventions/import-form` reads source
+ * text via `parseFileImports`).
  *
  * `alias` is the Go local import name (`import f "os"` → `f`, `import . "x"` →
  * `.`, `import _ "embed"` → `_`), `null`/absent for an unnamed import. The

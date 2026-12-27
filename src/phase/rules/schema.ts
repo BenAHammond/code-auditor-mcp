@@ -4,9 +4,8 @@
  * Two of the five `schema` rules are a clean reduction over facts the producers
  * already extract: `unknown-table` (schema-usage × resolution) and
  * `table-naming-convention` (schema-usage alone). Their violation logic is
- * re-homed verbatim from `UniversalSchemaAnalyzer`'s `checkMissingReferences`
- * and `checkNamingConventions` (in `codeAnalysis.ts`), which are pure functions
- * over a table-reference list and a known-table set — exactly the two facts, so
+ * pure functions over a table-reference list and a known-table set — exactly
+ * the two facts, so
  * `analyze` never touches a tree, an adapter, or source text.
  *
  * The `needs` declarations here CORRECT the registry's placeholder entries,

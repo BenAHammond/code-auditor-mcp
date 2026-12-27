@@ -16,13 +16,8 @@
  *   - export-shape — an exported symbol whose export form (default vs named)
  *     differs from its directory's dominant form (reads `export-form`).
  *
- * The detection logic is re-homed verbatim from `UniversalConventionsAnalyzer`'s
- * `detectUsagePairForConvention` / `detectErrorHandlingForRow` /
- * `detectNamingForRow` / `detectExportShapeForRow` (and its `buildCallMaps` /
- * `buildDirShapes` / `buildDirKindCases` / `classifyExportKind` /
- * `buildDirForms` helpers). The DB-assigned `id` becomes the array index; the
- * finding anchors to `(file, line)` and never to the id, so the numbering is a
- * key only.
+ * A convention row's array index is its key; the finding anchors to
+ * `(file, line)`, never to the index.
  *
  * `import-form` reads the `import-form` fact (regex-parsed source, not the AST
  * `imports` fact) plus the `function-index` file set: the legacy detector read

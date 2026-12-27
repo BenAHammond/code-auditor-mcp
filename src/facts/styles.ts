@@ -55,10 +55,6 @@ export interface NormalizedDeclaration {
   sourceClass?: string;
 }
 
-/** The `file_path` of a Tailwind token that comes from Tailwind's built-in theme,
- *  not a project config: rules that judge the project's own scale skip it. */
-export const BUILT_IN_TAILWIND_TOKENS = 'built-in defaults';
-
 export interface StyleToken {
   name: string;
   value: string;
@@ -141,9 +137,8 @@ export type StyleDeclarationsFile = {
   definedClasses: ReadonlyArray<DefinedClassesFact>;
   /** Content-level `<style lang="…">` unread reasons, collected by the markup
    *  producer (`extractStylesMarkup`) during its own `extractDeclarations` pass.
-   *  The `unread-style-sources` corpus producer flattens these instead of
-   *  re-reading the `style_unread_sources` index table (the old path that
-   *  re-parsed markup files the corpus already parsed). CSS and TS/JS source
+   *  The `unread-style-sources` corpus producer flattens these, so no markup
+   *  file is parsed twice. CSS and TS/JS source
    *  producers have no content-level reason, so they contribute `[]`. */
   unreadSources: ReadonlyArray<UnreadStyleSourceFact>;
   /** The directory of the nearest project manifest above the file

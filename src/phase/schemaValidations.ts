@@ -10,10 +10,9 @@
  * — already `{ rule, file, line:1, column:1, severity, message }` — are
  * projected onto the `SchemaValidationFact` shape, one element per violation.
  *
- * The validation logic is NOT re-homed here: `analyzeJsonSchemas` is already a
- * module-level free function with no analyzer-class or pipeline dependency (it
- * survives §15), so the processor imports it and stays byte-identical by
- * construction. The 17 schema-json rules then filter this fact by rule id.
+ * The validation logic is `analyzeJsonSchemas`, a module-level free function
+ * with no pipeline dependency, which the processor imports. The 17 schema-json
+ * rules then filter this fact by rule id.
  *
  * Config: the corpus-processor interface does not thread config (like
  * `mined-conventions`, it reads the shared default), so `DEFAULT_SCHEMA_CONFIG`

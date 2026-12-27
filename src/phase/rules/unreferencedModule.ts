@@ -2,19 +2,17 @@
  * Spec 68 §8 — the `unreferenced-module` rule, migrated to `analyze(ctx)`.
  *
  * The ninth dependency-graph rule, and the first to read the §8 file-level
- * facts. The legacy emission lived inside `createDependencyGraphReducer`'s
- * file-reachability block: a file that exports symbols yet is imported by
- * nothing and is not a framework/package entry point is a dead module. This
- * rule re-homes that exact filter over two facts:
+ * facts: a file that exports symbols yet is imported by nothing and is not a
+ * framework/package entry point is a dead module. It reads two facts:
  *
  *   - `file-imports` — the per-file `hasExports` (and its file path, so the
  *     entry-point filename heuristic runs here);
  *   - `reachability` — the reverse import adjacency and the package.json
  *     entry-point set, both reduced by the corpus processor.
  *
- * The filename heuristic (`isEntryPointFile`) is the rule's own re-homed pure
- * function; there is no test-file heuristic (`excludePaths` decides tests); the classification "exported + no importers + not an
- * entry point" is the rule's, matching the legacy filter order exactly.
+ * The filename heuristic (`isEntryPointFile`) is the rule's own pure function;
+ * there is no test-file heuristic (`excludePaths` decides tests). The
+ * classification is "exported + no importers + not an entry point".
  */
 
 import { declareNeeds } from '../languageCoverage.js';

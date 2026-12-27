@@ -12,8 +12,7 @@ import { getRawNode } from '../tree-sitter/rawNode.js';
 import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 
 /**
- * Detect a dynamic `import('…')`/`require('…')` call expression (re-homed from
- * `clDynamicImport`). Returns `{ specifier }` for a static-string argument,
+ * Detect a dynamic `import('…')`/`require('…')` call expression. Returns `{ specifier }` for a static-string argument,
  * `{ computed, expression }` for a computed specifier, or `null` otherwise.
  */
 function dynamicImport(node: ASTNode, sourceCode: string): { specifier: string } | { computed: boolean; expression: string } | null {

@@ -4,10 +4,9 @@
  * `hardcoded-connection` re-homes `UniversalDataAccessAnalyzer.checkGeneralPatterns`
  * (the one detector that walks raw string literals): flag any string whose text
  * matches a connection-string shape. It reads the `string-literals` fact, whose
- * producer already pre-computed the `enclosingFunction` label the legacy
- * `enclosingIdentity` returned, so the symbol (`<fn>:hardcoded-connection[:n]`)
- * is byte-identical to the pre-migration output. The message is the full legacy
- * literal, not the registry's shortened template.
+ * producer pre-computed the `enclosingFunction` label the symbol
+ * (`<fn>:hardcoded-connection[:n]`) is built from. The message is a full
+ * sentence, not the registry's shortened template.
  *
  * `hardcoded-secret` (UniversalSecretsAnalyzer) lives in `secrets.ts`: it
  * anchors at the enclosing `variable_declarator` / `assignment_expression` /

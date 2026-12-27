@@ -18,12 +18,10 @@
  * items a rule sees is decided by its declared needs (a fact reaches a rule
  * only from the languages whose arm reads it), never by a test in the body.
  *
- * Config resolution mirrors the legacy analyzer's `{...DEFAULT, ...config}`
- * merge, but the defaults are re-declared here (the legacy class is deleted in
- * §15, and the rule must not reach across the phase boundary to import it). The
- * §10 bridge (`resolvePhaseThresholds`) already merges the same default into
- * `ctx.thresholds`, so the merge is idempotent in production and load-bearing
- * only for the parity test, which passes raw config to both sides.
+ * Config is `{...DEFAULT_DOCUMENTATION_CONFIG, ...thresholds}`. The phase
+ * threshold bridge (`resolvePhaseThresholds`) already merges the same default
+ * into `ctx.thresholds`, so in production the merge only matters when a caller
+ * passes raw config.
  *
  * The three rules read only their tuning thresholds; §10 removed the
  * `requireParamDocs` / `requireReturnDocs` opt-in gates — these rules now fire
@@ -34,7 +32,7 @@ import { idiomFor, optionalIdiomFor } from '../idioms.js';
 import { declareNeeds } from '../languageCoverage.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
 import { registryFields } from '../../analyzers/ruleRegistry.js';
-import { DOCUMENTATION_EXEMPT_PATTERNS } from '../../config/defaults.js';
+import { DEFAULT_DOCUMENTATION_CONFIG } from '../../config/defaults.js';
 import {
   isExempt,
   undocumentedFunctions,
@@ -79,20 +77,13 @@ const VALUE_DOC_NEEDS = declareNeeds({
   go: { reads: ['declaration-docs'] },
 });
 
-/**
- * The documentation defaults, re-declared from
- * `DEFAULT_DOCUMENTATION_CONFIG` (UniversalDocumentationAnalyzer.ts). The full
- * object carries fields these rules do not read (`requireFileDocs`,
- * `fileHeaders`, `headerSkipGlobs`, `checkExportedOnly`, `minDescriptionLength`);
- * only the finding-relevant subset is reproduced, with the `exemptPatterns`
- * list verbatim so the file-level skip matches the legacy analyzer exactly.
- */
+/** The fields of the shared documentation defaults these rules read. */
 const DOCUMENTATION_DEFAULTS: DocumentationConfig = {
-  requireFunctionDocs: true,
-  requireClassDocs: true,
-  scope: 'public',
-  docsMinLines: 5,
-  exemptPatterns: DOCUMENTATION_EXEMPT_PATTERNS,
+  requireFunctionDocs: DEFAULT_DOCUMENTATION_CONFIG.requireFunctionDocs,
+  requireClassDocs: DEFAULT_DOCUMENTATION_CONFIG.requireClassDocs,
+  scope: DEFAULT_DOCUMENTATION_CONFIG.scope,
+  docsMinLines: DEFAULT_DOCUMENTATION_CONFIG.docsMinLines,
+  exemptPatterns: [...DEFAULT_DOCUMENTATION_CONFIG.exemptPatterns],
 };
 
 /** Merge the (default-merged) thresholds onto the documentation defaults. */

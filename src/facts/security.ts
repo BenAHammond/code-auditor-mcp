@@ -7,12 +7,11 @@
  * the `secret-candidates` producer extracts it from a variable/assignment/pair
  * or a call's sibling string arguments. The producer computes only what the AST
  * makes reachable — the name/key/args plus the enclosing node's start position
- * (the legacy analyzer anchored at the enclosing node, not the string). The
+ * (findings anchor at the enclosing node, not the string). The
  * `isSecretName` / `looksLikeRealSecret` / `isCredentialSelector` classification
  * is the rule's: the producer never decides "is this a secret", it only projects
  * the positional context. A `call` candidate carries the *sibling* string-arg
- * values so the rule can re-run the selector/secret split the legacy
- * `checkCredentialCall` did.
+ * values so the rule can split selectors from secrets.
  */
 export type SecretCandidate =
   | {

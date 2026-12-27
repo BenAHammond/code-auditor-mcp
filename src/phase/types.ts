@@ -302,7 +302,7 @@ export type SchemaObject = {
  *  from the raw `schema-usage-candidates` fact + the `receiver-provenance` fixed
  *  point with no AST. `identifyHandle` already re-admitted the call (a DB handle),
  *  so the query's table read/write status is genuinely unknown, not "no tables".
- *  Feeds the `unresolved-query` coverage diagnostic re-homed in the caller. */
+ *  Feeds the caller's `unresolved-query` coverage diagnostic. */
 export type UnresolvedQuerySite = {
   readonly file: string;
   readonly identifier: string;
@@ -578,13 +578,12 @@ import type { JsonDocumentFact } from '../facts/jsonDocument.js';
 
 /**
  * One JSON-schema validation outcome, as the `schema-validations` corpus
- * processor projects it. This is the serializable projection of a legacy
- * `analyzeJsonSchemas` violation — the same `(rule, file, severity, message)`
- * plus the `line:1, column:1` the JSON visitor hardcoded (JSON files have no
- * AST position the old path used). The 17 schema-json rules filter this fact by
+ * processor projects it: an `analyzeJsonSchemas` violation's
+ * `(rule, file, severity, message)` anchored at `line:1, column:1` (a JSON
+ * document has no finer position). The 17 schema-json rules filter this fact by
  * their own rule id and project it to `Finding`: the classification (which rule
- * fired, at what severity, with what message) is the processor's, re-homed
- * verbatim from the legacy free functions, so each rule is a thin projection.
+ * fired, at what severity, with what message) is the processor's, so each rule
+ * is a thin projection.
  */
 export type SchemaValidationFact = {
   rule: string;
@@ -968,7 +967,7 @@ export type FindingFields = {
   column?: number;
   symbol?: string;
   /** Structured text-replacement patch (DRY `duplicate-string-literal`), carried
-   *  verbatim so the phase re-emission preserves the pre-migration `fix` surface. */
+   *  verbatim into the re-emitted `Violation.fix`. */
   fix?: string | { oldText: string; newText: string };
   /** Free-form structured detail carried verbatim into the re-emitted
    *  `Violation.details` (e.g. `styles/undefined-class`'s

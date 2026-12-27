@@ -55,8 +55,7 @@ export function extractSchemaCode(file: ParsedFile): SchemaDeclaration[] {
   // The `sql` format is pure SQL, so parse it directly. TS/JS migration files
   // carry their DDL verbatim inside string/template literals, so those must be
   // pulled out first — the AST extractors require pure SQL, and feeding them raw
-  // TS source would silently parse nothing (the old regex scan read the SQL
-  // through the literals; the AST cannot).
+  // TS source would silently parse nothing.
   const pureSql = formatTraits(file.format).pureSql;
   const sql = pureSql ? file.source : extractDdlSqlFromSource(file.source);
   if (sql === null) return [];
