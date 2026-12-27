@@ -209,6 +209,36 @@ describe('every rule\'s samples, through a real audit', () => {
     expect(Object.keys(CASES).filter((rule) => !(rule in RULE_REGISTRY))).toEqual([]);
   });
 
+  // The sample files sit outside the typechecked tree, so a misspelled key —
+  // or a count/mentions/at on a valid case, which the harness never reads —
+  // would pass silently, looking like a check that asserts nothing.
+  it('every sample carries only fields the harness reads for its kind', () => {
+    const shared = ['code', 'path', 'files', 'before', 'ownProject', 'config', 'dependencies'];
+    const allowed = {
+      valid: new Set([...shared, 'nearMiss']),
+      invalid: new Set([...shared, 'resolution']),
+    };
+    const caseOnly = { valid: ['name'], invalid: ['name', 'count', 'mentions', 'at'] };
+    const stray: string[] = [];
+    const check = (rule: string, kind: 'valid' | 'invalid', sample: object, isCase: boolean, label: string): void => {
+      for (const key of Object.keys(sample)) {
+        if (allowed[kind].has(key) || (isCase && caseOnly[kind].includes(key))) continue;
+        stray.push(`${rule} ${kind} [${label}]: ${key}`);
+      }
+    };
+    for (const [rule, entry] of Object.entries(RULE_REGISTRY)) {
+      for (const kind of ['valid', 'invalid'] as const) {
+        (entry.samples?.[kind] ?? []).forEach((s, i) => check(rule, kind, s, false, `registry #${i}`));
+      }
+    }
+    for (const [rule, cases] of Object.entries(CASES)) {
+      for (const kind of ['valid', 'invalid'] as const) {
+        for (const c of cases[kind] ?? []) check(rule, kind, c, true, c.name);
+      }
+    }
+    expect(stray).toEqual([]);
+  });
+
   it('every registered rule declares samples', () => {
     const rules = new Set(sites.map((s) => s.rule));
     expect(Object.keys(RULE_REGISTRY).filter((r) => !rules.has(r))).toEqual([]);
