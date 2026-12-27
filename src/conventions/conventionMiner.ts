@@ -29,6 +29,7 @@ import { parseFileImports } from '../languages/readers/importStatements.js';
 import { detectErrorHandlingShape } from '../languages/readers/errorHandlingShape.js';
 import { detectCase } from '../core/conventionSignals.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
+import { escapeRegExp } from '../core/regex.js';
 
 // ─── Built-in / stdlib exclusion ──────────────────────────────────────────────
 
@@ -87,10 +88,6 @@ const BUILT_IN_CALLEES = new Set([
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-/** Escape regex special characters in a string. */
-export function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 /**
  * Parse the export form for a specific exported function from AST-extracted
@@ -119,7 +116,7 @@ function _detectExportFormFromSource(
 ): 'default' | 'named' | null {
   const content = sourceCode;
 
-  const escaped = escapeRegex(functionName);
+  const escaped = escapeRegExp(functionName);
 
   // export default function Name / export default class Name / export default Name
   const defaultPatterns = [

@@ -34,6 +34,7 @@ import { stripJsonc } from '../../utils/jsonc.js';
 
 export type { SpecifierClassification, ClassifiedSpecifier } from '../languageSupportTypes.js';
 import type { ClassifiedSpecifier } from '../languageSupportTypes.js';
+import { escapeRegExp } from '../../core/regex.js';
 
 /** Options threaded in by the caller (pure-function inputs — no I/O here). */
 export interface ClassifyOptions {
@@ -86,17 +87,13 @@ function stripQueryAndFragment(specifier: string): string {
   return specifier.slice(0, end);
 }
 
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /**
  * Match a tsconfig `paths` key pattern against a specifier. `*` matches any string
  * (including empty), matching tsconfig's documented semantics. Pattern matching only
  * — this never resolves the alias to a file.
  */
 function matchesPathsPattern(specifier: string, pattern: string): boolean {
-  const re = new RegExp('^' + pattern.split('*').map(escapeRegex).join('.*') + '$');
+  const re = new RegExp('^' + pattern.split('*').map(escapeRegExp).join('.*') + '$');
   return re.test(specifier);
 }
 

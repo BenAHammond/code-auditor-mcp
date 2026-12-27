@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { assertSqlIdentifier, escapeRegExpLiteral } from './codeIndexDB.js';
+import { assertSqlIdentifier } from './codeIndexDB.js';
+import { escapeRegExp as escapeRegExpLiteral } from './core/regex.js';
 
 describe('assertSqlIdentifier (Spec 61 R5.8)', () => {
   it('accepts a plain SQL identifier', () => {

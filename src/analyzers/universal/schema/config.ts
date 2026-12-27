@@ -39,9 +39,3 @@ export const DEFAULT_SCHEMA_CONFIG: SchemaAnalyzerConfig = {
   tableSources: [],
 };
 
-/**
- * Escape regex special characters in a string.
- */
-export function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}

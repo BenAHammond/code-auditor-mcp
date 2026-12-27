@@ -9,7 +9,8 @@
 import { isScriptSource } from '../utils/fileDiscovery.js';
 import type { SqliteDatabase } from '../sqlite/types.js';
 import { QueryParser, compileToSQL, type SqlQuery } from '../search/QueryParser.js';
-import { tryParseJson, escapeRegExpLiteral } from './shared.js';
+import { tryParseJson } from './shared.js';
+import { escapeRegExp } from '../core/regex.js';
 import { FunctionIndex } from './functionIndex.js';
 import type {
   EnhancedFunctionMetadata,
@@ -293,7 +294,7 @@ export class SearchIndex {
         // becomes an accidental regex character class.
         const pattern = filters.filePath
           .split(/([*?])/)
-          .map((seg) => (seg === '*' ? '.*' : seg === '?' ? '.' : escapeRegExpLiteral(seg)))
+          .map((seg) => (seg === '*' ? '.*' : seg === '?' ? '.' : escapeRegExp(seg)))
           .join('');
         const regex = new RegExp(pattern);
         filtered = filtered.filter(doc => regex.test(doc.filePath));

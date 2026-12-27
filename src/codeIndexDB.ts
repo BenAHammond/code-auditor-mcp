@@ -54,7 +54,7 @@ import { RawSqlIndex } from './codeIndex/rawSql.js';
 // Re-exported for the security conformance test (`codeIndexDB-security.spec.ts`);
 // the implementations live in `codeIndex/shared.ts` so every extracted module and
 // the facade share one copy instead of drifting.
-export { assertSqlIdentifier, escapeRegExpLiteral } from './codeIndex/shared.js';
+export { assertSqlIdentifier } from './codeIndex/shared.js';
 export { DB_BUSY_TIMEOUT_MS };
 
 // ── Path containment ─────────────────────────────────────────────────────

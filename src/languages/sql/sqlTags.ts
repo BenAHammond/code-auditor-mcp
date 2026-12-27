@@ -1,3 +1,5 @@
+import { escapeRegExp } from '../../core/regex.js';
+
 /** Template-tag names whose tagged templates are read as SQL. */
 export const SQL_TAG_NAMES = ['sql', 'db'] as const;
 
@@ -17,11 +19,6 @@ export const DB_BINDING_NAMES = ['env.DB'] as const;
 /** Function names that wrap a D1 query or exec, read as database calls. */
 export const DB_WRAPPER_NAMES = ['d1Query', 'd1Exec'] as const;
 
-/** Regex-escape a literal string. */
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /**
  * Whether the source uses any of the SQL template tags (`sql\`…\``).
  * @param sourceCode - The file's text.
@@ -30,7 +27,7 @@ function escapeRegex(s: string): string {
  */
 export function hasSqlTag(sourceCode: string, sqlTags: readonly string[] = SQL_TAG_NAMES): boolean {
   for (const tag of sqlTags) {
-    const pattern = new RegExp(`\\b${escapeRegex(tag)}\``, 'i');
+    const pattern = new RegExp(`\\b${escapeRegExp(tag)}\``, 'i');
     if (pattern.test(sourceCode)) return true;
   }
   return false;

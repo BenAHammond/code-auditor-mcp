@@ -22,14 +22,6 @@ export function assertSqlIdentifier(name: string, context: string): void {
   }
 }
 
-/**
- * Escape regex metacharacters so a string matches itself literally.
- * @param s The string to escape for safe use inside a regular expression.
- * @returns The string with every regex metacharacter backslash-escaped.
- */
-export function escapeRegExpLiteral(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 /**
  * Parse a JSON value if it is a string; pass through objects and non-strings.
