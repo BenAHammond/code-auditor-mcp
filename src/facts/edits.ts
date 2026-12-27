@@ -24,6 +24,9 @@ export interface FileDiff {
    *  can't be read), filled by the diff producer so a rule judging the edit
    *  reads the file from the diff, never from the disk. */
   after?: string;
+  /** Why the file's text after the edit could not be read (`after` is then
+   *  ''): the edit-scoped rules withhold judgment on it and say so. */
+  unreadable?: string;
 }
 
 /** One line of a diff: its line number on its own side and its text. */

@@ -218,34 +218,36 @@ export function parseDiffSides(diff: string, topLevel: string): Map<string, File
  */
 export function editedFileDiffs(projectRoot: string, include: (file: string) => boolean, base?: string): FileDiff[] {
   const cwd = path.resolve(projectRoot);
+  let topLevel: string;
   try {
-    const topLevel = git(['rev-parse', '--show-toplevel'], cwd).trim();
-    const diff = git(['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', '--end-of-options', base ?? 'HEAD', '--', '.'], cwd);
-    const tracked = [...parseDiffSides(diff, topLevel).values()].filter((d) => include(d.file));
-    // A file the edit creates is not in `git diff`: every line of it is added.
-    // (A test moved into a new file lands here; without it the move reads as a removal.)
-    const seen = new Set(tracked.map((d) => d.file));
-    const withText = tracked.map((d): FileDiff => ({ ...d, after: d.deleted ? '' : textAfterEdit(d.file) }));
-    return [...withText, ...untrackedFileDiffs(cwd).filter((d) => !seen.has(d.file) && include(d.file))];
+    topLevel = git(['rev-parse', '--show-toplevel'], cwd).trim();
   } catch {
-    return [];
+    return []; // not a git work tree: there is no edit
   }
+  const diff = git(['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', '--end-of-options', base ?? 'HEAD', '--', '.'], cwd);
+  const tracked = [...parseDiffSides(diff, topLevel).values()].filter((d) => include(d.file));
+  // A file the edit creates is not in `git diff`: every line of it is added.
+  // (A test moved into a new file lands here; without it the move reads as a removal.)
+  const seen = new Set(tracked.map((d) => d.file));
+  const withText = tracked.map((d): FileDiff => (d.deleted ? { ...d, after: '' } : { ...d, ...textAfterEdit(d.file) }));
+  return [...withText, ...untrackedFileDiffs(cwd).filter((d) => !seen.has(d.file) && include(d.file))];
 }
 
 /**
- * A file's current text, '' when it is gone (the edit removed it or a
- * path segment is no longer a directory). Any other read failure throws.
+ * A file's current text: '' when it is gone (the edit removed it or a path
+ * segment is no longer a directory), and '' with the reason when it is there
+ * but cannot be read.
  *
  * @param file - The absolute path.
- * @returns The text after the edit.
+ * @returns The text after the edit, and why it could not be read.
  */
-function textAfterEdit(file: string): string {
+function textAfterEdit(file: string): Pick<FileDiff, 'after' | 'unreadable'> {
   try {
-    return fs.readFileSync(file, 'utf8');
+    return { after: fs.readFileSync(file, 'utf8') };
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return '';
-    throw err;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return { after: '' };
+    return { after: '', unreadable: code ?? (err as Error).message };
   }
 }
 
@@ -289,7 +291,7 @@ function untrackedFileDiffs(cwd: string): FileDiff[] {
       // nothing the edit added to read. Any other failure is not "no lines".
       const code = (err as NodeJS.ErrnoException).code;
       if (code === 'ENOENT' || code === 'EISDIR') return [];
-      throw err;
+      return [{ file, removed: [], added: [], after: '', created: true, unreadable: code ?? (err as Error).message }];
     }
     const lines = text.split('\n');
     if (lines[lines.length - 1] === '') lines.pop();

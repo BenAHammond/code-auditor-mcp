@@ -43,6 +43,7 @@ import { findFiles, UNREAD_STYLE_EXTENSIONS, getSourceExtensions, sourceExtensio
 import type { CandidateSite, CorpusContext, ParsedFile, ExternalTableDecl, FactKind, FileFactKind, Finding, OracleShortfall, ReachabilityFact, ReceiverProvenanceFact, RuleDefinition, ThresholdValues, UnprovenModule, UnresolvedImportFact, UnresolvedQuerySite, TestFunctionsFact, SchemaDeclaration } from './types.js';
 import type { DataAccessCallCandidate } from '../facts/dataAccess.js';
 import type { ExportSymbolFact, FileImportsFact, ImportSpecifiersFact } from '../facts/imports.js';
+import type { FileDiff } from '../facts/edits.js';
 import type { Format } from '../facts/format.js';
 import type { ReceiverActivityFact, WithinFileProvenanceFact } from '../facts/provenance.js';
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
@@ -196,10 +197,10 @@ export interface PhaseInfra {
   editLines?: Readonly<Record<string, import('../facts/edits.js').AddedLines>>;
   /** Both sides of every test file the audited edit changes (matched by the
    *  coverage `testGlobs`), read whether or not the audit judges the test. */
-  testDiffs?: readonly import('../facts/edits.js').FileDiff[];
+  testDiffs?: readonly FileDiff[];
   /** Both sides of every checker config file (tsconfig, ESLint, Biome, golangci,
    *  Vitest/Jest/nyc) the audited edit changes. */
-  configDiffs?: readonly import('../facts/edits.js').FileDiff[];
+  configDiffs?: readonly FileDiff[];
   /** Every file the audited edit deletes (absolute). */
   deletedFiles?: readonly string[];
   /** §16.8 fault injection — a hook invoked (and awaited) before each (kind,
@@ -995,6 +996,35 @@ async function produceFileFacts(
   return { file: input.path, fragments, incomplete, shortfalls };
 }
 
+/**
+ * The edit's diffs the rules can judge. A file whose text after the edit
+ * could not be read is withheld, with one cannot-fire diagnostic naming it,
+ * so its empty text never reads as "everything was removed".
+ * @param diffs - The edit's diffs, when the edit is known.
+ * @param rules - The rules that judge these diffs.
+ * @param diagnostics - The run's diagnostics, appended to.
+ * @returns The readable diffs.
+ */
+function readableDiffs(
+  diffs: readonly FileDiff[] | undefined,
+  rules: readonly string[],
+  diagnostics: CoverageDiagnostic[],
+): readonly FileDiff[] | undefined {
+  if (!diffs) return undefined;
+  for (const d of diffs) {
+    if (d.unreadable === undefined) continue;
+    diagnostics.push({
+      analyzerName: 'shortcuts',
+      kind: 'cannot-fire',
+      message: `${d.file} is part of the edit but could not be read (${d.unreadable}): ${rules.join(' and ')} could not judge it.`,
+      file: d.file,
+      line: 1,
+      details: { affectedRules: [...rules], cause: 'unreadable-edit' },
+    });
+  }
+  return diffs.filter((d) => d.unreadable === undefined);
+}
+
 /** Analyze: run every active migrated rule against exactly its declared facts.
  *  `beforeAnalyze` fires once before the first rule, after `buildFacts` has
  *  completed for every file and every processor level — the §16.5 ordering
@@ -1009,7 +1039,9 @@ async function analyzeAll(
   const findings: Finding[] = [];
   const diagnostics: CoverageDiagnostic[] = [];
   const candidates: CandidateSite[] = [];
-  const deletedTests = new Set((infra?.testDiffs ?? []).filter((d) => d.deleted).map((d) => d.file));
+  const testDiffs = readableDiffs(infra?.testDiffs, ['weakened-test', 'flaky-mask'], diagnostics);
+  const configDiffs = readableDiffs(infra?.configDiffs, ['weakened-config', 'flaky-mask'], diagnostics);
+  const deletedTests = new Set((testDiffs ?? []).filter((d) => d.deleted).map((d) => d.file));
   for (const rule of activeRules(infra?.enabledRules)) {
     const ruleFacts = Object.fromEntries(
       rule.needs.facts.map((f: FactKind) => [f, scopeToFormats(facts.get(f), itemFormats.get(f as FileFactKind), formatsReading(rule.needs.languages, f))]),
@@ -1021,8 +1053,8 @@ async function analyzeAll(
       projectRoot: infra.projectRoot,
       scoped: infra?.scoped === true,
       editLines: infra?.editLines,
-      testDiffs: infra?.testDiffs,
-      configDiffs: infra?.configDiffs,
+      testDiffs,
+      configDiffs,
       deletedFiles: infra?.deletedFiles,
       testGlobs: infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
       // §15 — a rule that cannot run pushes its coverage diagnostic onto the
