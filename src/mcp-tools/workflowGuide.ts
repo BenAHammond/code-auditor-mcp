@@ -356,7 +356,8 @@ export const WORKFLOW_SCENARIOS: Record<string, WorkflowScenario> = {
           config: {
             maxMethodsPerClass: 25,
             maxLinesPerMethod: 80
-          }
+          },
+          rationale: 'Our service classes group a resource\'s handlers on purpose'
         },
         description: 'Set custom tolerances for SOLID analyzer',
         condition: 'When default thresholds are too strict for your architecture'
@@ -370,7 +371,8 @@ export const WORKFLOW_SCENARIOS: Record<string, WorkflowScenario> = {
           config: {
             minLineThreshold: 25,
             similarityThreshold: 0.95
-          }
+          },
+          rationale: 'Generated route handlers repeat one short shape by design'
         },
         description: 'Adjust DRY analyzer for less strict duplication detection (longer blocks, closer matches than the 15-line / 0.85 defaults)',
         condition: 'When you have legitimate repeated patterns'
@@ -430,7 +432,8 @@ export const WORKFLOW_SCENARIOS: Record<string, WorkflowScenario> = {
             maxMethodsPerClass: 25,
             maxInterfaceMembers: 30,
             maxMethodComplexity: 60
-          }
+          },
+          rationale: 'Wide service interfaces are part of our public API contract'
         },
         description: 'Relax SOLID thresholds (defaults: 20 methods per class, 25 interface members, complexity 50)',
         condition: 'If large service classes or wide interfaces are deliberate in your architecture'
@@ -442,7 +445,8 @@ export const WORKFLOW_SCENARIOS: Record<string, WorkflowScenario> = {
           action: 'set',
           analyzerName: 'solid',
           projectPath: '/path/to/project',
-          config: { maxMethodsPerClass: 30 }
+          config: { maxMethodsPerClass: 30 },
+          rationale: 'This project wraps a vendor SDK whose client class we mirror'
         },
         description: 'Set project-specific override for even more tolerance',
         condition: 'For specific projects with unique architecture'
@@ -573,6 +577,7 @@ export function getWorkflowTips(): Record<string, string[]> {
       'config.set persists settings across all audits',
       'Global configs apply to all projects by default',
       'Project-specific configs override global ones',
+      'A config that changes a threshold needs a rationale saying why (config.set rationale); an audit refuses a changed threshold without one',
       'SOLID thresholds: maxMethodsPerClass, maxLinesPerMethod, maxParametersPerMethod, maxInterfaceMembers, maxMethodComplexity',
       'DRY thresholds: minLineThreshold, similarityThreshold, minShapeNames',
       'Use config.get to check current settings',

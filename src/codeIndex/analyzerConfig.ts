@@ -1,124 +1,173 @@
 /**
- * Analyzer-config storage — the `analyzer_configs` table (global and
- * project-scoped configs). Extracted from `CodeIndexDB`; holds only the raw
- * SQLite handle.
+ * Analyzer-config storage. A project's configs live in its own index (the
+ * `analyzer_configs` table, keyed by the project's absolute path); configs
+ * stored with no project live in one user-level file every audit reads
+ * (src/config/globalAnalyzerConfigs.ts), so they reach every project. Each
+ * changed threshold's rationale (Spec 36 R5) is stored with its config.
  */
 
+import path from 'node:path';
 import type { SqliteDatabase } from '../sqlite/types.js';
+import { readGlobalAnalyzerSettings, writeGlobalAnalyzerSettings } from '../config/globalAnalyzerConfigs.js';
 import { tryParseJson } from './shared.js';
 
+/** Where a config is stored: one project (by any spelling of its path), or every project. */
+interface ConfigScope {
+  projectPath?: string;
+  isGlobal?: boolean;
+}
+
+/** The project a scope names, as its absolute path; undefined for a global scope. */
+function projectOf(scope: ConfigScope | undefined): string | undefined {
+  const global = scope?.isGlobal ?? !scope?.projectPath;
+  return global || !scope?.projectPath ? undefined : path.resolve(scope.projectPath);
+}
+
 /**
- * Data access for the `analyzer_configs` table: store, retrieve, and delete
- * analyzer configuration (global or project-scoped), keyed by analyzer name.
+ * Store, read and delete analyzer configs by analyzer name, for one project or
+ * for every project.
  */
 export class AnalyzerConfigIndex {
   /**
-   * Wrap the shared SQLite handle for analyzer-config storage.
+   * Wrap the shared SQLite handle that holds project configs.
    * @param db the SQLite database handle.
    */
   constructor(private db: SqliteDatabase) {}
 
   /**
-   * Upsert an analyzer configuration (global or project-scoped).
+   * Upsert an analyzer configuration.
    * @param analyzerName the analyzer the configuration belongs to.
-   * @param config the configuration object to store, serialized as JSON.
-   * @param options optional scoping: `projectPath` ties the row to one project, `isGlobal` marks it global, and `metadata` carries extra JSON.
+   * @param config the configuration object to store.
+   * @param options `projectPath` ties it to that project (any spelling of the path); with none, or `isGlobal`, it applies to every project. `rationales` maps each threshold key the config changes (`solid.maxMethodsPerClass`) to why. `metadata` carries extra JSON for a project config.
    * @returns the analyzer name the configuration was stored under.
    */
   async storeAnalyzerConfig(
     analyzerName: string,
-    config: Record<string, any>,
-    options?: { projectPath?: string; isGlobal?: boolean; metadata?: any }
+    config: Record<string, unknown>,
+    options?: ConfigScope & { rationales?: Record<string, string>; metadata?: Record<string, unknown> }
   ): Promise<string> {
-    const projectPath = options?.projectPath ?? null;
-    const isGlobal = options?.isGlobal ?? true;
-
+    const project = projectOf(options);
+    const rationales = options?.rationales ?? {};
+    if (!project) {
+      const settings = readGlobalAnalyzerSettings();
+      writeGlobalAnalyzerSettings({
+        configs: { ...settings.configs, [analyzerName]: config },
+        rationales: { ...withoutAnalyzer(settings.rationales, analyzerName), ...rationales },
+      });
+      return analyzerName;
+    }
+    const now = new Date().toISOString();
+    const metadata = JSON.stringify({ ...(options?.metadata ?? {}), rationales });
     const existing = this.db.prepare(
-      'SELECT id FROM analyzer_configs WHERE analyzer_name = ? AND COALESCE(project_path, \'__global__\') = ? AND is_global = ?'
-    ).get(analyzerName, projectPath ?? '__global__', isGlobal ? 1 : 0);
-
+      'SELECT id FROM analyzer_configs WHERE analyzer_name = ? AND project_path = ? AND is_global = 0'
+    ).get(analyzerName, project) as { id: number } | undefined;
     if (existing) {
-      this.db.prepare(
-        'UPDATE analyzer_configs SET config_json = ?, updated_at = ?, metadata_json = ? WHERE id = ?'
-      ).run(JSON.stringify(config), new Date().toISOString(), JSON.stringify(options?.metadata ?? {}), (existing as any).id);
+      this.db.prepare('UPDATE analyzer_configs SET config_json = ?, updated_at = ?, metadata_json = ? WHERE id = ?')
+        .run(JSON.stringify(config), now, metadata, existing.id);
     } else {
       this.db.prepare(
         `INSERT INTO analyzer_configs (analyzer_name, project_path, is_global, config_json, created_by, created_at, updated_at, metadata_json)
-         VALUES (?, ?, ?, ?, 'user', ?, ?, ?)`
-      ).run(analyzerName, projectPath, isGlobal ? 1 : 0, JSON.stringify(config),
-        new Date().toISOString(), new Date().toISOString(), JSON.stringify(options?.metadata ?? {}));
+         VALUES (?, ?, 0, ?, 'user', ?, ?, ?)`
+      ).run(analyzerName, project, JSON.stringify(config), now, now, metadata);
     }
-
     return analyzerName;
   }
 
   /**
-   * Retrieve an analyzer config, preferring project-scoped then global.
+   * An analyzer's config: the project's own when it has one, else the global one.
    * @param analyzerName the analyzer whose configuration to read.
-   * @param projectPath when given, look up the project-scoped row first before falling back to the global one.
-   * @returns the parsed configuration object, or null when neither scope has a row.
+   * @param projectPath the project to look in first, by any spelling of its path.
+   * @returns the configuration, or null when neither scope has one.
    */
-  async getAnalyzerConfig(analyzerName: string, projectPath?: string): Promise<Record<string, any> | null> {
-    if (projectPath) {
+  async getAnalyzerConfig(analyzerName: string, projectPath?: string): Promise<Record<string, unknown> | null> {
+    const project = projectOf({ projectPath });
+    if (project) {
       const row = this.db.prepare(
         'SELECT config_json FROM analyzer_configs WHERE analyzer_name = ? AND project_path = ? AND is_global = 0'
-      ).get(analyzerName, projectPath) as any;
+      ).get(analyzerName, project) as { config_json: string } | undefined;
       if (row) return tryParseJson(row.config_json);
     }
-    const globalRow = this.db.prepare(
-      'SELECT config_json FROM analyzer_configs WHERE analyzer_name = ? AND is_global = 1'
-    ).get(analyzerName) as any;
-    return globalRow ? tryParseJson(globalRow.config_json) : null;
+    return this.globalConfigs()[analyzerName] ?? null;
   }
 
   /**
-   * Return all analyzer configs (global plus project-local when scoped).
-   * @param projectPath when given, overlay that project's local configs onto the global set.
-   * @returns a map of analyzer name to parsed configuration.
+   * Every analyzer config that applies: the global ones, with the project's own on top.
+   * @param projectPath the project whose configs overlay the global set, by any spelling of its path.
+   * @returns a map of analyzer name to configuration.
    */
-  async getAllAnalyzerConfigs(projectPath?: string): Promise<Record<string, any>> {
-    const configs: Record<string, any> = {};
-
-    const globals = this.db.prepare('SELECT analyzer_name, config_json FROM analyzer_configs WHERE is_global = 1').all() as any[];
-    for (const c of globals) {
-      configs[c.analyzer_name] = tryParseJson(c.config_json);
-    }
-
-    if (projectPath) {
+  async getAllAnalyzerConfigs(projectPath?: string): Promise<Record<string, Record<string, unknown>>> {
+    const configs: Record<string, Record<string, unknown>> = { ...this.globalConfigs() };
+    const project = projectOf({ projectPath });
+    if (project) {
       const locals = this.db.prepare(
         'SELECT analyzer_name, config_json FROM analyzer_configs WHERE project_path = ? AND is_global = 0'
-      ).all(projectPath) as any[];
-      for (const c of locals) {
-        configs[c.analyzer_name] = tryParseJson(c.config_json);
-      }
+      ).all(project) as Array<{ analyzer_name: string; config_json: string }>;
+      for (const c of locals) configs[c.analyzer_name] = tryParseJson(c.config_json);
     }
-
     return configs;
   }
 
   /**
-   * Delete an analyzer config, returning whether a row was removed.
-   * @param analyzerName the analyzer whose configuration to delete.
-   * @param options optional scoping: `projectPath` and `isGlobal` select which row to remove.
-   * @returns true when a row was removed, false when nothing matched.
+   * The rationale for every changed threshold that applies: the global ones,
+   * with the project's own on top.
+   * @param projectPath the project whose rationales overlay the global set, by any spelling of its path.
+   * @returns threshold key (`solid.maxMethodsPerClass`) → why it was changed.
    */
-  async deleteAnalyzerConfig(analyzerName: string, options?: { projectPath?: string; isGlobal?: boolean }): Promise<boolean> {
-    const result = this.db.prepare(
-      'DELETE FROM analyzer_configs WHERE analyzer_name = ? AND COALESCE(project_path, \'__global__\') = ? AND is_global = ?'
-    ).run(analyzerName, options?.projectPath ?? '__global__', (options?.isGlobal ?? !options?.projectPath) ? 1 : 0);
-    return result.changes > 0;
+  async getAllRationales(projectPath?: string): Promise<Record<string, string>> {
+    const rationales = { ...readGlobalAnalyzerSettings().rationales };
+    const project = projectOf({ projectPath });
+    if (project) {
+      const rows = this.db.prepare('SELECT metadata_json FROM analyzer_configs WHERE project_path = ? AND is_global = 0')
+        .all(project) as Array<{ metadata_json: string | null }>;
+      for (const row of rows) Object.assign(rationales, (tryParseJson(row.metadata_json ?? '{}') as { rationales?: Record<string, string> } | null)?.rationales ?? {});
+    }
+    return rationales;
   }
 
   /**
-   * Delete analyzer configs, scoped to a project when a path is given.
-   * @param projectPath when given, delete only that project's local configs; otherwise clear the whole table.
-   * @returns a promise that resolves once the config rows are deleted
+   * Delete one analyzer's config in a scope.
+   * @param analyzerName the analyzer whose configuration to delete.
+   * @param options the scope: a project, or global.
+   * @returns true when a config was removed, false when there was none.
+   */
+  async deleteAnalyzerConfig(analyzerName: string, options?: ConfigScope): Promise<boolean> {
+    const project = projectOf(options);
+    if (project) {
+      return this.db.prepare('DELETE FROM analyzer_configs WHERE analyzer_name = ? AND project_path = ? AND is_global = 0')
+        .run(analyzerName, project).changes > 0;
+    }
+    const legacy = this.db.prepare('DELETE FROM analyzer_configs WHERE analyzer_name = ? AND is_global = 1').run(analyzerName).changes > 0;
+    const { configs, rationales } = readGlobalAnalyzerSettings();
+    if (!(analyzerName in configs)) return legacy;
+    delete configs[analyzerName];
+    writeGlobalAnalyzerSettings({ configs, rationales: withoutAnalyzer(rationales, analyzerName) });
+    return true;
+  }
+
+  /**
+   * Delete every config of a project, or every global config.
+   * @param projectPath the project whose configs to delete; with none, the global configs.
+   * @returns a promise that resolves once the configs are deleted.
    */
   async resetAnalyzerConfigs(projectPath?: string): Promise<void> {
-    if (projectPath) {
-      this.db.prepare('DELETE FROM analyzer_configs WHERE project_path = ? AND is_global = 0').run(projectPath);
-    } else {
-      this.db.prepare('DELETE FROM analyzer_configs').run();
+    const project = projectOf({ projectPath });
+    if (project) {
+      this.db.prepare('DELETE FROM analyzer_configs WHERE project_path = ? AND is_global = 0').run(project);
+      return;
     }
+    this.db.prepare('DELETE FROM analyzer_configs WHERE is_global = 1').run();
+    writeGlobalAnalyzerSettings({ configs: {}, rationales: {} });
   }
+
+  /** The global configs: the user-level file over any this index stored as global before it existed. */
+  private globalConfigs(): Record<string, Record<string, unknown>> {
+    const legacy = this.db.prepare('SELECT analyzer_name, config_json FROM analyzer_configs WHERE is_global = 1')
+      .all() as Array<{ analyzer_name: string; config_json: string }>;
+    return { ...Object.fromEntries(legacy.map((c) => [c.analyzer_name, tryParseJson(c.config_json)])), ...readGlobalAnalyzerSettings().configs };
+  }
+}
+
+/** `rationales` without the keys of one analyzer (`<analyzer>.<key>`). */
+function withoutAnalyzer(rationales: Record<string, string>, analyzerName: string): Record<string, string> {
+  return Object.fromEntries(Object.entries(rationales).filter(([key]) => !key.startsWith(`${analyzerName}.`)));
 }

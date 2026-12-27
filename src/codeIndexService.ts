@@ -93,11 +93,21 @@ export async function initializeCodeIndex(dbPath?: string): Promise<CodeIndexDB>
 }
 
 /**
- * Primary entry: persisted singleton (or explicit path via initializeCodeIndex elsewhere).
- * Aligns search/sync/register with MCP's CodeIndexDB.getInstance() — previously defaulted to :memory:.
+ * A project's persisted index, initialized: the one `CodeIndexDB.getInstance`
+ * opens for that root. With no root, the project the process runs in.
+ *
+ * @param projectRoot - The project whose index to open.
+ * @returns The initialized `CodeIndexDB` instance.
  */
-export async function getDatabase(): Promise<CodeIndexDB> {
-  return initializeCodeIndex();
+export async function getDatabase(projectRoot?: string): Promise<CodeIndexDB> {
+  if (!projectRoot) return initializeCodeIndex();
+  try {
+    const db = CodeIndexDB.getInstance(undefined, path.resolve(projectRoot));
+    await db.initialize();
+    return db;
+  } catch (error) {
+    throw new DatabaseError(`Failed to initialize code index: ${errorMessage(error)}`);
+  }
 }
 
 /**
@@ -187,10 +197,11 @@ export async function registerFunctions(
  * Search functions with full-text search.
  *
  * @param searchOptions - The query, filters, and pagination for the search.
+ * @param projectRoot - The project whose index to search; with none, the process's own.
  * @returns The matching functions and metadata.
  */
-export async function searchFunctions(searchOptions: SearchOptions): Promise<SearchResult> {
-  const db = await getDatabase();
+export async function searchFunctions(searchOptions: SearchOptions, projectRoot?: string): Promise<SearchResult> {
+  const db = await getDatabase(projectRoot);
   
   try {
     return await db.search.searchFunctions(searchOptions);
@@ -200,17 +211,19 @@ export async function searchFunctions(searchOptions: SearchOptions): Promise<Sea
 }
 
 /**
- * Synchronize file index - ensures index matches current file state.
+ * Make a project's index match one file's current functions.
  *
+ * @param projectRoot - The project the file belongs to; its index is the one written.
  * @param filePath - The file whose index entry is being synced.
  * @param currentFunctions - The functions currently present in the file.
  * @returns Counts of added, updated, and removed functions.
  */
 export async function syncFileIndex(
+  projectRoot: string,
   filePath: string,
   currentFunctions: FunctionMetadata[]
 ): Promise<{ added: number; updated: number; removed: number }> {
-  const db = await getDatabase();
+  const db = await getDatabase(projectRoot);
   
   try {
     return await db.syncFileIndex(filePath, currentFunctions);
@@ -224,13 +237,15 @@ export async function syncFileIndex(
  *
  * @param name - The function name to look up.
  * @param filePath - Optional file path to disambiguate the lookup.
+ * @param projectRoot - The project whose index to search; with none, the process's own.
  * @returns The matching function metadata, or null if not found.
  */
 export async function findDefinition(
   name: string,
-  filePath?: string
+  filePath?: string,
+  projectRoot?: string
 ): Promise<FunctionMetadata | null> {
-  const db = await getDatabase();
+  const db = await getDatabase(projectRoot);
   
   try {
     return await db.functionIndex.findDefinition(name, filePath);
@@ -371,12 +386,13 @@ export async function calculateDependencyDepths(): Promise<void> {
 }
 
 /**
- * Get all functions from the index.
+ * Get all functions from a project's index.
  *
+ * @param projectRoot - The project whose index to read; with none, the process's own.
  * @returns All indexed functions with their metadata.
  */
-export async function getAllFunctions(): Promise<EnhancedFunctionMetadata[]> {
-  const db = await getDatabase();
+export async function getAllFunctions(projectRoot?: string): Promise<EnhancedFunctionMetadata[]> {
+  const db = await getDatabase(projectRoot);
   
   try {
     return await db.functionIndex.getAllFunctions();

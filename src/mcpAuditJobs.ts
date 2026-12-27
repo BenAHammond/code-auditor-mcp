@@ -27,6 +27,7 @@ import { mcpDebugStderr } from './mcpDiagnostics.js';
 import { findFiles } from './utils/fileDiscovery.js';
 import { runAudit } from './auditRunner.js';
 import chalk from 'chalk';
+import { storedAuditSettings } from './mcp-tools/storedAuditSettings.js';
 
 type StartAuditDefaults = {
   defaultMinSeverity: Severity;
@@ -301,12 +302,6 @@ export async function runAuditJob(jobId: string, args: any, defaults: StartAudit
       }
     }, jobTimeoutMs);
 
-    const storedConfigs = await db.analyzerConfig.getAllAnalyzerConfigs(auditPath);
-    const analyzerConfigs = {
-      ...storedConfigs,
-      ...(args.analyzerConfigs as Record<string, unknown> || {}),
-    };
-
     const baseOptions: AuditRunnerOptions = {
       projectRoot,
       minSeverity: ((args.minSeverity as string) || defaults.defaultMinSeverity) as Severity,
@@ -314,7 +309,7 @@ export async function runAuditJob(jobId: string, args: any, defaults: StartAudit
       indexFunctions,
       abortSignal: ac.signal,
       ...(isFile && { includePaths: [auditPath] }),
-      ...(Object.keys(analyzerConfigs).length > 0 && { analyzerConfigs }),
+      ...(await storedAuditSettings(projectRoot, args)),
       ...(args.scope && args.scope !== 'all' && { scope: args.scope as AuditScope }),
       progressCallback: (p) => {
         setAuditJobProgress(getJobDb(), jobId, {

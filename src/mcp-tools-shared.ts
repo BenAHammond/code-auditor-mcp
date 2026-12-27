@@ -17,8 +17,7 @@ import {
 import { CodeMapGenerator } from './services/CodeMapGenerator.js';
 import { ConfigGeneratorFactory } from './generators/ConfigGeneratorFactory.js';
 import { DEFAULT_SERVER_URL } from './constants.js';
-import { DEFAULT_HEALTH_SCORE_THRESHOLD, resolveHealthThreshold } from './config/defaults.js';
-import { loadMinHealthScore } from './config/configLoader.js';
+import { DEFAULT_HEALTH_SCORE_THRESHOLD } from './config/defaults.js';
 import { CodeIndexDB } from './codeIndexDB.js';
 import { errorMessage } from './utils/errorMessage.js';
 import { buildDiscoveryQueries, normalizeDialect } from './mcp-tools/discoveryQueries.js';
@@ -26,6 +25,7 @@ import { buildDiscoveryQueries, normalizeDialect } from './mcp-tools/discoveryQu
 import path from 'node:path';
 import chalk from 'chalk';
 import { assertAuditPathExists } from './mcpToolErrors.js';
+import { storedAuditSettings } from './mcp-tools/storedAuditSettings.js';
 
 
 export interface ToolParameter {
@@ -454,22 +454,19 @@ interface IndexingAndCodeMap {
 }
 
 /**
- * After a full audit, optionally sync the discovered functions into the code
- * index and generate a paginated code map. Shared verbatim by `handleAudit` and
- * `handleAuditHealth` — the two callers differ only in the code-map `maxDepth`
- * (the full audit uses 10, the health check a smaller 8) and in how they format
- * the returned `indexingResult`/`codeMapResult` into their response bodies.
+ * After a full audit, optionally sync the discovered functions into the
+ * audited project's code index and generate a paginated code map from it.
  *
  * @param auditResult - The completed audit whose metadata holds the file→function map.
- * @param auditPath - The audited path, passed through to the code-map generator.
+ * @param projectRoot - The audited project: its index is the one written and mapped.
  * @param indexFunctions - Whether function indexing was requested.
  * @param generateCodeMap - Whether code-map generation was requested.
- * @param maxDepth - Maximum code-map depth (differs between the two callers).
+ * @param maxDepth - Maximum code-map depth.
  * @returns The indexing and code-map results (null for any skipped step).
  */
 async function runIndexingAndCodeMap(
   auditResult: AuditResult,
-  auditPath: string,
+  projectRoot: string,
   indexFunctions: boolean,
   generateCodeMap: boolean,
   maxDepth: number,
@@ -482,7 +479,7 @@ async function runIndexingAndCodeMap(
 
       // Sync each file's functions to handle additions, updates, and removals
       for (const [filePath, functions] of Object.entries(auditResult.metadata.fileToFunctionsMap)) {
-        const fileStats = await syncFileIndex(filePath, functions);
+        const fileStats = await syncFileIndex(projectRoot, filePath, functions);
         syncStats.added += fileStats.added;
         syncStats.updated += fileStats.updated;
         syncStats.removed += fileStats.removed;
@@ -520,7 +517,7 @@ async function runIndexingAndCodeMap(
       const files = Object.keys(auditResult.metadata.fileToFunctionsMap || {});
 
       // Use paginated code map generation
-      const paginatedResult = await mapGenerator.generatePaginatedCodeMap(auditPath, {
+      const paginatedResult = await mapGenerator.generatePaginatedCodeMap(projectRoot, {
         ...mapOptions,
         includeDocumentation: files.length > 0
       });
@@ -564,32 +561,21 @@ export class ToolHandlers {
     
     const { isFile } = await assertAuditPathExists(auditPath);
     
-    // Get stored analyzer configs from database
-    const db = CodeIndexDB.getInstance();
-    await db.initialize();
-    const storedConfigs = await db.analyzerConfig.getAllAnalyzerConfigs(auditPath);
-    
-    // Merge stored configs with any provided configs
-    const analyzerConfigs = {
-      ...storedConfigs,
-      ...(args.analyzerConfigs as Record<string, any> || {})
-    };
-    
+    const projectRoot = isFile ? path.dirname(auditPath) : auditPath;
     const options: AuditRunnerOptions = {
-      projectRoot: isFile ? path.dirname(auditPath) : auditPath,
+      projectRoot,
       minSeverity: ((args.minSeverity as string) || 'high') as Severity,
       verbose: false,
       indexFunctions,
       ...(isFile && { includePaths: [auditPath] }),
-      ...(Object.keys(analyzerConfigs).length > 0 && { analyzerConfigs }),
+      ...(await storedAuditSettings(projectRoot, args)),
     };
 
     // Route through the single audit entry point shared with the CLI.
     const auditResult: AuditResult = await createAuditRunner(options).run();
 
-    // Handle function indexing + code-map generation (shared with the health check)
     const { indexingResult, codeMapResult } = await runIndexingAndCodeMap(
-      auditResult, auditPath, indexFunctions, generateCodeMap, 10,
+      auditResult, projectRoot, indexFunctions, generateCodeMap, 10,
     );
 
     // Format for MCP
@@ -606,64 +592,6 @@ export class ToolHandlers {
       violations: ToolHandlers.getAllViolations(auditResult).slice(0, 100), // Limit to first 100
       recommendations: auditResult.recommendations,
       coverage: auditResult.metadata.coverage || [],
-      ...(indexingResult && { functionIndexing: indexingResult }),
-      ...(codeMapResult && { codeMap: codeMapResult }),
-    };
-  }
-
-  /**
-   * Run a quick health check and return key metrics with a pass/fail status.
-   * @param args - The tool arguments (path, threshold, indexFunctions, etc.).
-   * @returns The health score, threshold, and pass/fail status.
-   */
-  static async handleAuditHealth(args: any): Promise<any> {
-    const auditPath = path.resolve((args.path as string) || process.cwd());
-    await assertAuditPathExists(auditPath);
-    const configMin = await loadMinHealthScore(auditPath);
-    const threshold = resolveHealthThreshold(args, configMin);
-    const indexFunctions = (args.indexFunctions as boolean) !== false; // Default true
-    const generateCodeMap = (args.generateCodeMap as boolean) !== false; // Default true
-
-    // Get stored analyzer configs from database
-    const db = CodeIndexDB.getInstance();
-    await db.initialize();
-    const storedConfigs = await db.analyzerConfig.getAllAnalyzerConfigs(auditPath);
-    
-    // Merge stored configs with any provided configs
-    const analyzerConfigs = {
-      ...storedConfigs,
-      ...(args.analyzerConfigs as Record<string, any> || {})
-    };
-
-    const runner = createAuditRunner({
-      projectRoot: auditPath,
-      minSeverity: 'high',
-      verbose: false,
-      indexFunctions,
-      ...(Object.keys(analyzerConfigs).length > 0 && { analyzerConfigs }),
-    });
-
-    const auditResult = await runner.run();
-    const healthScore = ToolHandlers.calculateHealthScore(auditResult);
-
-    // Handle function indexing + code-map generation (shared with the full audit)
-    const { indexingResult, codeMapResult } = await runIndexingAndCodeMap(
-      auditResult, auditPath, indexFunctions, generateCodeMap, 8,
-    );
-
-    return {
-      healthScore,
-      threshold,
-      passed: healthScore >= threshold,
-      status: healthScore >= threshold ? 'healthy' : 'needs-attention',
-      metrics: {
-        filesAnalyzed: auditResult.metadata.filesAnalyzed,
-        totalViolations: auditResult.summary.totalViolations,
-        criticalViolations: auditResult.summary.criticalIssues,
-        severeViolations: auditResult.summary.severe,
-        highViolations: auditResult.summary.high,
-      },
-      recommendation: ToolHandlers.getHealthRecommendation(healthScore, auditResult),
       ...(indexingResult && { functionIndexing: indexingResult }),
       ...(codeMapResult && { codeMap: codeMapResult }),
     };

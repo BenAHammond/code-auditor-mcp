@@ -221,7 +221,14 @@ async function resolveRunConfig(
   const configPath = resolved.configPath;
   const fileConfig: Partial<AuditRunnerOptions> = resolved.config;
   const rejected: RejectedConfigEntry[] = resolved.rejected;
-  const mergedOptions: AuditRunnerOptions = { ...fileConfig, ...baseOptions, ...runOptions };
+  const mergedOptions: AuditRunnerOptions = {
+    ...fileConfig,
+    ...baseOptions,
+    ...runOptions,
+    // A rationale written in the project config still counts when a caller
+    // passes its own (an MCP audit's stored ones): merged, not replaced.
+    rationales: { ...fileConfig.rationales, ...baseOptions.rationales, ...runOptions?.rationales },
+  };
 
   // Spec 36 R5 — a threshold change needs a written rationale. Check the
   // user-facing analyzerConfigs layer (project config + inline options)

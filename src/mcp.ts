@@ -82,6 +82,7 @@ import { telemetryStatus, telemetryEnable, telemetryDisable } from './telemetry.
 import { DEFAULT_SERVER_URL, IS_DEV_MODE, PACKAGE_VERSION } from './constants.js';
 import { DEFAULT_HEALTH_SCORE_THRESHOLD, resolveHealthThreshold } from './config/defaults.js';
 import { loadMinHealthScore, validateAnalyzerNamespace, validateAnalyzerConfig } from './config/configLoader.js';
+import { checkThresholdRationales } from './config/thresholdRationales.js';
 import { resolveMcpDevLogPath, dataDirEnv } from './dataPaths.js';
 import { getAuditJobStatus, getAuditResultsPage, getAuditResultsAsSarif, startAuditJob } from './mcpAuditJobs.js';
 import { CodeIndexDB } from './codeIndexDB.js';
@@ -90,6 +91,7 @@ import { logMcpDebug, logMcpInfo, mcpDebugStderr, mcpTraceStderr } from './mcpDi
 import { assertAuditPathExists, formatMcpToolErrorPayload } from './mcpToolErrors.js';
 import { ToolRegistry, type ActionDefinition, type ToolDefinition } from './tool-registry.js';
 import { initParsers } from './languages/index.js';
+import { storedAuditSettings } from './mcp-tools/storedAuditSettings.js';
 
 // ── Console / logging setup ──────────────────────────────────────────────────
 const originalConsoleError = console.error;
@@ -302,13 +304,7 @@ const auditActions: ActionDefinition[] = [
         const minSeverity = ((args.minSeverity as string) || 'high') as Severity;
         const indexFunctions = (args.indexFunctions as boolean) !== false;
 
-        const db = CodeIndexDB.getInstance(undefined, auditPath);
-        await db.initialize();
-        const storedConfigs = await db.analyzerConfig.getAllAnalyzerConfigs(auditPath);
-        const analyzerConfigs = {
-          ...storedConfigs,
-          ...((args.analyzerConfigs as Record<string, any>) || {}),
-        };
+        const settings = await storedAuditSettings(auditPath, args);
 
         const scope = (args.scope as string) || 'all';
         // Route through the single audit entry point shared with the CLI, so
@@ -321,7 +317,7 @@ const auditActions: ActionDefinition[] = [
           verbose: false,
           indexFunctions,
           scope: scope !== 'all' ? (scope as AuditScope) : undefined,
-          ...(Object.keys(analyzerConfigs).length > 0 && { analyzerConfigs }),
+          ...settings,
         }).run();
 
         if (indexFunctions && auditResult.metadata.fileToFunctionsMap) {
@@ -329,7 +325,7 @@ const auditActions: ActionDefinition[] = [
             for (const [filePath, functions] of Object.entries(
               auditResult.metadata.fileToFunctionsMap,
             )) {
-              await syncFileIndex(filePath, functions as FunctionMetadata[]);
+              await syncFileIndex(auditPath, filePath, functions as FunctionMetadata[]);
             }
           } catch {
             // indexing is best-effort for sync audit
@@ -531,20 +527,12 @@ const auditActions: ActionDefinition[] = [
       const indexFunctions = (args.indexFunctions as boolean) !== false;
       const generateCodeMap = (args.generateCodeMap as boolean) !== false;
 
-      const db = CodeIndexDB.getInstance(undefined, auditPath);
-      await db.initialize();
-      const storedConfigs = await db.analyzerConfig.getAllAnalyzerConfigs(auditPath);
-      const analyzerConfigs = {
-        ...storedConfigs,
-        ...((args.analyzerConfigs as Record<string, any>) || {}),
-      };
-
       const auditResult = await createAuditRunner({
         projectRoot: auditPath,
         minSeverity: 'high' as Severity,
         verbose: false,
         indexFunctions,
-        ...(Object.keys(analyzerConfigs).length > 0 && { analyzerConfigs }),
+        ...(await storedAuditSettings(auditPath, args)),
         progressCallback: (p) => {
           if (
             p.phase === 'function-indexing' &&
@@ -572,7 +560,7 @@ const auditActions: ActionDefinition[] = [
           for (const [filePath, functions] of Object.entries(
             auditResult.metadata.fileToFunctionsMap,
           )) {
-            const fileStats = await syncFileIndex(filePath, functions as FunctionMetadata[]);
+            const fileStats = await syncFileIndex(auditPath, filePath, functions as FunctionMetadata[]);
             syncStats.added += fileStats.added;
             syncStats.updated += fileStats.updated;
             syncStats.removed += fileStats.removed;
@@ -690,6 +678,12 @@ function registerSearchTool(registry: ToolRegistry): void {
             description: 'Offset for pagination.',
             default: 0,
           },
+          {
+            name: 'projectPath',
+            type: 'string',
+            required: false,
+            description: 'The project whose index to search (the path you audited); defaults to the server working directory.',
+          },
         ],
         handler: async (args) => {
           const query = args.query as string;
@@ -698,7 +692,7 @@ function registerSearchTool(registry: ToolRegistry): void {
           const offset = (args.offset as number) || 0;
           if (query !== undefined && typeof query !== 'string')
             throw new Error('query must be a string');
-          return searchFunctions({ query, filters, limit, offset });
+          return searchFunctions({ query, filters, limit, offset }, args.projectPath as string | undefined);
         },
       },
       {
@@ -717,12 +711,18 @@ function registerSearchTool(registry: ToolRegistry): void {
             required: false,
             description: 'Optional file path to narrow search.',
           },
+          {
+            name: 'projectPath',
+            type: 'string',
+            required: false,
+            description: 'The project whose index to search (the path you audited); defaults to the server working directory.',
+          },
         ],
         handler: async (args) => {
           const name = args.name as string;
           const filePath = args.filePath as string;
           if (!name || typeof name !== 'string') throw new Error('name must be a non-empty string');
-          const definition = await findDefinition(name, filePath);
+          const definition = await findDefinition(name, filePath, args.projectPath as string | undefined);
           return definition || { error: 'Function not found' };
         },
       },
@@ -932,18 +932,33 @@ const configActions: ActionDefinition[] = [
         required: false,
         description: 'Optional project path for project-specific config.',
       },
+      {
+        name: 'rationale',
+        type: 'string',
+        required: false,
+        description: 'Why the config changes a threshold from its default. Required when it does (Spec 36 R5): an audit refuses a changed threshold with no rationale.',
+      },
     ],
     handler: async (args) => {
       const analyzerName = args.analyzerName as string;
       const config = args.config as Record<string, any>;
       const projectPath = args.projectPath as string | undefined;
+      const rationale = typeof args.rationale === 'string' ? args.rationale.trim() : '';
       const db = CodeIndexDB.getInstance(undefined, projectPath ? path.resolve(projectPath) : undefined);
       await db.initialize();
       const configErrors = validateAnalyzerConfig(analyzerName, config);
       if (configErrors.length) throw new Error(configErrors.join('; '));
+      const changed = checkThresholdRationales({ [analyzerName]: config }, undefined).changes;
+      if (changed.length > 0 && !rationale) {
+        throw new Error(
+          `This config changes ${changed.map((c) => `${c.key} (default ${JSON.stringify(c.defaultValue)} → ${JSON.stringify(c.effectiveValue)})`).join(', ')}. ` +
+          'Pass "rationale" saying why: an audit refuses a changed threshold with no rationale (Spec 36 R5).',
+        );
+      }
       await db.analyzerConfig.storeAnalyzerConfig(analyzerName, config, {
         projectPath,
         isGlobal: !projectPath,
+        rationales: Object.fromEntries(changed.map((c) => [c.key, rationale])),
       });
       return {
         success: true,
@@ -997,7 +1012,7 @@ const configActions: ActionDefinition[] = [
         success: true,
         message: projectPath
           ? `All project-specific configurations for ${projectPath} have been reset`
-          : 'All analyzer configurations have been reset to defaults',
+          : 'All global analyzer configurations have been reset to defaults',
         scope: projectPath ? 'project' : 'global',
       };
     },
@@ -1359,18 +1374,22 @@ function registerCodeMapTool(registry: ToolRegistry): void {
             required: true,
             description: 'The section type to retrieve (e.g., overview, files, dependencies, documentation).',
           },
+          { name: 'projectPath', type: 'string', required: false, description: 'The project the map was generated for (the audited path); defaults to the server working directory.' },
         ],
         handler: async (args) => {
           const mapId = args.mapId as string;
           const sectionType = args.sectionType as string;
           if (!mapId || !sectionType)
             return { success: false, error: 'Both mapId and sectionType are required' };
-          const db = await getDatabase();
+          const db = await getDatabase((args.projectPath as string) || process.cwd());
           const section = await db.codeMap.getCodeMapSection(mapId, sectionType);
           if (section) {
             return { success: true, mapId, sectionType, content: section.content, metadata: section.metadata };
           }
-          return { success: false, error: `Section '${sectionType}' not found for map '${mapId}'` };
+          return {
+            success: false,
+            error: `Section '${sectionType}' not found for map '${mapId}'. A map is stored with the project it was generated for: pass that project as projectPath.`,
+          };
         },
       },
       {
@@ -1383,11 +1402,12 @@ function registerCodeMapTool(registry: ToolRegistry): void {
             required: true,
             description: 'The map ID returned from a previous audit.',
           },
+          { name: 'projectPath', type: 'string', required: false, description: 'The project the map was generated for (the audited path); defaults to the server working directory.' },
         ],
         handler: async (args) => {
           const mapId = args.mapId as string;
           if (!mapId) return { success: false, error: 'mapId is required' };
-          const db = await getDatabase();
+          const db = await getDatabase((args.projectPath as string) || process.cwd());
           const sections = await db.codeMap.listCodeMapSections(mapId);
           return { success: true, mapId, sections, totalSections: sections.length };
         },

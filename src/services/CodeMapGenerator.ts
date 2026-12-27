@@ -96,7 +96,7 @@ export class CodeMapGenerator {
     fileGroups: FileGroup[];
     dependencies: DependencyInfo[];
   }> {
-    const functions = await getAllFunctions();
+    const functions = await getAllFunctions(projectPath);
     const stats = this.calculateProjectStats(functions);
     
     // Group functions by files and directories
@@ -142,10 +142,10 @@ export class CodeMapGenerator {
     const mapId = 'map_' + randomBytes(8).toString('hex');
     
     // Get database instance
-    const db = await getDatabase();
+    const db = await getDatabase(projectPath);
     
     // Break into sections and store each
-    const sections = await this.createCodeMapSections(fullMap, options);
+    const sections = await this.createCodeMapSections(db, fullMap, options);
     const sectionInfo: Array<{type: string, description: string, size: number}> = [];
     
     for (const [sectionType, content] of Object.entries(sections)) {
@@ -510,6 +510,7 @@ export class CodeMapGenerator {
    * Break code map into sections for storage
    */
   private async createCodeMapSections(
+    db: CodeIndexDB,
     fullMap: { stats: CodeMapStats; fileGroups: FileGroup[]; dependencies: DependencyInfo[] },
     options: CodeMapOptions
   ): Promise<Record<string, {text: string, description: string, metadata: any}>> {
@@ -552,7 +553,7 @@ export class CodeMapGenerator {
 
     // Styles section (Spec 10) — conditionally included when style data exists
     try {
-      const styleStats = await this.queryStyleStats();
+      const styleStats = await this.queryStyleStats(db);
       if (styleStats.totalDeclarations > 0) {
         sections.styles = {
           text: formatStylesSection(styleStats),
@@ -571,7 +572,7 @@ export class CodeMapGenerator {
 
     // Risk section (Spec 14) — top-N risk-ranked functions
     try {
-      const riskStats = await this.queryRiskStats();
+      const riskStats = await this.queryRiskStats(db);
       if (riskStats.entries.length > 0) {
         sections.risk = {
           text: this.formatRiskSection(riskStats),
@@ -588,7 +589,7 @@ export class CodeMapGenerator {
 
     // Architecture section (Spec 14) — community detection and Martin metrics
     try {
-      const archStats = await this.queryArchitectureStats();
+      const archStats = await this.queryArchitectureStats(db);
       if (archStats.communityCount > 0 || archStats.martinEntries.length > 0) {
         sections.architecture = {
           text: formatArchitectureSection(archStats),
@@ -606,7 +607,7 @@ export class CodeMapGenerator {
 
     // Coverage section (Spec 15 R4) — coverage by risk decile
     try {
-      const coverageStats = await queryCoverageStats();
+      const coverageStats = await queryCoverageStats(db);
       if (coverageStats.byRiskDecile.length > 0) {
         sections.coverage = {
           text: formatCoverageSection(coverageStats),
@@ -734,8 +735,7 @@ export class CodeMapGenerator {
    * Query the style index for mechanism breakdown, property histograms,
    * and design token data.
    */
-  private async queryStyleStats(): Promise<StyleStats> {
-    const db = CodeIndexDB.getInstance();
+  private async queryStyleStats(db: CodeIndexDB): Promise<StyleStats> {
     const rawDb = db.rawDb;
 
     // Mechanism counts
@@ -802,8 +802,7 @@ export class CodeMapGenerator {
   /**
    * Query risk-ranked functions from the graph cache.
    */
-  private async queryRiskStats(): Promise<RiskStats> {
-    const db = CodeIndexDB.getInstance();
+  private async queryRiskStats(db: CodeIndexDB): Promise<RiskStats> {
     const rawDb = db.rawDb;
 
     // Check if graph cache has data
@@ -862,8 +861,7 @@ export class CodeMapGenerator {
   /**
    * Query import-graph architecture data: communities, purity, Martin metrics.
    */
-  private async queryArchitectureStats(): Promise<ArchitectureStats> {
-    const db = CodeIndexDB.getInstance();
+  private async queryArchitectureStats(db: CodeIndexDB): Promise<ArchitectureStats> {
     const rawDb = db.rawDb;
 
     // Check if graph cache has import data
@@ -1105,8 +1103,7 @@ function formatCoverageSection(stats: CoverageStats): string {
 /**
  * Query coverage statistics from the DB for the code-map coverage section (Spec 15 R4).
  */
-async function queryCoverageStats(): Promise<CoverageStats> {
-  const db = CodeIndexDB.getInstance();
+async function queryCoverageStats(db: CodeIndexDB): Promise<CoverageStats> {
   const rawDb = db.rawDb;
 
   const totalResult = rawDb

@@ -53,6 +53,17 @@ export function resolvePersistedIndexPath(projectRoot?: string): string {
   return path.join(base, 'projects', projectHash(root), 'index.db');
 }
 
+/**
+ * Path of the analyzer configs stored with no project (`config set` without a
+ * `projectPath`): one file beside the per-project index directories, so every
+ * project's audit reads the same global configs.
+ * @returns The JSON file's path.
+ */
+export function resolveGlobalAnalyzerConfigPath(): string {
+  const raw = dataDirEnv();
+  return path.join(raw ? path.resolve(raw) : getFallbackCacheRoot(), 'analyzer-configs.json');
+}
+
 /** Directory that contains `index.db`. Optionally accepts projectRoot for scoped paths. */
 export function getPersistedStorageRoot(projectRoot?: string): string {
   return path.dirname(resolvePersistedIndexPath(projectRoot));

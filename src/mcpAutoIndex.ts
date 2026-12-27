@@ -22,7 +22,7 @@ export async function runAutoIndex(projectPath: string): Promise<void> {
     dataDir: dataDirEnv() ?? '(default: user-level OS cache)'
   });
 
-  const db = CodeIndexDB.getInstance();
+  const db = CodeIndexDB.getInstance(undefined, root);
   await db.initialize();
   logMcpInfo('auto-index', 'database ready', {});
 
@@ -72,7 +72,7 @@ export async function runAutoIndex(projectPath: string): Promise<void> {
     if (synced % 50 === 0 || synced === entries.length) {
       logMcpInfo('auto-index', 'sync progress', { current: synced, total: entries.length });
     }
-    const fileStats = await syncFileIndex(filePath, functions);
+    const fileStats = await syncFileIndex(root, filePath, functions);
     syncStats.added += fileStats.added;
     syncStats.updated += fileStats.updated;
     syncStats.removed += fileStats.removed;
