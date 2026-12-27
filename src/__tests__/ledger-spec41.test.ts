@@ -167,8 +167,8 @@ describe('Spec 41 — ledger lifecycle', () => {
     expect(runId).toMatch(/^[0-9a-f-]{36}$/);
     const run = getLedgerRun(db.rawDb, runId)!;
     expect(run.status).toBe('completed');
-    // synchronous path leaves project_root NULL → invisible to projectRoot-filtered reads
-    expect(run.projectRoot).toBeNull();
+    // the run records the audited root, so projectRoot-filtered reads and prune find it
+    expect(run.projectRoot).toBe(makeRunInput().target);
     expect(queryLedgerFindings(db.rawDb, runId)).toHaveLength(1);
   });
 

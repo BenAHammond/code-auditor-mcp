@@ -177,6 +177,14 @@ export function getEnvironmentDefaults(env: string): Partial<AuditConfig> {
 export const BUILT_IN_TAILWIND_TOKENS = 'built-in defaults';
 
 /**
+ * How many finished runs the findings ledger keeps per project. Every audit,
+ * edit-hook run included, records its full finding list, so the ledger is
+ * pruned to this many newest runs on each write (matching the `ledger`
+ * command's default listing).
+ */
+export const DEFAULT_LEDGER_RUNS_KEPT = 20;
+
+/**
  * The value-drift colour threshold — the single source of truth for the
  * `styles.colorDeltaE` config key (Spec 70 colour directive, item 2). The phase
  * rule (`src/phase/rules/styles.ts`, through DEFAULT_STYLES_CONFIG below)

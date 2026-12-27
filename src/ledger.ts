@@ -17,6 +17,7 @@ import type { SqliteDatabase } from './sqlite/types.js';
 import type { Violation, RuleCoverage, RuleCoverageState } from './types.js';
 import { fingerprint } from './fingerprint.js';
 import { extractSymbol } from './symbols.js';
+import { DEFAULT_LEDGER_RUNS_KEPT } from './config/defaults.js';
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -241,11 +242,15 @@ export function writeAuditToLedger(
   violations: Violation[],
   durationMs: number,
   exitStatus: number,
-  opts?: { runId?: string; coverage?: RuleCoverage[] },
+  opts?: { runId?: string; coverage?: RuleCoverage[]; keepRuns?: number },
 ): string {
-  return db.transaction(() =>
-    writeAuditToLedgerRaw(db, runInput, violations, durationMs, exitStatus, opts),
-  )();
+  return db.transaction(() => {
+    const runId = writeAuditToLedgerRaw(db, runInput, violations, durationMs, exitStatus, opts);
+    // Every audit, hook run included, appends its full finding list: keep the
+    // ledger to the newest runs so it cannot grow without bound.
+    pruneLedgerRuns(db, runInput.target, opts?.keepRuns ?? DEFAULT_LEDGER_RUNS_KEPT);
+    return runId;
+  })();
 }
 
 /**
@@ -270,8 +275,8 @@ function writeAuditToLedgerRaw(
 
   const insertRun = db.prepare(`
     INSERT INTO findings_ledger_runs
-      (run_id, timestamp, git_sha, git_dirty, tool_version, tool_git_sha, command, surface, scope, target, duration_ms, exit_status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (run_id, timestamp, git_sha, git_dirty, tool_version, tool_git_sha, command, surface, scope, target, duration_ms, exit_status, project_root)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const insertFinding = db.prepare(`
@@ -308,6 +313,7 @@ function writeAuditToLedgerRaw(
       runInput.target,
       durationMs,
       exitStatus,
+      runInput.target,
     );
   }
 
@@ -993,9 +999,11 @@ export function reclaimStaleRunning(db: SqliteDatabase, projectRoot: string, ttl
 }
 
 /**
- * Delete all but the newest `keepN` runs for a project root. Findings and
- * coverage cascade via `ON DELETE CASCADE` (foreign_keys is ON). Returns the
- * number of runs pruned.
+ * Delete all but the newest `keepN` finished runs for a project root. Findings
+ * and coverage cascade via `ON DELETE CASCADE` (foreign_keys is ON). A run
+ * still holding its lease (`running`) is never pruned. A run written before
+ * runs recorded their root (empty `project_root`) is matched by its `target`.
+ * Returns the number of runs pruned.
  *
  * @param db - The better-sqlite3 database handle.
  * @param projectRoot - The project root whose runs are pruned.
@@ -1004,8 +1012,11 @@ export function reclaimStaleRunning(db: SqliteDatabase, projectRoot: string, ttl
  */
 export function pruneLedgerRuns(db: SqliteDatabase, projectRoot: string, keepN: number): number {
   const rows = db.prepare(`
-    SELECT run_id FROM findings_ledger_runs WHERE project_root = ? ORDER BY timestamp DESC, run_id DESC
-  `).all(projectRoot) as Array<{ run_id: string }>;
+    SELECT run_id FROM findings_ledger_runs
+    WHERE (project_root = ? OR (COALESCE(project_root, '') = '' AND target = ?))
+      AND COALESCE(status, '') <> 'running'
+    ORDER BY timestamp DESC, run_id DESC
+  `).all(projectRoot, projectRoot) as Array<{ run_id: string }>;
   const toDelete = rows.slice(Math.max(0, keepN));
   const del = db.prepare('DELETE FROM findings_ledger_runs WHERE run_id = ?');
   for (const r of toDelete) del.run(r.run_id);

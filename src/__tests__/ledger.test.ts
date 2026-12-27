@@ -14,6 +14,7 @@ import {
 } from '../ledger.js';
 import type { Violation } from '../types.js';
 import { buildFingerprintInput, fingerprint } from '../fingerprint.js';
+import { SchemaMigrations } from '../codeIndex/migrations.js';
 
 function makeViolation(overrides: Partial<Violation> = {}): Violation {
   return {
@@ -28,50 +29,11 @@ function makeViolation(overrides: Partial<Violation> = {}): Violation {
 describe('Findings Ledger — write and status', () => {
   let db: Database.Database;
 
-  function createSchema(d: Database.Database) {
-    d.exec(`
-      CREATE TABLE IF NOT EXISTS findings_ledger_runs (
-        run_id       TEXT PRIMARY KEY,
-        timestamp    TEXT NOT NULL,
-        git_sha      TEXT,
-        git_dirty    INTEGER NOT NULL DEFAULT 0,
-        tool_version TEXT NOT NULL,
-        tool_git_sha  TEXT,
-        command      TEXT NOT NULL,
-        surface      TEXT NOT NULL,
-        scope        TEXT NOT NULL,
-        target       TEXT NOT NULL,
-        duration_ms  INTEGER NOT NULL DEFAULT 0,
-        exit_status  INTEGER NOT NULL DEFAULT 0,
-        metadata_json TEXT DEFAULT '{}'
-      );
-      CREATE TABLE IF NOT EXISTS findings_ledger_findings (
-        id           INTEGER PRIMARY KEY AUTOINCREMENT,
-        run_id       TEXT NOT NULL REFERENCES findings_ledger_runs(run_id) ON DELETE CASCADE,
-        analyzer     TEXT NOT NULL,
-        rule         TEXT NOT NULL,
-        severity     TEXT NOT NULL,
-        message      TEXT NOT NULL,
-        file         TEXT NOT NULL,
-        line         INTEGER,
-        symbol       TEXT DEFAULT '',
-        fingerprint  TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS findings_ledger_coverage (
-        run_id      TEXT NOT NULL REFERENCES findings_ledger_runs(run_id) ON DELETE CASCADE,
-        analyzer    TEXT NOT NULL,
-        rule_id     TEXT NOT NULL,
-        state       TEXT NOT NULL,
-        count       INTEGER NOT NULL DEFAULT 0,
-        reason      TEXT,
-        PRIMARY KEY (run_id, analyzer, rule_id)
-      );
-    `);
-  }
 
   beforeEach(() => {
     db = openSqlite(':memory:', { timeoutMs: 30_000 });
-    createSchema(db);
+    // A fresh database gets the index's real, current ledger schema.
+    new SchemaMigrations(db).createSchema(1);
   });
 
   it('writes a run record with zero findings', () => {
@@ -188,50 +150,11 @@ describe('Findings Ledger — write and status', () => {
 describe('Findings Ledger — reading and stats', () => {
   let db: Database.Database;
 
-  function createSchema(d: Database.Database) {
-    d.exec(`
-      CREATE TABLE IF NOT EXISTS findings_ledger_runs (
-        run_id       TEXT PRIMARY KEY,
-        timestamp    TEXT NOT NULL,
-        git_sha      TEXT,
-        git_dirty    INTEGER NOT NULL DEFAULT 0,
-        tool_version TEXT NOT NULL,
-        tool_git_sha  TEXT,
-        command      TEXT NOT NULL,
-        surface      TEXT NOT NULL,
-        scope        TEXT NOT NULL,
-        target       TEXT NOT NULL,
-        duration_ms  INTEGER NOT NULL DEFAULT 0,
-        exit_status  INTEGER NOT NULL DEFAULT 0,
-        metadata_json TEXT DEFAULT '{}'
-      );
-      CREATE TABLE IF NOT EXISTS findings_ledger_findings (
-        id           INTEGER PRIMARY KEY AUTOINCREMENT,
-        run_id       TEXT NOT NULL REFERENCES findings_ledger_runs(run_id) ON DELETE CASCADE,
-        analyzer     TEXT NOT NULL,
-        rule         TEXT NOT NULL,
-        severity     TEXT NOT NULL,
-        message      TEXT NOT NULL,
-        file         TEXT NOT NULL,
-        line         INTEGER,
-        symbol       TEXT DEFAULT '',
-        fingerprint  TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS findings_ledger_coverage (
-        run_id      TEXT NOT NULL REFERENCES findings_ledger_runs(run_id) ON DELETE CASCADE,
-        analyzer    TEXT NOT NULL,
-        rule_id     TEXT NOT NULL,
-        state       TEXT NOT NULL,
-        count       INTEGER NOT NULL DEFAULT 0,
-        reason      TEXT,
-        PRIMARY KEY (run_id, analyzer, rule_id)
-      );
-    `);
-  }
 
   beforeEach(() => {
     db = openSqlite(':memory:', { timeoutMs: 30_000 });
-    createSchema(db);
+    // A fresh database gets the index's real, current ledger schema.
+    new SchemaMigrations(db).createSchema(1);
   });
 
   it('listRuns returns empty when no runs exist', () => {
@@ -380,32 +303,7 @@ describe('Findings Ledger — audit runner integration', () => {
     // ledger tables are documented as preserved in the schema definition.
     const db = openSqlite(':memory:', { timeoutMs: 30_000 });
 
-    // Simulate what createSchema does
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS findings_ledger_runs (
-        run_id TEXT PRIMARY KEY, timestamp TEXT NOT NULL, git_sha TEXT,
-        git_dirty INTEGER NOT NULL DEFAULT 0, tool_version TEXT NOT NULL,
-        tool_git_sha TEXT,
-        command TEXT NOT NULL, surface TEXT NOT NULL, scope TEXT NOT NULL,
-        target TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
-        exit_status INTEGER NOT NULL DEFAULT 0, metadata_json TEXT DEFAULT '{}'
-      );
-      CREATE TABLE IF NOT EXISTS findings_ledger_findings (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
-        analyzer TEXT NOT NULL, rule TEXT NOT NULL, severity TEXT NOT NULL,
-        message TEXT NOT NULL, file TEXT NOT NULL, line INTEGER,
-        symbol TEXT DEFAULT '', fingerprint TEXT NOT NULL,
-        FOREIGN KEY (run_id) REFERENCES findings_ledger_runs(run_id) ON DELETE CASCADE
-      );
-      CREATE TABLE IF NOT EXISTS findings_ledger_coverage (
-        run_id TEXT NOT NULL, analyzer TEXT NOT NULL, rule_id TEXT NOT NULL,
-        state TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, reason TEXT,
-        PRIMARY KEY (run_id, analyzer, rule_id),
-        FOREIGN KEY (run_id) REFERENCES findings_ledger_runs(run_id) ON DELETE CASCADE
-      );
-      CREATE TABLE IF NOT EXISTS project_tasks (id TEXT PRIMARY KEY);
-      CREATE TABLE IF NOT EXISTS analyzer_configs (id TEXT PRIMARY KEY);
-    `);
+    new SchemaMigrations(db).createSchema(1);
 
     // Write to ledger
     writeAuditToLedger(
@@ -434,29 +332,7 @@ describe('Findings Ledger — audit runner integration', () => {
     // Same (analyzer, rule, file, symbol) at different severities
     // should produce the same fingerprint
     const db = openSqlite(':memory:', { timeoutMs: 30_000 });
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS findings_ledger_runs (
-        run_id TEXT PRIMARY KEY, timestamp TEXT NOT NULL, git_sha TEXT,
-        git_dirty INTEGER NOT NULL DEFAULT 0, tool_version TEXT NOT NULL,
-        tool_git_sha TEXT,
-        command TEXT NOT NULL, surface TEXT NOT NULL, scope TEXT NOT NULL,
-        target TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
-        exit_status INTEGER NOT NULL DEFAULT 0, metadata_json TEXT DEFAULT '{}'
-      );
-      CREATE TABLE IF NOT EXISTS findings_ledger_findings (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
-        analyzer TEXT NOT NULL, rule TEXT NOT NULL, severity TEXT NOT NULL,
-        message TEXT NOT NULL, file TEXT NOT NULL, line INTEGER,
-        symbol TEXT DEFAULT '', fingerprint TEXT NOT NULL,
-        FOREIGN KEY (run_id) REFERENCES findings_ledger_runs(run_id) ON DELETE CASCADE
-      );
-      CREATE TABLE IF NOT EXISTS findings_ledger_coverage (
-        run_id TEXT NOT NULL, analyzer TEXT NOT NULL, rule_id TEXT NOT NULL,
-        state TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, reason TEXT,
-        PRIMARY KEY (run_id, analyzer, rule_id),
-        FOREIGN KEY (run_id) REFERENCES findings_ledger_runs(run_id) ON DELETE CASCADE
-      );
-    `);
+    new SchemaMigrations(db).createSchema(1);
 
     writeAuditToLedger(
       db,
@@ -482,29 +358,7 @@ describe('Findings Ledger — audit runner integration', () => {
 
   it('different symbols produce different fingerprints', () => {
     const db = openSqlite(':memory:', { timeoutMs: 30_000 });
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS findings_ledger_runs (
-        run_id TEXT PRIMARY KEY, timestamp TEXT NOT NULL, git_sha TEXT,
-        git_dirty INTEGER NOT NULL DEFAULT 0, tool_version TEXT NOT NULL,
-        tool_git_sha TEXT,
-        command TEXT NOT NULL, surface TEXT NOT NULL, scope TEXT NOT NULL,
-        target TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
-        exit_status INTEGER NOT NULL DEFAULT 0, metadata_json TEXT DEFAULT '{}'
-      );
-      CREATE TABLE IF NOT EXISTS findings_ledger_findings (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
-        analyzer TEXT NOT NULL, rule TEXT NOT NULL, severity TEXT NOT NULL,
-        message TEXT NOT NULL, file TEXT NOT NULL, line INTEGER,
-        symbol TEXT DEFAULT '', fingerprint TEXT NOT NULL,
-        FOREIGN KEY (run_id) REFERENCES findings_ledger_runs(run_id) ON DELETE CASCADE
-      );
-      CREATE TABLE IF NOT EXISTS findings_ledger_coverage (
-        run_id TEXT NOT NULL, analyzer TEXT NOT NULL, rule_id TEXT NOT NULL,
-        state TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, reason TEXT,
-        PRIMARY KEY (run_id, analyzer, rule_id),
-        FOREIGN KEY (run_id) REFERENCES findings_ledger_runs(run_id) ON DELETE CASCADE
-      );
-    `);
+    new SchemaMigrations(db).createSchema(1);
 
     writeAuditToLedger(
       db,
@@ -525,29 +379,7 @@ describe('Findings Ledger — audit runner integration', () => {
 describe('Findings Ledger — corruption resilience', () => {
   it('writeAuditToLedger with missing fields does not throw', () => {
     const db = openSqlite(':memory:', { timeoutMs: 30_000 });
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS findings_ledger_runs (
-        run_id TEXT PRIMARY KEY, timestamp TEXT NOT NULL, git_sha TEXT,
-        git_dirty INTEGER NOT NULL DEFAULT 0, tool_version TEXT NOT NULL,
-        tool_git_sha TEXT,
-        command TEXT NOT NULL, surface TEXT NOT NULL, scope TEXT NOT NULL,
-        target TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
-        exit_status INTEGER NOT NULL DEFAULT 0, metadata_json TEXT DEFAULT '{}'
-      );
-      CREATE TABLE IF NOT EXISTS findings_ledger_findings (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
-        analyzer TEXT NOT NULL, rule TEXT NOT NULL, severity TEXT NOT NULL,
-        message TEXT NOT NULL, file TEXT NOT NULL, line INTEGER,
-        symbol TEXT DEFAULT '', fingerprint TEXT NOT NULL,
-        FOREIGN KEY (run_id) REFERENCES findings_ledger_runs(run_id) ON DELETE CASCADE
-      );
-      CREATE TABLE IF NOT EXISTS findings_ledger_coverage (
-        run_id TEXT NOT NULL, analyzer TEXT NOT NULL, rule_id TEXT NOT NULL,
-        state TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, reason TEXT,
-        PRIMARY KEY (run_id, analyzer, rule_id),
-        FOREIGN KEY (run_id) REFERENCES findings_ledger_runs(run_id) ON DELETE CASCADE
-      );
-    `);
+    new SchemaMigrations(db).createSchema(1);
 
     // Violation with minimal fields — should not throw
     expect(() => {
