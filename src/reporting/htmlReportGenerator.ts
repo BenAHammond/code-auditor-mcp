@@ -3,7 +3,7 @@
  * Generates HTML formatted audit reports
  */
 
-import { AuditResult, Violation } from '../types.js';
+import { AuditResult, Violation, SEVERITY_RANK } from '../types.js';
 
 export interface HTMLReportConfig {
   theme?: 'light' | 'dark';
@@ -125,8 +125,7 @@ function generateViolationsSection(result: AuditResult): string {
   
   // Sort by severity
   const sortedViolations = allViolations.sort((a, b) => {
-    const severityOrder = { critical: 3, severe: 2, high: 1 };
-    return severityOrder[b.severity] - severityOrder[a.severity];
+    return SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
   });
   
   return `

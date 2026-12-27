@@ -1,4 +1,4 @@
-import type { Severity, Violation } from './types.js';
+import { SEVERITY_RANK, type Severity, type Violation } from './types.js';
 
 /**
  * Priority ranking for the `next-file` refactor loop (Spec: file-by-file audit
@@ -7,12 +7,6 @@ import type { Severity, Violation } from './types.js';
  * queue is derived from a fresh audit each time — never stored — so a file that
  * is still in bad shape surfaces again, and there is no cursor to corrupt.
  */
-
-const SEVERITY_RANK: Record<Severity, number> = {
-  critical: 0,
-  severe: 1,
-  high: 2,
-};
 
 /**
  * Rank a severity, throwing on an unknown value. A finding whose severity is not
@@ -60,14 +54,14 @@ export function rankFilesByPriority(violations: Violation[]): RankedFile[] {
     .map(([file, vs]) => ({
       file,
       maxSeverity: vs.reduce<Severity>(
-        (max, v) => (severityRank(v.severity) < severityRank(max) ? v.severity : max),
+        (max, v) => (severityRank(v.severity) > severityRank(max) ? v.severity : max),
         'high'
       ),
       count: vs.length,
       violations: vs,
     }))
     .sort((a, b) => {
-      const s = severityRank(a.maxSeverity) - severityRank(b.maxSeverity);
+      const s = severityRank(b.maxSeverity) - severityRank(a.maxSeverity);
       if (s !== 0) return s;
       const c = b.count - a.count;
       if (c !== 0) return c;
@@ -84,6 +78,6 @@ export function rankFilesByPriority(violations: Violation[]): RankedFile[] {
  */
 export function orderFindingsWithinFile(violations: Violation[]): Violation[] {
   return [...violations].sort(
-    (a, b) => severityRank(a.severity) - severityRank(b.severity)
+    (a, b) => severityRank(b.severity) - severityRank(a.severity)
   );
 }

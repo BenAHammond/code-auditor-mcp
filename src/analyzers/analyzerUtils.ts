@@ -5,7 +5,7 @@
 
 import type { AST, ASTNode } from '../languages/types.js';
 import * as fs from 'fs/promises';
-import { Violation, AnalyzerResult, SeverityLevel } from '../types.js';
+import { Violation, AnalyzerResult, SeverityLevel, SEVERITY_RANK } from '../types.js';
 import { makeVisitorStatus } from '../pipeline.js';
 import {
   walkAST,
@@ -199,11 +199,10 @@ export function filterViolationsBySeverity(
     return violations;
   }
 
-  const severityOrder = { critical: 3, severe: 2, high: 1 };
-  const minLevel = severityOrder[minSeverity] || 0;
+  const minLevel = SEVERITY_RANK[minSeverity] || 0;
 
   return violations.filter(v =>
-    severityOrder[v.severity] >= minLevel
+    SEVERITY_RANK[v.severity] >= minLevel
   );
 }
 
@@ -215,8 +214,7 @@ export function filterViolationsBySeverity(
 export function sortViolations(violations: Violation[]): Violation[] {
   return violations.sort((a, b) => {
     // Sort by severity first
-    const severityOrder = { critical: 3, severe: 2, high: 1 };
-    const severityDiff = severityOrder[b.severity] - severityOrder[a.severity];
+    const severityDiff = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
     if (severityDiff !== 0) return severityDiff;
 
     // Then by file

@@ -3,7 +3,7 @@
  * Generates CSV formatted audit reports
  */
 
-import { AuditResult, Violation } from '../types.js';
+import { AuditResult, Violation, SEVERITY_RANK } from '../types.js';
 import { getFilesProcessed } from '../pipeline.js';
 
 export interface CSVReportConfig {
@@ -123,8 +123,7 @@ function collectAllViolations(result: AuditResult): Array<Violation & { analyzer
   
   // Sort by severity and file
   return violations.sort((a, b) => {
-    const severityOrder = { critical: 3, severe: 2, high: 1 };
-    const severityDiff = severityOrder[b.severity] - severityOrder[a.severity];
+    const severityDiff = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
     if (severityDiff !== 0) return severityDiff;
     return a.file.localeCompare(b.file);
   });
