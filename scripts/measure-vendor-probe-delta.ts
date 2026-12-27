@@ -17,7 +17,8 @@
 import { readFileSync } from 'node:fs';
 import { initializeLanguages } from '../src/languages/index.js';
 import { initParsers } from '../src/languages/tree-sitter/parser.js';
-import { runDataAccessSlice, type InputFile } from '../src/phase/runner.js';
+import { runDataAccessSlice } from '../src/phase/runner.js';
+import { type InputFile } from '../src/phase/parseFile.js';
 import { discoverFiles, ALL_EXTENSIONS } from '../src/utils/fileDiscovery.js';
 import { buildResolutionEnvironment } from '../src/graph/resolutionEnvironment.js';
 import { resolveVendorSurfaces, EMPTY_VENDOR_SURFACES } from '../src/languages/typescript/vendorSurfaces.js';

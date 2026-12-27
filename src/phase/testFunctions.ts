@@ -18,7 +18,7 @@
 import { supportForFile } from './languageSupport.js';
 import { readFile } from 'node:fs/promises';
 import { compileGlobList } from '../utils/globLists.js';
-import { parseOne } from './runner.js';
+import { parseOne } from './parseFile.js';
 import type { AstFile, TestFunctionsFact } from './types.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
 

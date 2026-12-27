@@ -19,104 +19,39 @@
  * ASTs" property are already fixed here.
  */
 
-import { formatFor, formatTraits } from './formats.js';
+import { formatFor } from './formats.js';
+import { parseOne, type InputFile } from './parseFile.js';
 import { tailwindClassesFor } from './tailwindClasses.js';
 import { analyzeRule } from './analyzeRule.js';
-import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import type { Dialect, DynamicSqlFact, QuerySiteFact } from '../facts/sql.js';
 import { fileProducerFor, CORPUS_PRODUCERS, PRODUCERS } from './producers.js';
 import { formatsReading, type LanguageCoverageShape } from './languageCoverage.js';
 import { solidRules } from './rules/solid.js';
 import { dataAccessRules, loopQueryRules, sqlInjectionRules } from './rules/dataAccess.js';
 import { schemaRules, dynamicSqlRules } from './rules/schema.js';
-import { dependencyGraphRules } from './rules/dependencyGraph.js';
-import { schemaValidatorRules } from './rules/schemaValidator.js';
 import { documentationRules } from './rules/documentation.js';
 import { stylesRules } from './rules/styles.js';
-import { crossDomainRules } from './rules/crossDomain.js';
-import { conventionsRules, conventionsExportShapeRules, conventionsImportFormRules } from './rules/conventions.js';
 import { dryRules } from './rules/dry.js';
 import { securityRules } from './rules/security.js';
 import { secretsRules } from './rules/secrets.js';
-import { shortcutRules } from './rules/shortcuts.js';
 import { commandInjectionRules, securityDefectRules, unescapedHtmlRules } from './rules/securityDefects.js';
 import { querySiteRules } from './rules/querySites.js';
 import { reactRules } from './rules/react.js';
 import { fileDocumentationRules } from './rules/fileDocumentation.js';
-import { schemaJsonRules } from './rules/schemaJson.js';
-import type { ParsedFile, FactShapes, FileFactKind, FactKind, ResolvedQuery, LoopQueryFact, SchemaDeclaration, SchemaObject, ResolutionFact, MigrationHistory, ThresholdValues, Finding, RuleDefinition, MinedConvention, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, DroppedErrorFact, ConditionalAssertionFact, FloatingCallFact, JsonDocumentFact, SchemaValidationFact } from './types.js';
+import type { FactShapes, FileFactKind, FactKind, ResolvedQuery, LoopQueryFact, SchemaDeclaration, SchemaObject, ResolutionFact, MigrationHistory, ThresholdValues, Finding, RuleDefinition } from './types.js';
 import type { FileSymbols } from '../facts/symbols.js';
-import type { ExportSymbolFact, ExportFormFact, ImportFormFact, ImportFact } from '../facts/imports.js';
+import type { ExportSymbolFact, ImportFact } from '../facts/imports.js';
 import type { DeclarationDocFact, ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
 import type { SchemaUsageFact } from '../facts/schema.js';
-import type { Entity } from '../facts/entities.js';
 import type { Format } from '../facts/format.js';
 import type { StyleDeclarationsFile } from '../facts/styles.js';
-import type { FunctionIndexFact } from '../facts/functionIndex.js';
 import type { StringLiteralFact } from '../facts/literals.js';
 import type { SecretCandidate, SecurityCandidate } from '../facts/security.js';
 import type { ReactComponentScan } from '../facts/react.js';
 import type { CodeBlockFact } from '../facts/codeBlocks.js';
 import type { TypeDeclarationsFact, FunctionSignalFact, SwitchFact } from '../facts/shapes.js';
 import type { VendorSurfaces } from '../languages/dataAccess/vendorSets.js';
-import type { WireSchemaFact } from '../facts/wireSchema.js';
-import { DEFAULT_MINING_CONFIG } from './conventionMining.js';
-import type { ConventionMiningConfig } from '../types.js';
-
-/** A file to parse, with its source already read (the CLI reads it in §11). */
-export type InputFile = { readonly path: string; readonly content: string };
-
-
-/**
- * Parse one file into a `ParsedFile`. Uses `adapter.parse()` (not the sync
- * bridge) so the adapter's source map is populated — `extractFunctions` /
- * `extractClasses` read the real source through it. Returns `null` when no
- * adapter resolves the path or the parse fails; the caller records the drop
- * (§3.3 makes a per-file failure `incomplete`, which is §8's concern).
- *
- * @param input - The file to parse (path + already-read content).
- * @param projectRoot - The optional project root threaded into the parsed file.
- * @param sqlDialect - The corpus's named SQL dialect (null means cannot-fire for
- *   the SQL-reading producers: `ddl-declarations` and `data-access-calls`).
- * @param vendorSurfaces - The resolved vendor surfaces, threaded onto the parsed
- *   file so the data-access producers know which driver methods resolved.
- * @returns The parsed file, or `null` when no adapter resolves or the parse fails.
- */
-export async function parseOne(
-  input: InputFile,
-  projectRoot?: string,
-  sqlDialect?: Dialect | null,
-  vendorSurfaces?: VendorSurfaces,
-): Promise<ParsedFile | null> {
-  // `.sql` and markup (`.astro`/`.vue`/`.svelte`/`.html`) are the text-only
-  // formats: no grammar, no adapter, no AST. Their sole producers
-  // (ddl-declarations, style-declarations) read `.source`/`.file`, so return a
-  // ParsedFile with neither `ast` nor `adapter`.
-  const format = formatFor(input.path);
-  const sqlDialectSpread = sqlDialect === undefined ? {} : { sqlDialect };
-  const vendorSpread = vendorSurfaces ? { vendorSurfaces } : {};
-  if (formatTraits(format).textOnly) {
-    return { file: input.path, format, source: input.content, ...(projectRoot ? { projectRoot } : {}), ...sqlDialectSpread, ...vendorSpread };
-  }
-  const adapter = LanguageRegistry.getInstance().getAdapterForFile(input.path);
-  if (!adapter) return null;
-  try {
-    const ast = await adapter.parse(input.path, input.content);
-    return {
-      file: input.path,
-      format: formatFor(input.path),
-      source: input.content,
-      ast,
-      adapter,
-      ...(projectRoot ? { projectRoot } : {}),
-      ...sqlDialectSpread,
-      ...vendorSpread,
-    };
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Parse → Process the shared body behind every per-file fact build: parse each
@@ -157,7 +92,7 @@ async function buildFileFact<K extends FileFactKind>(
  * @param files - The input files to parse and process.
  * @returns The assembled `file-symbols` corpus fact.
  */
-export async function buildFileSymbols(files: readonly InputFile[]): Promise<FileSymbols[]> {
+async function buildFileSymbols(files: readonly InputFile[]): Promise<FileSymbols[]> {
   return buildFileFact(files, 'file-symbols');
 }
 
@@ -216,7 +151,7 @@ function scopedToRule(rule: { readonly needs: { readonly languages: LanguageCove
  *  @param thresholds - The SOLID rule thresholds (defaults to `{}`).
  *  @returns The SOLID rules' findings over the fact.
  */
-export async function analyzeFileSymbols(symbols: FileSymbols[], resolution: ResolutionFact, thresholds: ThresholdValues = {}): Promise<Finding[]> {
+async function analyzeFileSymbols(symbols: FileSymbols[], resolution: ResolutionFact, thresholds: ThresholdValues = {}): Promise<Finding[]> {
   return analyzeWithRules(solidRules, {
     'file-symbols': symbols,
     'resolution': resolution,
@@ -254,7 +189,7 @@ export async function runFileSymbolsSlice(files: readonly InputFile[], threshold
  * @param projectRoot - The project root, so exempt patterns match the path below it.
  * @returns The documentation rules' findings over the fact.
  */
-export async function analyzeDocumentation(
+async function analyzeDocumentation(
   symbols: FileSymbols[],
   thresholds: ThresholdValues = {},
   exportedValues: ExportedValueFact[] = [],
@@ -377,7 +312,7 @@ export async function buildDataAccessCalls(
  *  @param thresholds - The data-access rule thresholds (defaults to `{}`).
  *  @returns The data-access rules' findings over the facts.
  */
-export async function analyzeDataAccessCalls(
+async function analyzeDataAccessCalls(
   calls: ResolvedQuery[],
   resolution: ResolutionFact,
   thresholds: ThresholdValues = {},
@@ -415,7 +350,7 @@ export async function runDataAccessSlice(files: readonly InputFile[], thresholds
  * @param vendorSurfaces - The resolved vendor surfaces threaded into the producers.
  * @returns The assembled `loop-queries` corpus fact.
  */
-export async function buildLoopQueries(
+async function buildLoopQueries(
   files: readonly InputFile[],
   sqlDialect?: Dialect | null,
   vendorSurfaces?: VendorSurfaces,
@@ -430,7 +365,7 @@ export async function buildLoopQueries(
  * @param thresholds - The loop-query rule thresholds (defaults to `{}`).
  * @returns The loop-query rule's findings over the fact.
  */
-export async function analyzeLoopQueries(
+async function analyzeLoopQueries(
   facts: LoopQueryFact[],
   thresholds: ThresholdValues = {},
 ): Promise<Finding[]> {
@@ -468,7 +403,7 @@ export async function runLoopQueriesSlice(
  * @param files - The input files to parse and process.
  * @returns The assembled `dynamic-sql` corpus fact.
  */
-export async function buildDynamicSql(files: readonly InputFile[]): Promise<DynamicSqlFact[]> {
+async function buildDynamicSql(files: readonly InputFile[]): Promise<DynamicSqlFact[]> {
   return buildFileFact(files, 'dynamic-sql');
 }
 
@@ -483,7 +418,7 @@ export async function buildDynamicSql(files: readonly InputFile[]): Promise<Dyna
  *   validator checks (defaults to none).
  * @returns The dynamic-sql-construction rule's findings over the fact.
  */
-export async function analyzeDynamicSql(
+async function analyzeDynamicSql(
   facts: DynamicSqlFact[],
   thresholds: ThresholdValues = {},
   goPackageBindings: GoPackageBindingFact[] = [],
@@ -542,7 +477,7 @@ export async function buildSchemaUsage(
  * @param sqlDialect - The corpus's named dialect for SQL parsing, or null/undefined.
  * @returns The raw `ddl-declarations` the corpus processors reduce.
  */
-export async function buildDdlDeclarations(
+async function buildDdlDeclarations(
   files: readonly InputFile[],
   sqlDialect?: Dialect | null,
 ): Promise<SchemaDeclaration[]> {
@@ -557,7 +492,7 @@ export async function buildDdlDeclarations(
  * @param files - The input files to parse and process.
  * @returns The raw `schema-objects` the corpus processor reduces.
  */
-export async function buildSchemaObjects(files: readonly InputFile[]): Promise<SchemaObject[]> {
+async function buildSchemaObjects(files: readonly InputFile[]): Promise<SchemaObject[]> {
   return buildFileFact(files, 'schema-objects');
 }
 
@@ -581,19 +516,6 @@ export async function buildResolution(files: readonly InputFile[], sqlDialect?: 
   return CORPUS_PRODUCERS['resolution'].process({ 'ddl-declarations': declarations, 'schema-objects': objects, 'file-symbols': symbols });
 }
 
-/**
- * Reduce the `ddl-declarations` fact through the `migration-history` corpus
- * processor into the cross-file drop provenance (`stale-table-reference` reads
- * it to partition dropped tables from never-existed tables).
- *
- * @param files The input files to parse and process.
- * @param sqlDialect The corpus's named dialect (null means cannot-fire).
- */
-export async function buildMigrationHistory(files: readonly InputFile[], sqlDialect?: Dialect | null): Promise<MigrationHistory> {
-  const declarations = await buildDdlDeclarations(files, sqlDialect);
-  return CORPUS_PRODUCERS['migration-history'].process({ 'ddl-declarations': declarations });
-}
-
 /** Analyze the `schema-usage` + `resolution` + `migration-history` facts with
  *  the schema rules. `unknown-table` reads the resolution and migration-history
  *  to hand dropped tables to `stale-table-reference`; `table-naming-convention`
@@ -606,7 +528,7 @@ export async function buildMigrationHistory(files: readonly InputFile[], sqlDial
  *  @param thresholds - The schema rule thresholds (defaults to `{}`).
  *  @returns The schema rules' findings over the facts.
  */
-export async function analyzeSchemaRules(
+async function analyzeSchemaRules(
   usages: SchemaUsageFact[],
   resolution: ResolutionFact,
   migrationHistory: MigrationHistory,
@@ -637,97 +559,9 @@ export async function runSchemaSlice(files: readonly InputFile[], thresholds?: T
 
 // ── cross-domain lifecycle slice (same `schema-usage` fact, different rules) ─
 
-/**
- * Analyze the assembled `schema-usage` fact with the cross-domain lifecycle
- * rules (`written-never-read`, `read-never-written`). Like the schema rules,
- * these reduce the whole corpus at once; the two detectors are pure set
- * differences over the flat usage list.
- *
- * @param usages - The assembled `schema-usage` fact to analyze.
- * @param thresholds - The cross-domain rule thresholds (defaults to `{}`).
- * @returns The cross-domain lifecycle rules' findings over the fact.
- */
-export async function analyzeCrossDomain(usages: SchemaUsageFact[], thresholds: ThresholdValues = {}): Promise<Finding[]> {
-  return analyzeWithRules(crossDomainRules, { 'schema-usage': usages }, ['typescript', 'tsx', 'javascript'], thresholds);
-}
-
-/** The cross-domain slice: parse → schema-usage → lifecycle rules → findings.
- * @param files - The input files to parse and process.
- * @param thresholds - The cross-domain rule thresholds.
- * @param sqlDialect - The corpus's named dialect for SQL parsing, or null/undefined.
- * @returns The cross-domain lifecycle rules' findings over the fact. */
-export async function runCrossDomainSlice(
-  files: readonly InputFile[],
-  thresholds?: ThresholdValues,
-  sqlDialect?: Dialect | null,
-): Promise<Finding[]> {
-  const usages = await buildSchemaUsage(files, sqlDialect);
-  return analyzeCrossDomain(usages, thresholds);
-}
-
 // ── cross-language-entities slice (dependency-graph rules) ──────────────────
 
-/**
- * Parse → Process for the `cross-language-entities` fact. Returns the assembled
- * corpus fact (every entity from every file, ASTs already freed). The
- * dependency-graph rules read the *whole* corpus at once, so unlike the SOLID /
- * data-access slices there is no per-file analysis arm — the fact is the input.
- *
- * @param files - The input files to parse and process.
- * @returns The assembled `cross-language-entities` corpus fact.
- */
-export async function buildCrossLanguageEntities(files: readonly InputFile[]): Promise<Entity[]> {
-  const entities: Entity[] = [];
-  for (const input of files) {
-    const parsed = await parseOne(input);
-    if (!parsed) continue;
-    try {
-      const producer = fileProducerFor('cross-language-entities', parsed.format);
-      if (producer) entities.push(...(producer.process(parsed) as Entity[]));
-    } finally {
-      parsed.ast?.dispose?.();
-    }
-  }
-  return entities;
-}
-
-/**
- * Analyze the assembled `cross-language-entities` fact with the dependency-graph rules.
- *
- * @param entities - The assembled `cross-language-entities` fact to analyze.
- * @param thresholds - The dependency-graph rule thresholds (defaults to `{}`).
- * @returns The dependency-graph rules' findings over the fact.
- */
-export async function analyzeDependencyGraph(entities: Entity[], thresholds: ThresholdValues = {}): Promise<Finding[]> {
-  return analyzeWithRules(dependencyGraphRules, { 'cross-language-entities': entities }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
-}
-
-/** The dependency-graph slice: parse → cross-language-entities → graph rules → findings. */
-export async function runDependencyGraphSlice(files: readonly InputFile[], thresholds?: ThresholdValues): Promise<Finding[]> {
-  const entities = await buildCrossLanguageEntities(files);
-  return analyzeDependencyGraph(entities, thresholds);
-}
-
 // ── schema-validator slice (same fact, different rules) ─────────────────────
-
-/**
- * Analyze the assembled `cross-language-entities` fact with the schema-validator
- * rules. The dependency-graph and schema-validator slices share one producer;
- * they differ only in which rules reduce the fact. Like the dependency-graph
- * rules, the schema-validator rules read the *whole* corpus at once.
- *
- * @param entities - The assembled `cross-language-entities` fact to analyze.
- * @param thresholds - The schema-validator rule thresholds (defaults to `{}`).
- * @returns The schema-validator rules' findings over the fact.
- */
-export async function analyzeSchemaValidator(wire: WireSchemaFact[], thresholds: ThresholdValues = {}): Promise<Finding[]> {
-  return analyzeWithRules(schemaValidatorRules, { 'wire-schemas': wire }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
-}
-
-/** The schema-validator slice: parse → wire-schemas → validator rules → findings. */
-export async function runSchemaValidatorSlice(files: readonly InputFile[], thresholds?: ThresholdValues): Promise<Finding[]> {
-  return analyzeSchemaValidator(await buildFileFact(files, 'wire-schemas'), thresholds);
-}
 
 // ── style-declarations slice (the eight style rules, undefined-class deferred) ──
 
@@ -766,7 +600,7 @@ export async function buildStyleDeclarations(
  * @param thresholds - The styles rule thresholds (defaults to `{}`).
  * @returns The styles rules' findings over the fact.
  */
-export async function analyzeStyles(
+async function analyzeStyles(
   facts: StyleDeclarationsFile[],
   thresholds: ThresholdValues = {},
 ): Promise<Finding[]> {
@@ -796,129 +630,6 @@ export async function runStylesSlice(
 
 // ── conventions slice (function-index + export-form + import-form → mined-conventions → 5 rules) ──
 
-/**
- * Parse → Process for the `function-index` fact. Returns the assembled corpus
- * fact (every function/method/component from every file, ASTs already freed).
- *
- * @param files - The input files to parse and process.
- * @returns The assembled `function-index` corpus fact.
- */
-export async function buildFunctionIndex(files: readonly InputFile[]): Promise<FunctionIndexFact[]> {
-  const facts: FunctionIndexFact[] = [];
-  for (const input of files) {
-    const parsed = await parseOne(input);
-    if (!parsed) continue;
-    try {
-      const producer = fileProducerFor('function-index', parsed.format);
-      if (producer) facts.push(...producer.process(parsed) as FunctionIndexFact[]);
-    } finally {
-      parsed.ast?.dispose?.();
-    }
-  }
-  return facts;
-}
-
-/**
- * Parse → Process for the `export-form` fact. Returns the assembled corpus fact
- * (every exported `(name, isDefault)` pair from every file, ASTs already freed).
- * The `conventions/export-shape` rule reads it to resolve a function's export
- * form — the same AST-extracted exports the legacy reducer read as `exportsMap`.
- *
- * @param files - The input files to parse and process.
- * @returns The assembled `export-form` corpus fact.
- */
-export async function buildExportForms(files: readonly InputFile[]): Promise<ExportFormFact[]> {
-  const facts: ExportFormFact[] = [];
-  for (const input of files) {
-    const parsed = await parseOne(input);
-    if (!parsed) continue;
-    try {
-      const producer = fileProducerFor('export-form', parsed.format);
-      if (producer) facts.push(...producer.process(parsed) as ExportFormFact[]);
-    } finally {
-      parsed.ast?.dispose?.();
-    }
-  }
-  return facts;
-}
-
-/**
- * Parse → Process for the `import-form` fact. Returns the assembled corpus fact
- * (every import's classified form from every file). The producer reads
- * `.source` (not the AST) via `parseFileImports`, so the AST is freed without
- * being consumed by this producer — but the parse still validates the file.
- *
- * @param files - The input files to parse and process.
- * @returns The assembled `import-form` corpus fact.
- */
-export async function buildImportForms(files: readonly InputFile[]): Promise<ImportFormFact[]> {
-  const facts: ImportFormFact[] = [];
-  for (const input of files) {
-    const parsed = await parseOne(input);
-    if (!parsed) continue;
-    try {
-      const producer = fileProducerFor('import-form', parsed.format);
-      if (producer) facts.push(...producer.process(parsed) as ImportFormFact[]);
-    } finally {
-      parsed.ast?.dispose?.();
-    }
-  }
-  return facts;
-}
-
-/** Analyze the assembled `function-index` + `mined-conventions` + `export-form` +
- *  `import-form` facts with the five function-index-servable conventions rules
- *  (three `function-index`+`mined-conventions` rules plus the `export-form`-
- *  reading export-shape rule and the `import-form`-reading import-form rule).
- *
- *  @param facts - The assembled `function-index` fact to analyze.
- *  @param conventions - The assembled `mined-conventions` fact to analyze.
- *  @param exportForms - The assembled `export-form` fact (`export-shape` reads it).
- *  @param importForms - The assembled `import-form` fact (`import-form` reads it).
- *  @param thresholds - The conventions rule thresholds (defaults to `{}`).
- *  @returns The conventions rules' findings over the facts.
- */
-export async function analyzeConventions(
-  facts: FunctionIndexFact[],
-  conventions: MinedConvention[],
-  exportForms: ExportFormFact[],
-  importForms: ImportFormFact[],
-  thresholds: ThresholdValues = {},
-): Promise<Finding[]> {
-  const ctx = {
-    'function-index': facts,
-    'mined-conventions': conventions,
-    'export-form': exportForms,
-    'import-form': importForms,
-  };
-  const formats: readonly Format[] = ['typescript', 'tsx', 'javascript'];
-  return [
-    ...(await analyzeWithRules(conventionsRules, ctx, formats, thresholds)),
-    ...(await analyzeWithRules(conventionsExportShapeRules, ctx, formats, thresholds)),
-    ...(await analyzeWithRules(conventionsImportFormRules, ctx, formats, thresholds)),
-  ];
-}
-
-/**
- * The conventions slice: parse → function-index + export-form + import-form → mined-conventions → rules → findings.
- *
- * @param files - The input files to parse and process.
- * @param thresholds - The conventions rule thresholds (defaults to `{}`).
- * @returns The conventions rules' findings over the assembled facts.
- */
-export async function runConventionsSlice(files: readonly InputFile[], thresholds?: ThresholdValues): Promise<Finding[]> {
-  const [facts, exportForms, importForms] = await Promise.all([
-    buildFunctionIndex(files),
-    buildExportForms(files),
-    buildImportForms(files),
-  ]);
-  const conventions = CORPUS_PRODUCERS['mined-conventions'].process(
-    { 'function-index': facts, 'export-form': exportForms, 'import-form': importForms },
-    { conventionMining: { ...DEFAULT_MINING_CONFIG, ...(thresholds as Partial<ConventionMiningConfig>) } },
-  );
-  return analyzeConventions(facts, conventions, exportForms, importForms, thresholds);
-}
-
 // ── dry slice (imports + string-literals + code-block → the five DRY rules) ──
 
 /**
@@ -928,7 +639,7 @@ export async function runConventionsSlice(files: readonly InputFile[], threshold
  * @param files - The input files to parse and process.
  * @returns The assembled `imports` corpus fact.
  */
-export async function buildImports(files: readonly InputFile[]): Promise<ImportFact[]> {
+async function buildImports(files: readonly InputFile[]): Promise<ImportFact[]> {
   const facts: ImportFact[] = [];
   for (const input of files) {
     const parsed = await parseOne(input);
@@ -950,7 +661,7 @@ export async function buildImports(files: readonly InputFile[]): Promise<ImportF
  * @param files - The input files to parse and process.
  * @returns The assembled `string-literals` corpus fact.
  */
-export async function buildStringLiterals(files: readonly InputFile[]): Promise<StringLiteralFact[]> {
+async function buildStringLiterals(files: readonly InputFile[]): Promise<StringLiteralFact[]> {
   const facts: StringLiteralFact[] = [];
   for (const input of files) {
     const parsed = await parseOne(input);
@@ -1043,7 +754,7 @@ export async function runDrySlice(files: readonly InputFile[], thresholds?: Thre
  * @param thresholds - The security rule thresholds (defaults to `{}`).
  * @returns The hardcoded-connection rule's findings over the fact.
  */
-export async function analyzeSecurity(
+async function analyzeSecurity(
   stringLiterals: StringLiteralFact[],
   thresholds: ThresholdValues = {},
 ): Promise<Finding[]> {
@@ -1090,7 +801,7 @@ export async function buildSecretCandidates(files: readonly InputFile[]): Promis
  *   candidate file's test-program role (skips test files).
  * @returns The hardcoded-secret rule's findings over the fact.
  */
-export async function analyzeSecrets(
+async function analyzeSecrets(
   candidates: SecretCandidate[],
   literals: StringLiteralFact[],
   thresholds: ThresholdValues = {},
@@ -1113,68 +824,6 @@ export async function runSecretsSlice(files: readonly InputFile[], thresholds?: 
 
 // ── silenced-checks slice (silenced-checks → silenced-check) ──────────────
 
-/**
- * Parse → Process → Analyze for the shortcut rules over the given files.
- * @param files - The input files to parse and process.
- * @param thresholds - Threshold overrides.
- * @returns The findings.
- */
-export async function runShortcutsSlice(files: readonly InputFile[], thresholds: ThresholdValues = {}): Promise<Finding[]> {
-  const facts: SilencedCheckFact[] = [];
-  const escapes: TypeEscapeFact[] = [];
-  const leftovers: LeftoverFact[] = [];
-  const stubs: StubBodyFact[] = [];
-  const testEnv: TestEnvironmentFact[] = [];
-  const circuits: ShortCircuitFact[] = [];
-  const dropped: DroppedErrorFact[] = [];
-  const conditional: ConditionalAssertionFact[] = [];
-  const floating: FloatingCallFact[] = [];
-  for (const input of files) {
-    const parsed = await parseOne(input);
-    if (!parsed) continue;
-    try {
-      const producer = fileProducerFor('silenced-checks', parsed.format);
-      if (producer) facts.push(...producer.process(parsed) as SilencedCheckFact[]);
-      const escapeProducer = fileProducerFor('type-escapes', parsed.format);
-      if (escapeProducer) escapes.push(...escapeProducer.process(parsed) as TypeEscapeFact[]);
-      const leftoverProducer = fileProducerFor('leftovers', parsed.format);
-      if (leftoverProducer) leftovers.push(...leftoverProducer.process(parsed) as LeftoverFact[]);
-      const stubProducer = fileProducerFor('stub-bodies', parsed.format);
-      if (stubProducer) stubs.push(...stubProducer.process(parsed) as StubBodyFact[]);
-      const testEnvProducer = fileProducerFor('test-environment', parsed.format);
-      if (testEnvProducer) testEnv.push(...testEnvProducer.process(parsed) as TestEnvironmentFact[]);
-      const floatingProducer = fileProducerFor('floating-calls', parsed.format);
-      if (floatingProducer) floating.push(...floatingProducer.process(parsed) as FloatingCallFact[]);
-      const conditionalProducer = fileProducerFor('conditional-assertions', parsed.format);
-      if (conditionalProducer) conditional.push(...conditionalProducer.process(parsed) as ConditionalAssertionFact[]);
-      const droppedProducer = fileProducerFor('dropped-errors', parsed.format);
-      if (droppedProducer) dropped.push(...droppedProducer.process(parsed) as DroppedErrorFact[]);
-      const circuitProducer = fileProducerFor('short-circuits', parsed.format);
-      if (circuitProducer) circuits.push(...circuitProducer.process(parsed) as ShortCircuitFact[]);
-    } finally {
-      parsed.ast?.dispose?.();
-    }
-  }
-  return analyzeWithRules(shortcutRules, { 'silenced-checks': facts, 'type-escapes': escapes, leftovers, 'stub-bodies': stubs, 'test-environment': testEnv, 'short-circuits': circuits,
-    // undeclared-import judges against the manifests beside a real file; a single-file slice has none.
-    'undeclared-packages': [],
-    // harness-tampering skips test files by the configured testGlobs and reads package.json bin targets.
-    'harness-tampering': [],
-    'cli-entries': [],
-    // deprecated-call reads the declaring module from disk; a single-file slice has none.
-    'deprecated-calls': [],
-    'dropped-errors': dropped,
-    // fixture-special-case pairs the code with its test read from disk; a single-file slice has none.
-    'special-cases': [],
-    'fixture-matches': [],
-    'conditional-assertions': conditional,
-    // mocked-subject names its subject from the test file's path; a sample snippet has none.
-    'mocked-subjects': [],
-    // floating-promise judges promise-returning calls; a snippet resolves only its local ones
-    // (an imported callee's module is looked up from the working directory, as before).
-    'async-floating-calls': CORPUS_PRODUCERS['async-floating-calls'].process({ 'floating-calls': floating }, { projectRoot: process.cwd() }) }, ['typescript', 'tsx', 'javascript', 'go'], thresholds);
-}
-
 // ── security-candidates slice (security-candidates → 3 defect rules) ────────
 
 /**
@@ -1185,7 +834,7 @@ export async function runShortcutsSlice(files: readonly InputFile[], thresholds:
  * @param files - The input files to parse and process.
  * @returns The assembled `security-candidates` corpus fact.
  */
-export async function buildSecurityCandidates(files: readonly InputFile[]): Promise<SecurityCandidate[]> {
+async function buildSecurityCandidates(files: readonly InputFile[]): Promise<SecurityCandidate[]> {
   const facts: SecurityCandidate[] = [];
   for (const input of files) {
     const parsed = await parseOne(input);
@@ -1207,7 +856,7 @@ export async function buildSecurityCandidates(files: readonly InputFile[]): Prom
  * @param thresholds - The security-defect rule thresholds (defaults to `{}`).
  * @returns The three defect rules' findings over the fact.
  */
-export async function analyzeSecurityDefects(
+async function analyzeSecurityDefects(
   candidates: SecurityCandidate[],
   thresholds: ThresholdValues = {},
 ): Promise<Finding[]> {
@@ -1275,7 +924,7 @@ export async function buildQuerySites(files: readonly InputFile[], sqlDialect?: 
  * @param thresholds - The too-many-queries rule thresholds (defaults to `{}`).
  * @returns The too-many-queries rule's findings over the fact.
  */
-export async function analyzeQuerySites(
+async function analyzeQuerySites(
   facts: QuerySiteFact[],
   thresholds: ThresholdValues = {},
 ): Promise<Finding[]> {
@@ -1298,7 +947,7 @@ export async function runQuerySitesSlice(files: readonly InputFile[], thresholds
  * @param files - The input files to parse and process.
  * @returns The assembled `react-component` corpus fact.
  */
-export async function buildReactComponents(files: readonly InputFile[]): Promise<ReactComponentScan[]> {
+async function buildReactComponents(files: readonly InputFile[]): Promise<ReactComponentScan[]> {
   const facts: ReactComponentScan[] = [];
   for (const input of files) {
     const parsed = await parseOne(input);
@@ -1342,7 +991,7 @@ export async function runReactComponentsSlice(files: readonly InputFile[], thres
  * @param files - The input files to parse and process.
  * @returns The assembled `file-header` corpus fact.
  */
-export async function buildFileHeaders(files: readonly InputFile[]): Promise<FileHeaderFact[]> {
+async function buildFileHeaders(files: readonly InputFile[]): Promise<FileHeaderFact[]> {
   const facts: FileHeaderFact[] = [];
   for (const input of files) {
     const parsed = await parseOne(input);
@@ -1364,7 +1013,7 @@ export async function buildFileHeaders(files: readonly InputFile[]): Promise<Fil
  * @param thresholds - The file-documentation rule thresholds (defaults to `{}`).
  * @returns The file-documentation rule's findings over the fact.
  */
-export async function analyzeFileHeaders(
+async function analyzeFileHeaders(
   facts: FileHeaderFact[],
   thresholds: ThresholdValues = {},
 ): Promise<Finding[]> {
@@ -1378,41 +1027,3 @@ export async function runFileHeadersSlice(files: readonly InputFile[], threshold
 }
 
 // ── schema-json slice (json-document → schema-validations → 17 rules) ────────
-
-/**
- * Parse → Process for the `json-document` fact. Returns the assembled corpus
- * fact (one parsed JSON document per `.json` file, ASTs already freed). The
- * producer reads `.source` (the JsonAdapter has no code constructs), so the
- * parse still validates the file but the fact is the `JSON.parse` value.
- *
- * @param files - The input files to parse and process.
- * @returns The assembled `json-document` corpus fact.
- */
-export async function buildJsonDocuments(files: readonly InputFile[]): Promise<JsonDocumentFact[]> {
-  const facts: JsonDocumentFact[] = [];
-  for (const input of files) {
-    const parsed = await parseOne(input);
-    if (!parsed) continue;
-    try {
-      const producer = fileProducerFor('json-document', parsed.format);
-      if (producer) facts.push(...producer.process(parsed) as JsonDocumentFact[]);
-    } finally {
-      parsed.ast?.dispose?.();
-    }
-  }
-  return facts;
-}
-
-/**
- * Analyze the assembled `schema-validations` fact with the 17 schema-json rules.
- *
- * @param validations - The assembled `schema-validations` fact to analyze.
- * @param thresholds - The schema-json rule thresholds (defaults to `{}`).
- * @returns The 17 schema-json rules' findings over the fact.
- */
-export async function analyzeSchemaJson(
-  validations: SchemaValidationFact[],
-  thresholds: ThresholdValues = {},
-): Promise<Finding[]> {
-  return analyzeWithRules(schemaJsonRules, { 'schema-validations': validations }, ['json'], thresholds);
-}

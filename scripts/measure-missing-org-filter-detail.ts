@@ -19,7 +19,7 @@ import { initParsers } from '../src/languages/tree-sitter/parser.js';
 import { runAudit } from '../src/auditRunner.js';
 import { findFiles } from '../src/utils/fileDiscovery.js';
 import { buildResolution } from '../src/phase/runner.js';
-import type { InputFile } from '../src/phase/runner.js';
+import type { InputFile } from '../src/phase/parseFile.js';
 import type { Violation } from '../src/types.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';

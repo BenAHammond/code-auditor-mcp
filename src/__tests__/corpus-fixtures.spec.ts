@@ -102,7 +102,7 @@ describe('corpus-derived fixtures — full analyzer set, complete finding set by
   //                  LOCKED` clause is a mysql-only construct under
   //                  node-sql-parser; a sqlite read of it would parse-fail and
   //                  lose the `orders` read, so it is pinned at the unit level
-  //                  under mysql instead (UniversalSchemaAnalyzer.spec.ts).
+  //                  under mysql instead (schemaReading.spec.ts).
   //                  (Verified meaningful: `orders` read here is what keeps
   //                  `written-never-read` silent — writes.ts writes it.)
   //   callgraph.ts   R1 — `normalize`, referenced only through a bare function

@@ -1,7 +1,7 @@
 /** switch-size: the finding gives the case count, the limit, and what to do. */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
-import { parseOne } from './runner.js';
+import { parseOne } from './parseFile.js';
 import { fileProducerFor } from './producers.js';
 import { solidRules } from './rules/solid.js';
 import type { Finding } from './types.js';

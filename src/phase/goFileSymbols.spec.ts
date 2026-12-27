@@ -7,7 +7,7 @@
 import path from 'node:path';
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
-import { parseOne } from './runner.js';
+import { parseOne } from './parseFile.js';
 import { fileProducerFor } from './producers.js';
 import { oracleShortfall } from './oracles.js';
 import type { ParsedFile } from './types.js';

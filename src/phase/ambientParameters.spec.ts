@@ -5,7 +5,8 @@
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
-import { parseOne, runFileSymbolsSlice } from './runner.js';
+import { runFileSymbolsSlice } from './runner.js';
+import { parseOne } from './parseFile.js';
 import { fileProducerFor } from './producers.js';
 import type { FileFunctionSymbol, FileSymbols } from '../facts/symbols.js';
 

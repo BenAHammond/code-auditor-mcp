@@ -8,8 +8,8 @@
  *     authoritative set of rule IDs the tool can emit.
  *   - `specs/rule-authenticity-ledger.md` — 98 rows, one per rule/check, each
  *     classified `honest`/`crude`/`dishonest`/`blocked`/`cannot-fire`.
- *   - `specs/severity-assignment-ledger.md` — 106 rule/kinds = 102 live severity
- *     rules + 4 diagnostics (off the severity ladder).
+ *   - `specs/severity-assignment-ledger.md` — a severity row per registry rule,
+ *     plus three diagnostics (off the severity ladder).
  *
  * The ten rules removed in 4.1.0 lived in the registry and both ledgers for
  * months with no implementation behind them. A bidirectional membership test is
@@ -57,11 +57,9 @@
  *
  *  3. Registry → severity: 0 — every registry id has a severity row.
  *
- *  4. Severity → registry: 4 rows map to no registry id.
- *     - 3 are *diagnostics* with a legacy severity row: `config-error`,
- *       `engine-error`, `styles/undefined-class-disabled`.
- *     - 1 is an *unregistered live* emit site: `missing-schemas`
- *       (`UniversalSchemaAnalyzer.ts`).
+ *  4. Severity → registry: 3 rows map to no registry id, all *diagnostics*
+ *     with a legacy severity row: `config-error`, `engine-error`,
+ *     `styles/undefined-class-disabled`.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -176,8 +174,6 @@ describe('registry ↔ ledger membership', () => {
       'config-error',
       'engine-error',
       'styles/undefined-class-disabled',
-      // unregistered live emit sites
-      'missing-schemas',
     ].sort();
     expect(ledgerNotInReg(severity)).toEqual(SEV_EXTRANEOUS);
   });

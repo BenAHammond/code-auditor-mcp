@@ -14,24 +14,21 @@ audit trail that the reassignment is real, not a mechanical rename.
   `undefined-class-not-found`, `undefined-class-disabled`
 - **cannot-fire (no severity):** 0
 
-## Inventory note (reconciles to 106 rule/kinds, not the spec's 105)
+## Inventory note
 
-The spec calls for 105 rules. The accurate inventory is **106** rule/kinds, which
-decompose into **102 live severity rules** (each gets a row), **0 `cannot-fire`**
-(removed in 4.1.0 — see `CANNOT_FIRE_RULES` in `src/analyzers/applicability.ts`),
-and **4 diagnostics** (off the severity ladder, `CoverageDiagnostic.kind`).
+Checked by `src/analyzers/__tests__/registry-ledger-membership.test.ts`:
 
-- **100** entries in `RULE_REGISTRY` = 100 live severity rules + 0 `cannot-fire`.
-- **1 unregistered live** severity emit site: `missing-schemas`
-  (`UniversalSchemaAnalyzer.ts`). `reserved-word` was removed (no rule
-  definition; it reported only ORM accessors, whose identifiers the ORM quotes).
-- **4 diagnostics**: `config-error` + `engine-error` (`invariantsAnalyzer.ts`,
-  Spec 59) and `undefined-class-not-found` + `undefined-class-disabled`
-  (`UniversalStylesAnalyzer.ts`, Spec 60).
+- Every rule in `RULE_REGISTRY` (118 at 5.8.0) has a severity row here; some
+  rows name the rule with its analyzer prefix (`imports/import-style`).
+- The only rows with no registry rule are three diagnostics, off the severity
+  ladder (`CoverageDiagnostic.kind`): `config-error` and `engine-error`
+  (invariants) and `styles/undefined-class-disabled` (styles).
+- No severity is emitted outside the registry. `missing-schemas` went with the
+  unused legacy `UniversalSchemaAnalyzer` (5.8.0); `reserved-word` was removed
+  earlier (it reported only ORM accessors, whose identifiers the ORM quotes).
 
-Every live severity rule gets a row. `cannot-fire` rules and diagnostics are
-accounted for with a note and **no** severity — there is nothing to gate until an
-emission site exists, or the finding is off-ladder by design.
+Every live severity rule gets a row. Diagnostics are accounted for with a note
+and **no** severity: they are off the ladder by design.
 
 Per-analyzer counts (live / cannot-fire): solid 13/0, secrets 1/0, data-access 6/0,
 dry 6/0, documentation 7/0, react 7/0, schema 24/0, schema-validator 3/0,
@@ -196,7 +193,7 @@ and `raw-element` is dynamic (`warning` when `componentMap` is set, else
 ## Session 7 — schema (23 live)
 
 Emit sites: `jsonSchema.ts` (JSON validation), `codeAnalysis.ts` (SQL/table
-rules), `UniversalSchemaAnalyzer.ts` (`missing-schemas`). (`file-error` was
+rules). (`missing-schemas` was removed in 5.8.0 with the legacy class; `file-error` was
 removed in 4.1.0 — see Session 19; `stale-table-reference` was added in
 Session 16, bringing the analyzer to 24 live.)
 
@@ -222,7 +219,6 @@ Session 16, bringing the analyzer to 24 live.)
 | `dynamic-sql-construction` | suggestion | critical | User-controlled SQL built by interpolation is injectable now — anchored critical. | yes |
 | `table-naming-convention` | suggestion | high | A table name off the naming convention is a style smell that has not bitten. | no |
 | `unknown-table` | suggestion | critical | A query against a table that does not exist fails when it runs — anchored critical. | yes |
-| `missing-schemas` | warning | severe | Schema validation is configured but no schemas exist — the guard you think is up is down. | no |
 | `too-many-queries` | warning | high | A function issuing many queries is a chatty-perf smell that has not bitten. | yes |
 
 ---

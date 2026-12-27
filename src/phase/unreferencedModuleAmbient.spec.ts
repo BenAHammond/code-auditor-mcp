@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
-import { parseOne } from './runner.js';
+import { parseOne } from './parseFile.js';
 import { fileProducerFor, CORPUS_PRODUCERS } from './producers.js';
 import { unreferencedModuleRule } from './rules/unreferencedModule.js';
 import type { FileImportsFact } from '../facts/imports.js';

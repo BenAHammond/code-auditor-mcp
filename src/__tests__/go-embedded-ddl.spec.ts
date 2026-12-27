@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { buildResolution, runSchemaSlice } from '../phase/runner.js';
-import type { InputFile } from '../phase/runner.js';
+import type { InputFile } from '../phase/parseFile.js';
 
 beforeAll(async () => {
   initializeLanguages();

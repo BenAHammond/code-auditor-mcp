@@ -6,8 +6,7 @@
  * *construction* (string interpolation / concatenation at `query(`/`execute(`
  * call sites), not resolved table references — so it is served by the new
  * `dynamic-sql` fact, not `schema-usage`. This test runs BOTH paths — the
- * still-live `checkSQLInjection` (the Spec-34 helper `UniversalSchemaAnalyzer`
- * calls) and the new `runDynamicSqlSlice` — and asserts the identity multiset
+ * `checkSQLInjection` helper and `runDynamicSqlSlice` — and asserts the identity multiset
  * (file, line, column, rule, severity) is equal and non-empty.
  *
  * The load-bearing properties are the pre-computations the producer performs

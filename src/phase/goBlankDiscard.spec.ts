@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
-import { parseOne } from './runner.js';
+import { parseOne } from './parseFile.js';
 import { fileProducerFor } from './producers.js';
 import { goRules } from './rules/goRules.js';
 import type { Finding } from './types.js';

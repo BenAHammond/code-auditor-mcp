@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../languages/index.js';
 import { runFileSymbolsSlice } from '../phase/runner.js';
-import type { InputFile } from '../phase/runner.js';
+import type { InputFile } from '../phase/parseFile.js';
 import type { ThresholdValues } from '../phase/types.js';
 
 beforeAll(async () => {

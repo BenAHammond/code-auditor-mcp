@@ -21,7 +21,7 @@ import { initializeLanguages } from '../src/languages/index.js';
 import { initParsers } from '../src/languages/tree-sitter/parser.js';
 import { discoverFiles, ALL_EXTENSIONS } from '../src/utils/fileDiscovery.js';
 import { buildStyleDeclarations, formatFor } from '../src/phase/runner.js';
-import type { InputFile } from '../src/phase/runner.js';
+import type { InputFile } from '../src/phase/parseFile.js';
 import { CORPUS_PRODUCERS } from '../src/phase/producers.js';
 import { labDistance, ciede2000 } from '../src/phase/colorMath.js';
 import type { ColorValuesFact } from '../src/phase/types.js';

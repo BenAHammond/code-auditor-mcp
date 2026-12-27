@@ -31,7 +31,7 @@ import { promises as fs } from 'fs';
 import { MIGRATED_RULES } from './rules/registry.js';
 import { fileProducerFor, PRODUCERS, CORPUS_PRODUCERS } from './producers.js';
 import { oracleShortfall } from './oracles.js';
-import { parseOne, type InputFile } from './runner.js';
+import { parseOne, type InputFile } from './parseFile.js';
 import { coverageFormatFor, formatFor, formatTraits } from './formats.js';
 import type { AST, LanguageAdapter } from '../languages/types.js';
 import { collectTestFunctions } from './testFunctions.js';
