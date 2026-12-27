@@ -13,6 +13,7 @@ import { GO_COMPLEXITY } from './complexitySyntax.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { walkASTNodes } from '../astWalk.js';
 import { clSignatureText, clBodyText, clNodeName, clEntityId, clCollectCallees, clCalleePath, clMakeFunction, type EntityGrammar } from '../entityExtraction.js';
+import { goPackageClause } from './packageClause.js';
 
 /** Go's entity vocabulary. */
 const GO_ENTITY_GRAMMAR: EntityGrammar = {
@@ -144,10 +145,8 @@ function clExtractGoEntities(
 ): void {
   const fileReferences = goFileReferences(root, sourceCode);
   const namespaceImports = goNamespaceBindings(root, sourceCode);
-  const packageClause = (root.children ?? []).find((c) => c.type === 'package_clause');
-  const packageId = packageClause?.children?.find((c) => c.type === 'package_identifier');
   let lines: string[] | null = null;
-  const goPackage = packageId ? getNodeText(packageId, sourceCode) : undefined;
+  const goPackage = goPackageClause(root, sourceCode)?.name;
   walkAST(root, (node) => {
     // tree-sitter-go gives a method its own node type; a file holding only
     // methods still calls things, and its calls are references.

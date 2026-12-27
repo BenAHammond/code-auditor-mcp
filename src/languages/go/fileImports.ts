@@ -9,7 +9,7 @@ import type { AST } from '../types.js';
 import type { FileImportsFact } from '../../facts/imports.js';
 import { readGoEntities } from './entities.js';
 import { extractGoImports } from './imports.js';
-import { getRawNode } from '../tree-sitter/rawNode.js';
+import { goPackageClause } from './packageClause.js';
 
 /**
  * A Go file's imports fact.
@@ -25,16 +25,6 @@ export function goFileImports(ast: AST, filePath: string, sourceCode: string): F
     hasExports: readGoEntities(ast, filePath, sourceCode).some((e) => e.visibility === 'public'),
     unresolvedDynamicImports: [],
   };
-  if (readGoPackageName(getRawNode(ast.root)) === 'main') fact.programEntry = true;
+  if (goPackageClause(ast.root, sourceCode)?.name === 'main') fact.programEntry = true;
   return fact;
-}
-
-/** The name in a Go file's `package` clause, or null when it has none. */
-function readGoPackageName(root: { namedChildren?: ReadonlyArray<{ type: string; text: string; namedChildren?: ReadonlyArray<{ type: string; text: string }> }> } | null | undefined): string | null {
-  for (const child of root?.namedChildren ?? []) {
-    if (child.type !== 'package_clause') continue;
-    const id = (child.namedChildren ?? []).find((c) => c.type === 'package_identifier');
-    return id?.text ?? null;
-  }
-  return null;
 }

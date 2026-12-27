@@ -10,6 +10,7 @@ import { isGoTestFile } from './goFiles.js';
 import { basename, dirname } from 'node:path';
 import type { FileHeaderFact } from '../../facts/documentation.js';
 import { leadingComment, type HeaderSource } from '../leadingComment.js';
+import { goPackageClause } from './packageClause.js';
 
 /** A Go package comment: `// Package name …` (or `/* Package name …`). */
 const GO_PACKAGE_COMMENT = /^(?:\/\/|\/\*)\s*Package\s+\w+/;
@@ -25,11 +26,10 @@ const COMMENT_LINE = /^\s*(?:\/\/|.*\*\/\s*$)/;
  * @returns The clause's name and adjacency, or null when the file has no clause.
  */
 function packageClause(file: HeaderSource): { name: string; commented: boolean } | null {
-  const clause = file.ast.root.children?.find((c) => c.type === 'package_clause');
+  const clause = goPackageClause(file.ast.root, file.source);
   if (!clause) return null;
-  const name = (file.adapter.getNodeText(clause, file.source) ?? '').replace(/^package\s+/, '').trim();
-  const above = file.source.split('\n')[clause.location.start.line - 2] ?? '';
-  return { name, commented: COMMENT_LINE.test(above) };
+  const above = file.source.split('\n')[clause.node.location.start.line - 2] ?? '';
+  return { name: clause.name, commented: COMMENT_LINE.test(above) };
 }
 
 /**
