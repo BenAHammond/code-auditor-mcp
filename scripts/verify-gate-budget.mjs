@@ -19,14 +19,14 @@
  * single source and this verifier can never drift from it.
  *
  * The time measurement (wall-clock + CPU) did not vanish — it moved to
- * `bench/gate-timing.ts` (measurement, not a gate assertion). This script still
+ * `bench/gate-timing.mjs` (measurement, not a gate assertion). This script still
  * prints the times if the CLI emits them, for the human reading the gate log,
  * but it never asserts on them.
  *
  * Usage (from app/):
  *   npm run build && npm run verify:gate-budget
  *
- * Exit code: 0 iff the reported work is under budget; 1 otherwise.
+ * Exit code: 0 iff the reported work is above zero and under budget; 1 otherwise.
  *
  * `parseGateOutput()` / `evaluateGateBudget()` are exported so the liveness test
  * can drive the decision from a CLI run in its own process.
@@ -38,8 +38,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** The representative gating file the budget is measured on. */
-export const REPRESENTATIVE_FILE = 'src/analyzers/universal/UniversalSOLIDAnalyzer.ts';
+/**
+ * The representative gating file the budget is measured on: the code index's
+ * storage module, whose database receivers are the work the budget counts.
+ * bench/gate-timing.mjs times the same file.
+ */
+export const REPRESENTATIVE_FILE = 'src/codeIndexDB.ts';
 
 /**
  * Parse the CLI's stderr for the work/budget line and the advisory timings.
@@ -86,6 +90,14 @@ export function evaluateGateBudget(run) {
     stderr.push('verify:gate-budget: unparseable gate work count or budget.');
     return { code: 1, stdout, stderr };
   }
+  if (run.work === 0) {
+    stderr.push(
+      `FAIL: gate work is 0 receiver resolutions on ${REPRESENTATIVE_FILE}: the run measured nothing. ` +
+        'The file no longer exists, is excluded from the audit, or no longer resolves a receiver; ' +
+        'point REPRESENTATIVE_FILE at a file that does and re-measure the budget.',
+    );
+    return { code: 1, stdout, stderr };
+  }
   if (run.work >= run.budget) {
     stderr.push(
       `FAIL: gate work ${run.work} receiver resolutions is at or over budget ${run.budget}. ` +
@@ -117,6 +129,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const CLI = resolve(process.cwd(), 'dist/cli.js');
   if (!existsSync(CLI)) {
     console.error('verify:gate-budget: dist/cli.js not found — run `npm run build` first.');
+    process.exit(1);
+  }
+  if (!existsSync(resolve(process.cwd(), REPRESENTATIVE_FILE))) {
+    console.error(`verify:gate-budget: the representative file ${REPRESENTATIVE_FILE} does not exist; point REPRESENTATIVE_FILE at a file that does.`);
     process.exit(1);
   }
   const { code, stdout, stderr } = evaluateGateBudget(runGate(CLI));

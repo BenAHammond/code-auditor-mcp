@@ -28,9 +28,9 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { REPRESENTATIVE_FILE } from '../scripts/verify-gate-budget.mjs';
 
 const CLI = resolve(process.cwd(), 'dist/cli.js');
-const REPRESENTATIVE_FILE = 'src/analyzers/universal/UniversalSOLIDAnalyzer.ts';
 
 if (!existsSync(CLI)) {
   console.error('bench:gate-timing: dist/cli.js not found — run `npm run build` first.');

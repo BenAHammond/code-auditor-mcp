@@ -186,6 +186,22 @@ describe('verify:gate-budget — liveness', () => {
     expect(missing.stderr.join('\n')).toContain('could not parse');
     expect(evaluateGateBudget({ error: 'spawn ENOENT' }).code).toBe(1);
   });
+
+  it('fails when the run measured zero work (a missing or non-resolving file)', () => {
+    const zero = evaluateGateBudget(parseGateOutput('⏱  gate work: 0 receiver resolutions (budget 140)'));
+    expect(zero.code).toBe(1);
+    expect(zero.stderr.join('\n')).toContain('measured nothing');
+  });
+
+  it('measures real work on the representative file, under the default budget', async () => {
+    const cli = await runCliInProcess(['changed', REPRESENTATIVE_FILE, '--json'], {
+      cwd: APP_ROOT,
+      env: { CODE_AUDITOR_RULE_TIMING: '1' },
+    });
+    const run = parseGateOutput(cli.stderr);
+    expect(run.work).toBeGreaterThan(0);
+    expect(evaluateGateBudget(run).code).toBe(0);
+  }, 60_000);
 });
 
 describe('verify:dist-fresh — liveness', () => {

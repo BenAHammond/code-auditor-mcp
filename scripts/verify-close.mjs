@@ -41,7 +41,7 @@ import { checkMcpRegistry } from './check-mcp-registry.mjs';
  * (receiver resolutions — see src/config/defaults.ts), not CPU time, so it no longer
  * needs the idle placement the old CPU-time budget required; it stays early out
  * of habit and because it is cheap. The wall/CPU *time* measurement that used to
- * be the budget now lives in bench/gate-timing.ts (a measurement, not a gate).
+ * be the budget now lives in bench/gate-timing.mjs (a measurement, not a gate).
  */
 export const GATES = [
   'verify:disk-space',

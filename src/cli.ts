@@ -874,7 +874,7 @@ program
       // Directive J: the gate budget is now a deterministic-work count
       // (receiverResolutions), not CPU time — the count moves only when the work
       // does, where CPU time jitters with machine load. The wall/CPU times are
-      // still printed as a measurement for bench/gate-timing.ts, but they are no
+      // still printed as a measurement for bench/gate-timing.mjs, but they are no
       // longer what the budget asserts on.
       if (isRuleTimingEnabled()) {
         const ruleTiming = (result.metadata as any)?.ruleTiming as
@@ -891,7 +891,7 @@ program
         // verifier parses this line, so the CLI is the one source of the budget.
         lines.push(`⏱  gate work: ${gateWork ?? 0} receiver resolutions (budget ${budget})`);
         // Measurement, not assertion — wall-clock (what the hook's user feels)
-        // and CPU (what the rule actually burned); consumed by bench/gate-timing.ts.
+        // and CPU (what the rule actually burned); consumed by bench/gate-timing.mjs.
         lines.push(`⏱  gate wall-clock: ${(gateWallMs ?? 0).toFixed(1)} ms`);
         lines.push(`⏱  gate cpu-time: ${(gateMs ?? 0).toFixed(1)} ms`);
         lines.push('── per-rule timing (slowest first) ──');

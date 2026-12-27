@@ -307,19 +307,16 @@ export function resolveHealthThreshold(
  * times regardless of machine load, so a regression moves this count
  * deterministically, where CPU time only jittered.
  *
- * MEASURED against `src/analyzers/universal/UniversalSOLIDAnalyzer.ts`, never
- * carried over: re-measured each re-baseline with the architectural reason
- * recorded. The deterministic count is `handleVerdictCache.size` for that file:
- * 77 on every warm run (5/5 runs, zero jitter). 100 = ~30% headroom over the
- * measured 77, matching the headroom discipline of the two prior CPU re-baselines.
+ * MEASURED against `src/codeIndexDB.ts` (REPRESENTATIVE_FILE in
+ * scripts/verify-gate-budget.mjs), never carried over: re-measured each
+ * re-baseline with the architectural reason recorded. The deterministic count is
+ * `handleVerdictCache.size` for that file: 107 on every run (3/3, zero jitter).
+ * 140 = ~30% headroom over the measured 107.
  * The headroom is NOT for jitter (there is none) — it is room for legitimate
  * single-site growth before the tripwire fires; a real regression moves the count
- * by 2–5×, far past 100.
- *
- * Formerly `src/gateBudget.ts`; moved here (Directive J correction 3) to sit
- * alongside the other defaults rather than in a one-constant module.
+ * by 2–5×, far past 140.
  */
-export const DEFAULT_GATE_BUDGET_RESOLUTIONS = 100;
+export const DEFAULT_GATE_BUDGET_RESOLUTIONS = 140;
 
 /**
  * The env override for the gate budget, or the default. The override accepts any
