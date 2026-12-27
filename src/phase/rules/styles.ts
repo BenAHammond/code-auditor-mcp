@@ -53,12 +53,11 @@ import { DEFAULT_STYLES_CONFIG } from '../../config/defaults.js';
 import { join } from 'node:path';
 import type { Severity, Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { normalizeValue } from '../../core/cssValues.js';
+import { lengthToPx, normalizeValue } from '../../core/cssValues.js';
 import {
   buildDeclaredScale,
   nearestScaleText,
   nearestScaleValues,
-  parseLengthToPx,
   type DeclaredScale,
 } from '../../analyzers/universal/styleScale.js';
 
@@ -423,7 +422,7 @@ function detectOffScaleValues(
     for (const d of decls) {
       // A value that references a token (a Tailwind scale class, `var(--space-2)`) is on its scale.
       if (d.token_ref) continue;
-      const px = parseLengthToPx(d.raw_value);
+      const px = lengthToPx(d.raw_value);
       if (px !== null) {
         parsed.push({ decl: d, px });
       }

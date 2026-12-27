@@ -17,6 +17,8 @@
  * declares it for the other.
  */
 
+import { lengthToPx } from '../../core/cssValues.js';
+
 /** The minimal token shape `buildDeclaredScale` needs. */
 export interface StyleTokenLike {
   name: string;
@@ -38,33 +40,6 @@ export interface DeclaredScale {
   /** The token that holds each spacing step and font size, by px value, so a
    *  finding can name the token to use rather than its number. */
   tokenAt: { spacing: Map<number, string>; fontSize: Map<number, string> };
-}
-
-/** Parse a CSS length value to px-equivalent, or null if not parseable. @param raw The raw CSS length value. @returns The px-equivalent number, or null when unparseable. */
-export function parseLengthToPx(raw: string): number | null {
-  try {
-    const v = raw.trim().toLowerCase();
-    if (v === '0' || v === '0px') return 0;
-
-    const match = v.match(/^(-?\d+(?:\.\d+)?)\s*(px|rem|em|%|vh|vw|pt|cm|mm)?$/);
-    if (!match) return null;
-
-    const num = parseFloat(match[1]);
-    const unit = match[2] || 'px';
-
-    // Approximate conversions (assuming 16px base for rem/em)
-    switch (unit) {
-      case 'px': return num;
-      case 'rem': return num * 16;
-      case 'em': return num * 16;
-      case 'pt': return num * 1.333;
-      case 'cm': return num * 37.795;
-      case 'mm': return num * 3.7795;
-      default: return null; // can't convert %/vh/vw without context
-    }
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -163,7 +138,7 @@ export function buildDeclaredScale(tokens: readonly StyleTokenLike[]): DeclaredS
     if (t.file_path === 'built-in defaults') continue;
     const category = tokenScaleCategory(t.name);
     if (!category) continue;
-    const px = parseLengthToPx(t.value);
+    const px = lengthToPx(t.value);
     if (px === null) continue;
     if (category === 'font-size') {
       scale.fontSize.add(px);

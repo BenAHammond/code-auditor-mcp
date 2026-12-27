@@ -22,7 +22,10 @@ const SCALE = '@theme {\n  --text-body: 1rem;\n  --text-small: 0.75rem;\n}\n';
 const SIZES = '.a { font-size: 0.9rem; }\n.b { font-size: 1rem; }\n';
 const APP = { 'app/package.json': '{"name":"app"}', 'app/tokens.css': SCALE };
 
-/** An off-scale case counting every font-size declaration, in its own project. */
+/** A spacing scale of 8px and 16px steps. */
+const SPACING = { 'tokens.css': ':root {\n  --space-2: 8px;\n  --space-4: 16px;\n}\n' };
+
+/** An off-scale case counting every declaration, in its own project. */
 const offScale = (name: string, path: string, code: string, files: Record<string, string>, more: Partial<CaseSample> = {}): CaseSample =>
   ({ name, path, code, files, ownProject: true, config: { styles: { offScaleMinDeclarations: 1 } }, ...more });
 
@@ -83,6 +86,8 @@ export const STYLE_CASES: CaseSamples = {
     ],
     valid: [
       offScale('a stylesheet in no package of the scale raises no off-scale finding', 'site/memo.css', SIZES, APP),
+      offScale('12pt is exactly 16px, a step of the spacing scale', 'page.css', '.a { margin: 12pt; }\n.b { margin: 8px; }\n', SPACING),
+      offScale('1.5em has no px size of its own, so it is not judged against the px scale', 'page.css', '.a { margin: 1.5em; }\n.b { margin: 8px; }\n', SPACING),
     ],
   },
 };

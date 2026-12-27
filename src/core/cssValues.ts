@@ -314,26 +314,34 @@ function normalizeLength(raw: string): NormalizedValue {
   return { type: 'literal', value: raw };
 }
 
+/** px per unit for the units whose size is fixed: rem at the standard 16px root, and the absolute units (1in = 96px). */
+const PX_PER_UNIT: Readonly<Record<string, number>> = {
+  px: 1, rem: REM_ROOT_PX, pt: 4 / 3, pc: 16, in: 96, cm: 96 / 2.54, mm: 96 / 25.4,
+};
+
 function tryNormalizeLength(raw: string): NormalizedLength | null {
   const trimmed = raw.toLowerCase().trim();
 
-  // Number with optional decimal
-  const match = trimmed.match(/^(-?[\d.]+)\s*(px|rem|em|%|vh|vw|vmin|vmax|pt|cm|mm|in|ch|ex)?$/);
+  const match = trimmed.match(/^(-?(?:\d+(?:\.\d*)?|\.\d+))\s*(px|rem|em|%|vh|vw|vmin|vmax|pt|pc|cm|mm|in|ch|ex)?$/);
   if (!match) return null;
 
   const value = parseFloat(match[1]);
   const unit = match[2] || 'px'; // Unitless values: treat as px
+  const scale = PX_PER_UNIT[unit];
+  // A unit relative to its context (em, %, vh, ch, ...) stays in that unit: it has no fixed px size.
+  return scale === undefined ? { type: 'length', value, unit } : { type: 'length', value: value * scale, unit: 'px' };
+}
 
-  // Convert rem to px for comparison (using standard 16px root)
-  if (unit === 'rem') {
-    return { type: 'length', value: value * REM_ROOT_PX, unit: 'px' };
-  }
-
-  if (unit === 'pt') {
-    return { type: 'length', value: value * 4 / 3, unit: 'px' };
-  }
-
-  return { type: 'length', value, unit };
+/**
+ * A CSS length's size in px, or null when it has none: an unparseable value,
+ * or one in a context-relative unit (em, %, vh, ch, ...). The one length
+ * conversion every style rule uses, the same one normalizeValue applies.
+ * @param raw - The raw CSS length value.
+ * @returns The px size, or null.
+ */
+export function lengthToPx(raw: string): number | null {
+  const length = tryNormalizeLength(raw);
+  return length && length.unit === 'px' ? length.value : null;
 }
 
 // ---------------------------------------------------------------------------
