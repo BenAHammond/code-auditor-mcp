@@ -21,6 +21,7 @@ import { DB_BINDING_NAMES, DB_WRAPPER_NAMES, SQL_TAG_NAMES } from '../sql/sqlTag
 import { leadsWithSqlStatementKeyword } from '../sql/sqlAst.js';
 import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functionIdentity.js';
 import { DEFAULT_ORG_PREDICATE_PATTERNS, hasOrganizationFilter } from '../../core/orgFilterTiers.js';
+import { isConnectionLifecycleMethod } from '../../core/handleLifecycle.js';
 import type { DataAccessCallCandidate, LoopQueryRawCandidate, QuerySqlEvidence } from '../../facts/dataAccess.js';
 import { loopPasses, repeatsPerItem, statementHasNoSetForm } from '../dataAccess/loopRepetition.js';
 import type { Dialect, QuerySiteHandle } from '../../facts/sql.js';
@@ -2874,6 +2875,8 @@ export function extractLoopQueryRawCandidates(
     if (loopBodyContainsMessageLifecycleCall(loopInfo.loopNode, adapter, sourceCode)) continue;
 
     const handle = handleCallSiteIdentity(node, scan);
+    // Closing or releasing a handle sends no statement: a loop of them is no N+1.
+    if (isConnectionLifecycleMethod(handle.method)) continue;
     const anchor = getCallExpressionCallee(node, adapter) ?? node;
 
     candidates.push({

@@ -96,6 +96,33 @@ export const LOOP_QUERY_CASES: CaseSamples = {
   'loop-query': {
     valid: [
       {
+        name: 'a loop closing each open database handle sends no query',
+        path: 'src/indexes.ts',
+        code: `import Database from 'better-sqlite3';
+/** One open index per database file. */
+export class Index {
+  private db: Database.Database | undefined;
+  private static readonly byPath = new Map<string, Index>();
+  /** Open the index stored in one file. */
+  constructor(file: string) {
+    this.db = new Database(file);
+  }
+  /** Close every open index. */
+  static closeAll(): void {
+    for (const db of Index.byPath.values()) {
+      try { db.db?.close(); } catch { /* already closed */ }
+    }
+    Index.byPath.clear();
+  }
+}
+`,
+      },
+      {
+        name: 'Go: a loop calling Close on each *sql.DB sends no query',
+        path: 'pools.go',
+        code: goFile('func closeAll(dbs []*sql.DB) {', '  for _, db := range dbs {', '    db.Close()', '  }', '}'),
+      },
+      {
         name: 'a loop over a constant bucket list is a fixed fan-out, not per item',
         code: `${D1}const TARGETS: Array<[string, string]> = [
   ['hour', 'hour:2026-01-01T00'],
