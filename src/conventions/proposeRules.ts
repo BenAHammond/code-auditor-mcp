@@ -14,7 +14,7 @@
 import path from 'node:path';
 import { EXPORT_KINDS, type ExportKind } from '../invariants/types.js';
 import { DEFAULT_BOUNDARY_THRESHOLDS } from './boundaryMiner.js';
-import { DEFAULT_CONVENTIONS_CONFIG } from '../analyzers/universal/UniversalConventionsAnalyzer.js';
+import { DEFAULT_CONVENTIONS_CONFIG } from '../config/conventionsConfig.js';
 import { CASING_PATTERNS } from '../core/conventionSignals.js';
 
 /** A mined convention row, as stored in the `conventions` table. */

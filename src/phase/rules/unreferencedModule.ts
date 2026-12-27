@@ -22,6 +22,7 @@ import type { RuleDefinition, Finding, ReachabilityFact } from '../types.js';
 import type { FileImportsFact } from '../../facts/imports.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { isModuleEntryPoint, hasUnresolvedDynamicImports } from '../../core/moduleEntryPoints.js';
+import { DISMISS_WITH_REASON } from '../../core/remedies.js';
 
 const UNREFERENCED_MODULE_NEEDS = declareNeeds({
   typescript: { reads: ['file-imports', 'reachability'] },
@@ -48,7 +49,7 @@ const REMEDY =
   'add its path to excludePaths, or dismiss this finding with that reason. ' +
   'If production code was meant to use it, import it where it belongs. ' +
   'If a tool or script loads it by path, run it from a package.json script (a file a script names is an entry point) ' +
-  'or dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
+  `or ${DISMISS_WITH_REASON}`;
 
 /** `unreferenced-module`: a module nothing in the tree imports and no framework loads. */
 export const unreferencedModuleRule: RuleDefinition<UnreferencedModuleNeeds> = {

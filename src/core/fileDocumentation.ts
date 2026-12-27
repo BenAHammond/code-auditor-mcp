@@ -6,6 +6,7 @@
  */
 
 import type { FileHeaderFact } from '../facts/documentation.js';
+import { DISMISS_WITH_REASON } from './remedies.js';
 
 /** One undocumented unit, anchored at a file's first line. */
 export interface UndocumentedUnit {
@@ -18,7 +19,7 @@ export interface UndocumentedUnit {
 }
 
 /** The way out for a unit whose name already tells a reader everything. */
-const DISMISS = 'If its name already tells a reader everything they need, dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
+const DISMISS = `If its name already tells a reader everything they need, ${DISMISS_WITH_REASON}`;
 
 /**
  * Every documentation unit with no documenting header.

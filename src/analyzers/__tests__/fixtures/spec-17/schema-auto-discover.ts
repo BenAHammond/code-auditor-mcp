@@ -1,9 +1,8 @@
 /**
  * Spec 22 Item 2 — Fixture that references auto-discovered tables from .sql migration files.
  *
- * When no config.schemas is provided, discoverTablesFromMigrations() scans .sql files
- * for CREATE TABLE statements and feeds those table names into allTables.
- * This fixture references "heroes" (discovered from migration-create-table.sql).
+ * The tables a .sql migration in the audit declares are the known tables.
+ * This fixture references "heroes" (declared in migration-create-table.sql).
  * Zero unknown-table findings expected.
  */
 

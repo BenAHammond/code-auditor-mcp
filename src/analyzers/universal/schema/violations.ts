@@ -12,7 +12,7 @@ import type { Violation } from '../../../types.js';
  * optional `symbol` travel together so `createSchemaViolation` stays a 4-arg
  * call rather than a 6-arg one.
  */
-export interface SchemaViolationClassification {
+interface SchemaViolationClassification {
   severity: 'critical' | 'severe' | 'high';
   rule: string;
   symbol?: string;

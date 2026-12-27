@@ -51,6 +51,7 @@ import {
 } from '../../core/dependencyGraphBuilder.js';
 import type { CrossLanguageEntity, CrossReference } from '../../facts/crossLanguage.js';
 import path from 'node:path';
+import { DISMISS_WITH_REASON } from '../../core/remedies.js';
 
 /** `orphaned-nodes` also reads the run's functions and the test functions the
  *  run left out, to say which tests (if any) are an orphan's only callers. */
@@ -122,18 +123,18 @@ const ISSUE_REMEDY: Record<DependencyIssue['type'], Resolution> = {
   'circular-dependency': {
     action: 'break-cycle',
     summary: 'Break the cycle: move the shared piece both sides need into its own module, or invert one edge behind an interface the other side owns. ' +
-      'If the cycle is only through type imports that the compiler erases, keep it and dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
+      `If the cycle is only through type imports that the compiler erases, keep it and ${DISMISS_WITH_REASON}`,
   },
   'tight-coupling': {
     action: 'reduce-coupling',
     summary: 'Reduce the coupling between these modules: extract the interface one side calls through, and depend on that instead of the other module directly. ' +
-      'If the two are one unit split across files on purpose, keep it and dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
+      `If the two are one unit split across files on purpose, keep it and ${DISMISS_WITH_REASON}`,
   },
   'orphaned-nodes': {
     action: 'remove-or-wire',
     summary: 'If nothing uses it, delete it; if production code should use it, call it from there. ' +
       'If something the audit cannot see calls it (a framework hook, a CLI command, a call by name, a file in excludePaths), ' +
-      'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
+      DISMISS_WITH_REASON,
   },
 };
 

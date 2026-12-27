@@ -46,6 +46,7 @@ import {
   type DocumentationConfig,
   type DocIssue,
 } from '../../core/documentation.js';
+import { DISMISS_WITH_REASON } from '../../core/remedies.js';
 
 export { isExempt };
 
@@ -120,7 +121,7 @@ const DOC_RULES = {
 
 /** The way out for a declaration whose name already tells a caller everything. */
 const DOC_DISMISS =
-  ' If its name already tells a caller everything they need, dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
+  ` If its name already tells a caller everything they need, ${DISMISS_WITH_REASON}`;
 
 /** The language's remedy for an issue: what to write and in which form (src/languages/idioms.ts). */
 function remedyFor(issue: DocIssue): string | null {

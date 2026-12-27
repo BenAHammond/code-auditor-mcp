@@ -23,8 +23,7 @@ import { fileURLToPath } from 'url';
 
 import { initializeLanguages, initParsers } from '../../languages/index.js';
 import { LanguageRegistry } from '../../languages/LanguageRegistry.js';
-import { UniversalSchemaAnalyzer } from '../universal/UniversalSchemaAnalyzer.js';
-import { runDataAccessSlice, runLoopQueriesSlice, runSecuritySlice, runDrySlice, runDocumentationSlice, runFileHeadersSlice, runFileSymbolsSlice } from '../../phase/runner.js';
+import { runSchemaSlice, runDataAccessSlice, runLoopQueriesSlice, runSecuritySlice, runDrySlice, runDocumentationSlice, runFileHeadersSlice, runFileSymbolsSlice } from '../../phase/runner.js';
 import { solidViolations } from '../../__tests__/helpers/solidFindings.js';
 import { DEFAULT_SOLID_CONFIG } from '../../config/solidConfig.js';
 import type { ASTNode } from '../../languages/types.js';
@@ -145,114 +144,42 @@ describe('Spec-17 R1 — Documentation (live slices)', () => {
   });
 });
 
-// ── R2: Schema Analyzer ─────────────────────────────────────────────────────
+// ── R2: Schema rules ────────────────────────────────────────────────────────
 
-describe('Spec-17 R2 — Schema Analyzer', () => {
-  const analyzer = new UniversalSchemaAnalyzer();
+/** The spec-17 migration declaring `heroes` and `quests`, so unknown-table has a catalog to judge against. */
+const MIGRATION = 'migration-create-table.sql';
 
-  it('R2.1 — "node:child_process" import produces zero schema findings (fixture 6)', async () => {
-    const file = join(FIXTURES, 'import-node-builtin.ts');
-    const result = await analyzer.analyze([file], {});
-    expect(result.errors).toHaveLength(0);
-    // No SQL context → no table references extracted
-    expect(result.violations).toHaveLength(0);
-  });
+/** Read spec-17 fixtures as the schema slice's input files. */
+function fixtureFiles(...names: string[]): { path: string; content: string }[] {
+  return names.map((n) => ({ path: join(FIXTURES, n), content: readFileSync(join(FIXTURES, n), 'utf8') }));
+}
 
-  it('R2.1 — "the" in comment/string produces zero schema findings (fixture 7)', async () => {
-    const file = join(FIXTURES, 'word-the-in-comment.ts');
-    const result = await analyzer.analyze([file], {});
-    expect(result.errors).toHaveLength(0);
-    // Legacy regex would have flagged "the" as a table reference
-    // AST-based extraction finds no SQL context
-    expect(result.violations).toHaveLength(0);
-  });
-
-  it('R2.1 — sql tagged template produces unknown-table findings (fixture 8)', async () => {
-    const file = join(FIXTURES, 'sql-tagged-template.ts');
-    const result = await analyzer.analyze([file], { schemas: [], sqlDialect: 'sqlite' });
-    expect(result.errors).toHaveLength(0);
-
-    // With auto-discovery enabled (schemas: []), discoverTablesFromMigrations
-    // does its own glob walk from projectRoot and will find fixtures like
-    // migration-create-table.sql defining "heroes" and "quests". The fixture
-    // references "heroes" (known) and "villains" (unknown), so we expect
-    // exactly one unknown-table violation.
-    const tableViolations = result.violations.filter(v => v.rule === 'unknown-table');
-    expect(tableViolations).toHaveLength(1);
-    expect(tableViolations[0].message).toMatch(/villains/);
-  });
-
-  it('R2.3 — template prefix table produces zero unknown-table (fixture 9)', async () => {
-    const file = join(FIXTURES, 'template-prefix-table.ts');
-    const result = await analyzer.analyze([file], {
-      schemas: [{ name: 'main', tables: [{ name: 'builds', columns: [{ name: 'id', type: 'INTEGER' }] }] }],
+describe('Spec-17 R2 — schema rules', () => {
+  const cases: Array<{ name: string; fixture: string; unknown: string[] }> = [
+    { name: 'R2.1 — a node:child_process import names no table', fixture: 'import-node-builtin.ts', unknown: [] },
+    { name: 'R2.1 — "the" in a comment or string names no table', fixture: 'word-the-in-comment.ts', unknown: [] },
+    { name: 'R2.1 — a sql tagged template naming an undeclared table is reported', fixture: 'sql-tagged-template.ts', unknown: ['villains'] },
+    { name: 'R2.3 — a table name built from a template prefix is not judged', fixture: 'template-prefix-table.ts', unknown: [] },
+    { name: 'Item 4 — FROM ${t} x: the alias is not a table', fixture: 'template-alias-from.ts', unknown: [] },
+    { name: 'Item 4 — JOIN ${t} y: the alias is not a table', fixture: 'template-alias-join.ts', unknown: [] },
+    { name: 'Item 2 — tables a .sql migration declares are known', fixture: 'schema-auto-discover.ts', unknown: [] },
+    { name: 'R2.2 — a TSX file with SQL-looking strings and no database use has no schema finding', fixture: 'tsx-no-db-usage.tsx', unknown: [] },
+  ];
+  for (const c of cases) {
+    it(c.name, async () => {
+      const findings = await runSchemaSlice(fixtureFiles(MIGRATION, c.fixture), {}, 'sqlite');
+      const unknown = findings.filter((f) => f.ruleId === 'unknown-table');
+      expect(unknown).toHaveLength(c.unknown.length);
+      c.unknown.forEach((table, i) => expect(unknown[i].message).toContain(table));
+      if (c.unknown.length === 0) expect(findings.filter((f) => f.file.endsWith(c.fixture))).toEqual([]);
     });
-    expect(result.errors).toHaveLength(0);
-    // Dynamic prefix like `${prefix}_builds` resolves to wildcard → no unknown
-    const tableViolations = result.violations.filter(v => v.rule === 'unknown-table');
-    expect(tableViolations).toHaveLength(0);
-  });
+  }
 
-  // ── Spec 22 Item 4 — Alias sentinel ─────────────────────────────────────
-
-  it('Item 4 — FROM ${t} x: alias identified, table template filtered (fixture 9b)', async () => {
-    const file = join(FIXTURES, 'template-alias-from.ts');
-    const result = await analyzer.analyze([file], { schemas: [] });
-    expect(result.errors).toHaveLength(0);
-    // __TMPL__ sentinel keeps token boundaries intact; bare-alias regex
-    // captures x as alias, __TMPL__ is filtered. Zero unknown-table.
-    const tableViolations = result.violations.filter(v => v.rule === 'unknown-table');
-    expect(tableViolations).toHaveLength(0);
-  });
-
-  it('Item 4 — JOIN ${t} y: alias identified, table template filtered (fixture 9c)', async () => {
-    const file = join(FIXTURES, 'template-alias-join.ts');
-    const result = await analyzer.analyze([file], { schemas: [] });
-    expect(result.errors).toHaveLength(0);
-    // Same as above, but via JOIN: y is the alias, __TMPL__ filtered.
-    const tableViolations = result.violations.filter(v => v.rule === 'unknown-table');
-    expect(tableViolations).toHaveLength(0);
-  });
-
-  // ── Spec 22 Item 2 — Auto-discovery from migration files ──────────────────
-
-  it('Item 2 — unknown-table skipped: auto-discovered tables from .sql migration (fixture 11a)', async () => {
-    const sqlFile = join(FIXTURES, 'migration-create-table.sql');
-    const tsFile = join(FIXTURES, 'schema-auto-discover.ts');
-    // No schemas configured — discoverTablesFromMigrations() should scan the
-    // .sql file for CREATE TABLE and feed "heroes"/"quests" into allTables.
-    const result = await analyzer.analyze([sqlFile, tsFile], { schemas: [], sqlDialect: 'sqlite' });
-    expect(result.errors).toHaveLength(0);
-    // "heroes" and "quests" are auto-discovered → zero unknown-table
-    const tableViolations = result.violations.filter(v => v.rule === 'unknown-table');
-    expect(tableViolations).toHaveLength(0);
-  });
-
-  it('Item 2 — unknown-table fires: .sql file has no CREATE TABLE (fixture 11b)', async () => {
-    // Same .ts fixture references tables not in any CREATE TABLE
-    const tsFile = join(FIXTURES, 'schema-auto-discover.ts');
-    // No .sql file passed → no auto-discovered tables → heroes/quests are unknown
-    const result = await analyzer.analyze([tsFile], { schemas: [] });
-    expect(result.errors).toHaveLength(0);
-    // Spec 24 Item 4 Part B: knownCount === 0 → rule disabled.
-    // With zero known tables, a detector may not call anything unknown.
-    const tableViolations = result.violations.filter(v => v.rule === 'unknown-table');
-    expect(tableViolations).toHaveLength(0);
-    // Rule disabled: no violations to assert severity on.
-  });
-
-  it('R2.2 — TSX file with no DB usage produces zero findings (fixture 10)', async () => {
-    const file = join(FIXTURES, 'tsx-no-db-usage.tsx');
-    const result = await analyzer.analyze([file], {});
-    expect(result.errors).toHaveLength(0);
-    // File gate: TSX file with SQL-looking strings but no DB imports/patterns
-    // Should produce zero schema violations
-    const schemaViolations = result.violations.filter(v => v.analyzer === 'schema');
-    expect(schemaViolations).toHaveLength(0);
+  it('Item 2 — with no declared table, unknown-table judges nothing', async () => {
+    const findings = await runSchemaSlice(fixtureFiles('schema-auto-discover.ts'), {}, 'sqlite');
+    expect(findings.filter((f) => f.ruleId === 'unknown-table')).toEqual([]);
   });
 });
-
-// ── R3: DRY Analyzer ────────────────────────────────────────────────────────
 
 describe('Spec-17 R3 — DRY Analyzer', () => {
   /** The pipeline's DRY findings for one fixture, shaped as `{ errors, violations }`. */
@@ -469,10 +396,6 @@ describe('Spec-17 R8 — Node-type regression guards', () => {
 // five cross-domain rules are all severe or high).
 
 describe('Spec-17 R7 — critical only from the ledger-approved set', () => {
-  const universalAnalyzers = [
-    { name: 'UniversalSchemaAnalyzer', analyzer: new UniversalSchemaAnalyzer() },
-  ];
-
   // The exact set of rules the ledger authorizes to ship at critical, reachable
   // from the universal analyzers. Any critical from another rule is a stray.
   const CRITICAL_RULES = new Set([
@@ -489,15 +412,6 @@ describe('Spec-17 R7 — critical only from the ledger-approved set', () => {
       .filter(f => f.endsWith('.ts') || f.endsWith('.tsx'))
       .map(f => join(FIXTURES, f));
 
-    for (const { name, analyzer } of universalAnalyzers) {
-      const result = await analyzer.analyze(allFixtures, { exemptPatterns: [] });
-      const criticals = result.violations.filter(v => v.severity === 'critical');
-      const strays = criticals.filter(v => !CRITICAL_RULES.has(v.rule));
-      expect(
-        strays,
-        `${name} produced a critical from a non-approved rule: ${JSON.stringify(strays.slice(0, 3))}`
-      ).toHaveLength(0);
-    }
 
     // Data-access and SOLID criticals — the deleted `UniversalDataAccessAnalyzer` emitted
     // `sql-injection-risk` and `hardcoded-connection` at critical; those now
@@ -505,12 +419,13 @@ describe('Spec-17 R7 — critical only from the ledger-approved set', () => {
     // gate over the migrated slices (dialect pinned so the SQL-content guards
     // can fire at all).
     const files = allFixtures.map((p) => ({ path: p, content: readFileSync(p, 'utf8') }));
-    const [dataAccess, security, solid] = await Promise.all([
+    const [schema, dataAccess, security, solid] = await Promise.all([
+      runSchemaSlice(files, {}, 'sqlite'),
       runDataAccessSlice(files, {}, 'sqlite'),
       runSecuritySlice(files),
       runFileSymbolsSlice(files, DEFAULT_SOLID_CONFIG as ThresholdValues),
     ]);
-    const dataAccessCriticals = [...dataAccess, ...security, ...solid].filter((f) => f.severity === 'critical');
+    const dataAccessCriticals = [...schema, ...dataAccess, ...security, ...solid].filter((f) => f.severity === 'critical');
     const dataAccessStrays = dataAccessCriticals.filter((f) => !CRITICAL_RULES.has(f.ruleId));
     expect(
       dataAccessStrays,

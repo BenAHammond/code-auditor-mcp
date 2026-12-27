@@ -8,6 +8,7 @@ import path from 'path';
 import { AuditConfig, PathProfile, ProjectFileConfig, PROJECT_FILE_CONFIG_KEYS } from '../types.js';
 import { getDefaultConfig, DEFAULT_CODE_INDEX_CONFIG, mergePathProfiles } from './defaults.js';
 import { RUNTIME_DEFAULT_CONFIGS, OPT_IN_CONFIG_SHAPES } from './effectiveConfig.js';
+import { DISMISS_COMMAND } from '../core/remedies.js';
 
 /**
  * A config key dropped by `sanitizeProjectFileConfig`, with why.
@@ -525,7 +526,7 @@ const RENAMED_NAMESPACES: Record<string, string> = {
  * finding is dismissed by fingerprint or its file excluded.
  */
 const REMOVED_NAMESPACES: Record<string, string> = {
-  secrets: 'was removed — hardcoded-secret now judges the value itself (a documented credential format, or a credential-named value that is not a placeholder), so it has no options; delete this block. To silence one false finding run `code-audit dismiss <fingerprint>`, or list the file in excludePaths',
+  secrets: `was removed — hardcoded-secret now judges the value itself (a documented credential format, or a credential-named value that is not a placeholder), so it has no options; delete this block. To silence one false finding run ${DISMISS_COMMAND}, or list the file in excludePaths`,
 };
 
 /**
@@ -553,7 +554,7 @@ const RENAMED_ANALYZER_KEYS: Record<string, string> = {
  */
 /** Why a removed DRY selection key has no effect. */
 const DRY_RULES_ALWAYS_RUN =
-  'has no effect and was removed — every DRY rule always runs (config tunes thresholds, it does not select rules); delete this key. To silence one false finding run `code-audit dismiss <fingerprint> --reason "…"`, or list the file in excludePaths';
+  `has no effect and was removed — every DRY rule always runs (config tunes thresholds, it does not select rules); delete this key. To silence one false finding run ${DISMISS_COMMAND}, or list the file in excludePaths`;
 
 /** Why a removed DRY normalization key has no effect. */
 const DRY_NORMALIZATION_FIXED =

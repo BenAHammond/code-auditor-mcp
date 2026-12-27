@@ -29,6 +29,7 @@ import type { Severity, Resolution } from '../../types.js';
 import { collectFunctionLikes, oversizedFunctionLikes, methodsDeclaredApart, isErrorSubclass, type FunctionLike, type SizedMethod } from '../../core/functionMetrics.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { fieldGroups, methodGroups } from '../../core/fieldGroups.js';
+import { DISMISS_COMMAND, DISMISS_WITH_REASON } from '../../core/remedies.js';
 
 /** The shared declaration for every TS SOLID rule in this slice. */
 function qualifiedMethod(clsName: string, methodName: string): string {
@@ -105,8 +106,6 @@ function symbolOf(name: string, line: number, column?: number): string {
 }
 
 /** A finding with the fields every SOLID rule shares. */
-/** How a finding says to record a deliberate exception. */
-const DISMISS_COMMAND = '`code-audit dismiss <fingerprint> --reason "…"`';
 
 /** What to do with a function whose cyclomatic complexity is over the limit. */
 function complexityFix(name: string, file: string, line: number): Resolution {
@@ -580,7 +579,6 @@ const functionSize: RuleDefinition<typeof FUNCTION_SIZE_NEEDS> = {
 const SWITCH_CASE_LIMIT = 8;
 
 /** How to clear a switch that is right as it stands. */
-const SWITCH_DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
 const switchSize: RuleDefinition<typeof SWITCH_SIZE_NEEDS> = {
   id: 'switch-size',
@@ -605,9 +603,9 @@ const switchSize: RuleDefinition<typeof SWITCH_SIZE_NEEDS> = {
           file: sw.file, line: sw.line, column: 0, symbol: undefined,
           suggestion: typeSwitch
           ? 'Move the per-type behaviour behind an interface method each type implements, or merge cases that do the same thing (`case A, B:`). '
-            + `If every case is distinct over a closed set of types (built-in types, a fixed set of message or option types), keep it and ${SWITCH_DISMISS}`
+            + `If every case is distinct over a closed set of types (built-in types, a fixed set of message or option types), keep it and ${DISMISS_WITH_REASON}`
           : 'If each case maps a value to a result, replace the cases with a lookup table (a map from case value to result, with the default as the missing-key branch). Otherwise merge cases that do the same thing (`case a, b:`) or move each case body into its own function. '
-            + `If the cases are distinct steps that read best side by side, keep it and ${SWITCH_DISMISS}`,
+            + `If the cases are distinct steps that read best side by side, keep it and ${DISMISS_WITH_REASON}`,
         }),
       });
     }

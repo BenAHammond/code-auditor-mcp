@@ -17,14 +17,6 @@ export interface TableProvenance {
 }
 
 /**
- * A complete catalog entry: one table name with all its known sources.
- */
-export interface TableCatalogEntry {
-  table: string;
-  sources: TableProvenance[];
-}
-
-/**
  * Resolution context threaded through the registry table extractors. Bundling
  * the AST + adapter + source + file-path + module-reader tuple keeps the
  * extractor signatures at three positional parameters (target + context +

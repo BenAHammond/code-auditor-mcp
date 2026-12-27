@@ -44,8 +44,8 @@ import {
   type OrgFilterConfig,
 } from '../../core/orgFilterTiers.js';
 import type { GoSqlWrapperFact, LuaSqlCallFact } from '../../facts/sql.js';
+import { DISMISS_WITH_REASON } from '../../core/remedies.js';
 
-const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
 /** The shared declaration for the data-access rules in this slice. The
  *  Node extraction is adapter-agnostic (`findNodes` + provenance), so the same
@@ -436,9 +436,9 @@ const unfilteredQuery: RuleDefinition<MissingOrgFilterNeeds> = {
         message: `Unfiltered ${kind} on ${subject} has no WHERE/HAVING/LIMIT`,
         suggestion: kind === 'write'
           ? `Add a WHERE clause naming the rows this statement should change (by id, or by the tenant key): as written it changes every row of ${call.tables.join(', ')}. ` +
-            `If changing every row is the intent (a reset or a full cleanup), keep it and ${DISMISS}`
+            `If changing every row is the intent (a reset or a full cleanup), keep it and ${DISMISS_WITH_REASON}`
           : `Filter the read on the tenant key (e.g. \`WHERE org_id = $1\`) so one tenant cannot read another's rows, or bound it with LIMIT. ` +
-            `If every row is meant to be read (an admin export, a small lookup table), keep it and ${DISMISS}`,
+            `If every row is meant to be read (an admin export, a small lookup table), keep it and ${DISMISS_WITH_REASON}`,
         file: call.file,
         line: call.line,
         column: call.column,
@@ -637,7 +637,7 @@ function acrossTenantsFinding(call: ResolvedQuery, tables: readonly string[], co
     resolution: {
       action: 'add-tenant-predicate',
       summary: `If ${fn} serves one tenant, take the tenant as a parameter and add ${column} to the WHERE on ${tables.join(', ')}. ` +
-        'If it is meant to span every tenant (eviction, a sweep, an export), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
+        `If it is meant to span every tenant (eviction, a sweep, an export), ${DISMISS_WITH_REASON}`,
       symbols: [...tables],
     },
   };
@@ -895,7 +895,7 @@ const missingOrgFilter: RuleDefinition<MissingOrgFilterNeeds> = {
             : conditionalBranch
               ? `Add ${column} to the WHERE predicate unconditionally on ${tables.join(', ')} — it is currently applied only when ${conditionalBranch} is present, so the query runs unscoped otherwise.`
               : `Add ${column} to the WHERE predicate on ${tables.join(', ')} so this query is scoped to the current organization${byKey ? ', not just by primary key' : ''}. ` +
-                'If the query is meant to span every tenant (a cleanup sweep, a global limit), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
+                `If the query is meant to span every tenant (a cleanup sweep, a global limit), ${DISMISS_WITH_REASON}`,
           symbols: tables,
         },
       });
@@ -966,8 +966,8 @@ const loopQuery: RuleDefinition<LoopQueryNeeds> = {
             ? 'Write the rows in one statement after the loop: a multi-row INSERT (`VALUES (…), (…)`), or the driver\'s bulk copy.'
             : 'Read every row the loop needs in one query before it (`WHERE id = ANY($1)` / `IN (…)`, or a join), then look them up in memory.') +
           (sameEachPass
-            ? ' If it must run every pass (its result changes while the loop runs), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).'
-            : ' If one query per item is deliberate (a bounded, concurrent per-item fetch), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).'),
+            ? ` If it must run every pass (its result changes while the loop runs), ${DISMISS_WITH_REASON}`
+            : ` If one query per item is deliberate (a bounded, concurrent per-item fetch), ${DISMISS_WITH_REASON}`),
         file: q.file,
         line: q.line,
         column: q.column,

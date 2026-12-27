@@ -43,6 +43,7 @@ import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { inDescribedCatalog } from '../../core/sqlIdentifiers.js';
 import { isToolOwnedSource } from '../../core/toolTables.js';
 import { DYNAMIC_SQL_SUGGESTION, dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions, inCatalogScope } from '../../core/schemaNames.js';
+import { DISMISS_WITH_REASON } from '../../core/remedies.js';
 
 /** `table-naming-convention` also reads the catalog's dialect: under
  *  PostgreSQL an unquoted name is the table's lower-case fold. */
@@ -308,7 +309,7 @@ const tableNamingConvention: RuleDefinition<TableNamingNeeds> = {
         message: `Table name '${ref.tableName}' should use snake_case convention`,
         suggestion:
           `Rename the table to snake_case (\`${ref.tableName.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[\s-]+/g, '_').toLowerCase()}\`) in a migration, and update every query that names it. ` +
-          `If the name is fixed by something outside this project (a vendor schema, an existing database you do not own), keep it and dismiss this finding with that reason (\`code-audit dismiss <fingerprint> --reason "…"\`).`,
+          `If the name is fixed by something outside this project (a vendor schema, an existing database you do not own), keep it and ${DISMISS_WITH_REASON}`,
         file: ref.filePath,
         line: ref.line,
         column: ref.column,

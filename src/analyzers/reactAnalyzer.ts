@@ -6,6 +6,7 @@
 import { ReactViolation, ReactAnalyzerConfig, ComponentMetadata, ComponentScanResult, JsxElementDetail } from '../types.js';
 import { withRuleTiming } from './ruleTiming.js';
 import { basename, dirname, relative } from 'node:path';
+import { DISMISS_WITH_REASON } from '../core/remedies.js';
 
 /**
  * Default configuration for React analyzer
@@ -123,7 +124,7 @@ function checkComponentComplexity(
       maxComplexity: config.maxComponentComplexity
     },
     suggestion: 'Split the returned JSX into child components, one per section, and move event handlers and derived state into hooks or helpers; each takes its branches with it. ' +
-      'If the branches are one flat choice that reads best together (a switch over a status), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).'
+      `If the branches are one flat choice that reads best together (a switch over a status), ${DISMISS_WITH_REASON}`
   }];
 }
 

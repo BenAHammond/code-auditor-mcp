@@ -1880,7 +1880,7 @@ export interface ConventionMiningConfig {
   maxConventionsPerDomain: number;
 }
 
-/** Config for the UniversalConventionsAnalyzer (mirrors mining config). */
+/** Conventions mining thresholds (defaults in config/conventionsConfig.ts). */
 export interface ConventionsAnalyzerConfig {
   minCorpus: number;
   pairConfidence: number;

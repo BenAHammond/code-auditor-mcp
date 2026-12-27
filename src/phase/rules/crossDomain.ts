@@ -76,8 +76,8 @@ import { inDescribedCatalog } from '../../core/sqlIdentifiers.js';
 import { SQL_WRITE_TARGET_PHRASE } from '../../core/sqlWriteVerbs.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
+import { DISMISS_WITH_REASON } from '../../core/remedies.js';
 
-const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
 /** The shared declaration for the cross-domain lifecycle rules. `resolution`
  *  names the tables a migration runner or job queue owns. */
@@ -361,7 +361,7 @@ function detectWrittenNeverRead(
     message: `Table '${u.tableName}' is written (${u.usageType}) but never read (SELECT).`,
     suggestion: 'Files excluded from the audit (excludePaths, such as tests) are not read, so a read there does not count. ' +
       'Remove the write if nothing needs the rows, or add the code that reads them. If the table is deliberately write-only ' +
-      '(an audit log, an event trail), dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
+      `(an audit log, an event trail), ${DISMISS_WITH_REASON}`,
   }));
 }
 
@@ -621,8 +621,8 @@ function flagTransactionBoundaryWrites(
       message: `Function writes to ${allTables.size} distinct tables (threshold: ${txnTableMax}): ${tableList}, with no transaction or batch around them that this audit can see, so a failure part-way leaves some tables written and others not.`,
       suggestion:
         `Make the writes one atomic unit: run them in a single transaction (\`db.transaction(async (tx) => …)\`, \`BEGIN … COMMIT\`, Go \`db.BeginTx\`) or, on D1, one \`db.batch([...])\`. ` +
-        `If the writes are independent and a partial result is acceptable, keep them and ${DISMISS} ` +
-        `If they already run in a transaction this audit cannot see (the caller opens it and passes the handle), ${DISMISS}`,
+        `If the writes are independent and a partial result is acceptable, keep them and ${DISMISS_WITH_REASON} ` +
+        `If they already run in a transaction this audit cannot see (the caller opens it and passes the handle), ${DISMISS_WITH_REASON}`,
       file: funcData.filePath,
       line: funcData.line,
       column: 0,
@@ -895,7 +895,7 @@ export function flagUnvalidatedWritersFact(
             `Consider adding input validation.`,
           suggestion:
             `Validate the input before '${w.funcName}' writes it, the way its ${coveredCount} validated peers in '${dir}' do: call the same validator (a schema \`.parse()\` or the shared check they reach), at the top of this function or in its handler. ` +
-            `If the input is already validated where this audit cannot follow (middleware, a caller in another package), ${DISMISS}`,
+            `If the input is already validated where this audit cannot follow (middleware, a caller in another package), ${DISMISS_WITH_REASON}`,
           file: w.filePath,
           line: w.line,
           column: 0,
@@ -1116,7 +1116,7 @@ function flagUnreachedHighRiskFact(highRiskFns: readonly HighRiskFn[], reachable
         `Add test coverage or import measured coverage with 'code-audit coverage --import <path>'.`,
       suggestion:
         `Add a test that imports '${fn.name}' and checks what it returns or does. If tests already cover it, import the measured coverage (\`code-audit coverage --import <lcov or coverage-final.json path>\`). ` +
-        `If it needs no test of its own (a re-export, a thin wrapper tested through its caller), ${DISMISS}`,
+        `If it needs no test of its own (a re-export, a thin wrapper tested through its caller), ${DISMISS_WITH_REASON}`,
       ruleId: 'cross-domain/uncovered-risk',
       symbol: fn.name,
     });
@@ -1158,7 +1158,7 @@ function detectMeasuredUncoveredFact(
         (staleWarning ?? ''),
       suggestion:
         `Add a test that calls '${fn.functionName}' and checks its result, then re-import coverage (\`code-audit coverage --import <path>\`). ` +
-        `If it needs no test of its own (a re-export, a thin wrapper tested through its caller), ${DISMISS}`,
+        `If it needs no test of its own (a re-export, a thin wrapper tested through its caller), ${DISMISS_WITH_REASON}`,
       ruleId: 'cross-domain/uncovered-risk',
       symbol: fn.functionName,
     });

@@ -23,6 +23,7 @@ import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
 import type { QuerySiteFact } from '../../facts/sql.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../../core/queryLimits.js';
+import { DISMISS_COMMAND } from '../../core/remedies.js';
 
 const META = RULE_REGISTRY['too-many-queries'];
 
@@ -55,7 +56,7 @@ function tooManyQueriesFix(label: string): string {
     'so this one reads as the sequence of steps; if they must share one transaction, pass the transaction to them. ' +
     'Statements that fetch rows the next one needs can often become one query with a join. ' +
     'If the function is already one coherent unit, dismiss this finding with that reason ' +
-    '(`code-audit dismiss <fingerprint> --reason "…"`).';
+    `(${DISMISS_COMMAND}).`;
 }
 
 /** Re-homes `checkQueryPatterns` over the `query-sites` fact. */

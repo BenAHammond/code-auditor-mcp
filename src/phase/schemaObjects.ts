@@ -21,9 +21,8 @@
  * (`WHERE hashed_token = ?`).
  *
  * It is a pure per-file regex projection over source text — no AST, no config.
- * The same heuristic shape as the legacy `discoverTablesFromOrmSchemas`
- * `builderRegex`, extended to capture the binding identifier in front of the
- * builder and the UNIQUE markers inside the columns object. `pgTable` /
+ * It captures the binding identifier in front of each builder call and the
+ * UNIQUE markers inside the columns object. `pgTable` /
  * `mysqlTable` / `sqliteTable` are the three Drizzle dialect builders; a file
  * with none yields `[]`.
  */

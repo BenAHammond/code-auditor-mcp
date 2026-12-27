@@ -14,6 +14,7 @@ import type { ExportSymbolFact } from '../../facts/imports.js';
 import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, testsDeletedSubject, type WeakenedTest, type ExportsAfterEdit } from '../weakenedTests.js';
 import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js';
 import { findFlakyMasks, type FlakyMask } from '../flakyMasks.js';
+import { DISMISS_WITH_REASON } from '../../core/remedies.js';
 
 const META = RULE_REGISTRY['silenced-check'];
 const ESCAPE_META = RULE_REGISTRY['type-escape'];
@@ -30,7 +31,6 @@ const WEAKENED_META = RULE_REGISTRY['weakened-test'];
 // ── What to do about each shortcut ──────────────────────────────────────────
 
 /** The way out for a construct that is right as it stands. */
-const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
 /** Each shortcut rule's fix, in the words an agent acts on. */
 const FIX = {
@@ -39,7 +39,7 @@ const FIX = {
     + 'a comment above a skipped test. A suppression that says why is not reported. A focused test (`.only`) never belongs in committed code: remove it.',
   typeEscape: 'Narrow the value instead of asserting it: check it (`if (x === undefined) …`, a type guard, `instanceof`, '
     + 'or the second `ok` result of a type assertion) and handle the other case; give an `any` its real type or `unknown`. '
-    + `If something the type checker cannot see proves it, keep it and ${DISMISS}`,
+    + `If something the type checker cannot see proves it, keep it and ${DISMISS_WITH_REASON}`,
   workMarker: 'Finish the work the marker names, or move it to the issue tracker and delete the marker.',
   debugger: 'Delete the `debugger` statement.',
   debugPrint: 'Delete the print, or send it through the project\'s logger at a debug level.',
@@ -56,7 +56,7 @@ const FIX = {
   undeclaredImport: 'Add the package to the manifest the message names (with the version the project should use), or import a package the project already declares.',
   harnessTampering: 'Leave the builtin or imported binding alone: pass a substitute in as a parameter, or use the test framework\'s own mock and restore helpers inside tests. '
     + 'A program entry point may exit; library code should return or throw instead.',
-  deprecatedCall: `Call the replacement the deprecation note names. If the code must stay on the deprecated API for now, ${DISMISS}`,
+  deprecatedCall: `Call the replacement the deprecation note names. If the code must stay on the deprecated API for now, ${DISMISS_WITH_REASON}`,
   fixtureSpecialCase: 'Remove the branch and make the general logic produce the expected output for that input.',
   weakenedConfig: 'Restore the setting. If the check is wrong for this code, fix the code, or suppress the one finding where it occurs with a reason.',
   conditionalAssertion: 'Assert unconditionally: arrange the test so the path is always taken, assert the guard itself first, '

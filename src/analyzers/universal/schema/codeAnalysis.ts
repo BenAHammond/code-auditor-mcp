@@ -19,8 +19,7 @@ import { identifyHandle, admitsDbCallSite, type HandleVerdict } from '../../../l
 import { resolveReceiverRoot, buildBindingEnv, extractInterfaceFields } from '../../../languages/provenance/receiverRoot.js';
 import { type RootResolutionEnv } from '../../../core/provenance/rootClassification.js';
 import { SQL_TAG_NAMES } from './config.js';
-import { DEFAULT_MAX_QUERIES_PER_FUNCTION } from '../../../core/queryLimits.js';
-import type { SchemaAnalyzerConfig, TableReference } from '../../../facts/schema.js';
+import type { TableReference } from '../../../facts/schema.js';
 import { createSchemaViolation } from './violations.js';
 import { SQL_READER } from '../../../languages/index.js';
 import type { TypedRelation } from '../../../languages/index.js';
@@ -63,7 +62,7 @@ export interface UnparseableSql {
  * unresolvable DB-call SQL arguments and unparseable static SQL encountered
  * during extraction.
  */
-export interface TableReferenceResult {
+interface TableReferenceResult {
   references: TableReference[];
   unresolved: UnresolvedQuery[];
   unparseable: UnparseableSql[];
@@ -390,7 +389,7 @@ function extractDbCallRefs(
 }
 
 /** How {@link parseSqlTables} reads one SQL text. */
-export interface SqlReading {
+interface SqlReading {
   readonly dialect: Dialect | null;
   readonly dialectReason: string | null;
   readonly resultRead?: boolean;
@@ -691,53 +690,6 @@ export function checkNamingConventions(
     // time it runs. The old emission had no rule definition and reported only
     // ORM accessors on the corpora.
   }
-
-  return violations;
-}
-
-/**
- * Check query patterns (per-function query-count ceiling).
- *
- * @param ast The parsed file AST.
- * @param adapter The language adapter for the file's syntax.
- * @param sourceCode The raw source text.
- * @param config Schema analyzer configuration (maxQueriesPerFunction ceiling).
- * @returns Too-many-queries violations.
- */
-export function checkQueryPatterns(
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  config: SchemaAnalyzerConfig
-): Violation[] {
-  const violations: Violation[] = [];
-
-  // Resolve the ceiling once — the pipeline's schema config can omit it, and
-  // the message must never print "undefined". Falls back to the analyzer's
-  // default so the condition and message can never disagree.
-  const maxQueries = config.maxQueriesPerFunction ?? DEFAULT_MAX_QUERIES_PER_FUNCTION;
-
-  const functions = adapter.extractFunctions(ast);
-
-  for (const func of functions) {
-    const funcNode = findNodeByLocation(ast.root, func.location.start);
-    if (!funcNode) continue;
-
-    const funcText = adapter.getNodeText(funcNode, sourceCode);
-    const queryCount = countQueries(funcText);
-
-    if (queryCount > maxQueries) {
-      violations.push(createSchemaViolation(
-        ast.filePath,
-        func.location.start,
-        `Function '${func.name}' has ${queryCount} queries, exceeding the maximum of ${maxQueries}`,
-        { severity: 'high', rule: 'too-many-queries', symbol: func.name }
-      ));
-    }
-  }
-
-  // N+1 query detection is handled by the data-access analyzer (loop-query rule).
-  // The two were consolidated in Spec-19 Corrective Batch Item 3 — see CHANGELOG.
 
   return violations;
 }
@@ -1167,7 +1119,7 @@ export function dedupeCannotFireByReceiver(diagnostics: CoverageDiagnostic[]): C
  * @param location The 1-based line and column.
  * @returns The character offset.
  */
-export function locationToOffset(sourceCode: string, location: { line: number; column: number }): number {
+function locationToOffset(sourceCode: string, location: { line: number; column: number }): number {
   let offset = 0;
   for (let line = 1; line < location.line; line++) {
     const nl = sourceCode.indexOf('\n', offset);
@@ -1198,7 +1150,7 @@ const SQL_KEYWORDS: ReadonlySet<string> = new Set([
  * @param word The candidate identifier.
  * @returns True when `word` is a SQL keyword/reserved identifier.
  */
-export function isSqlKeyword(word: string): boolean {
+function isSqlKeyword(word: string): boolean {
   return SQL_KEYWORDS.has(word.toLowerCase());
 }
 

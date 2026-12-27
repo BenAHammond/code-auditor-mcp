@@ -1,17 +1,13 @@
 /**
- * Spec 34 — Schema table discovery (R2.1 AST-based registry extraction +
- * auto-discovery helpers + file gate). Extracted free functions; none of these
- * reference the UniversalSchemaAnalyzer class (no cycle back through the class).
+ * Schema table discovery: tables declared through ORM registries (Drizzle,
+ * Knex, TypeORM builders) and the file gate that decides whether a file can
+ * hold database code at all.
  *
  * Dependency direction is leaf → parent:
  *   discovery.ts ──(types, migrations, config, codeAnalysis)
  */
 
 import { SQL_READER } from '../../../languages/index.js';
-import fs from 'fs/promises';
-import type { Dirent } from 'node:fs';
-import path from 'path';
-import { DEFAULT_EXCLUDED_ANY_DEPTH_DIRS } from '../../../utils/fileDiscovery.js';
 import type { AST, LanguageAdapter, ASTNode, ImportInfo } from '../../../languages/types.js';
 import type { ProvenanceContext } from '../../../languages/provenance/provenance.js';
 import type { TableProvenance, RegistryExtractionContext } from './types.js';
@@ -20,274 +16,12 @@ import {
   DB_BINDING_NAMES,
   SQL_TAG_NAMES,
 } from './config.js';
-import { processMigrationSource, readModuleFromDisk, extractReExports } from './migrations.js';
-import { stripIdentifier } from '../../../core/sqlIdentifiers.js';
-import type { Dialect } from '../../../facts/sql.js';
+import { readModuleFromDisk, extractReExports } from './migrations.js';
 import { getCallee } from '../../../languages/readers/tableReferences.js';
 import { matchesAnyGlob } from '../../../utils/globMatch.js';
 
 /** The SQL questions this module asks, from the shared SQL reader. */
 const { hasSqlTag: hasSqlTagIn } = SQL_READER;
-
-/**
- * Walk project root recursively, returning files matching any of the given
- * picomatch globs.
- *
- * Uses `readdir` with `withFileTypes` so the entry type comes from the dirent
- * rather than a per-entry `fs.stat`. A migration walk over a large project
- * (or a project with a large local corpus) otherwise performs one `stat`
- * syscall per file — 10k+ syscalls that contend under concurrent test workers
- * and were the load-induced source of the Spec-17 timeout.
- *
- * Skips infra/transient directories (the same `DEFAULT_EXCLUDED_ANY_DEPTH_DIRS`
- * set file discovery uses — `node_modules`, `dist`, `coverage`, …) and
- * dot-directories. Symlinks report as neither file nor directory under
- * `withFileTypes`, so they are not followed — which avoids walking a symlinked
- * corpus out of the project root.
- *
- * @param root The directory to walk.
- * @param globs Picomatch globs to match relative paths against.
- * @returns Absolute paths of matching files, sorted-deterministic per directory.
- */
-export async function walkFiles(root: string, globs: string[]): Promise<string[]> {
-  const results: string[] = [];
-
-  async function walk(dir: string) {
-    let dirents: Dirent[];
-    try {
-      dirents = await fs.readdir(dir, { withFileTypes: true });
-    } catch {
-      return; // Skip unreadable directories
-    }
-
-    for (const entry of dirents) {
-      const name = entry.name;
-      if (entry.isDirectory()) {
-        // Skip infra/transient directories and dot-directories.
-        if (name.startsWith('.') || DEFAULT_EXCLUDED_ANY_DEPTH_DIRS.has(name)) continue;
-        await walk(path.join(dir, name));
-      } else if (entry.isFile()) {
-        const fullPath = path.join(dir, name);
-        const relative = path.relative(root, fullPath);
-        if (matchesAnyGlob(relative, globs)) {
-          results.push(fullPath);
-        }
-      }
-    }
-  }
-
-  await walk(root);
-  return results;
-}
-
-// Migration DDL discovery is a full-repo walk and is the hot path behind
-// schema auto-discovery. A run analyzing many files (or a test suite, or a
-// long-lived MCP server) calls it once per no-schema analyze(). Memoize the
-// result per (projectRoot, gateGlobs) so the walk happens once per project.
-// Bounded to avoid unbounded growth in a long-running server; the oldest entry
-// is evicted when the cap is reached. Callers treat the returned set as
-// read-only.
-const migrationsCache = new Map<string, Set<string>>();
-const MIGRATIONS_CACHE_MAX = 16;
-
-/**
- * Discover tables by replaying DDL from migration files under the project root.
- *
- * @param projectRoot The project directory to search.
- * @param config Schema analyzer configuration (fileGateGlobs for migration files).
- * @returns The set of table names discovered from migration DDL.
- */
-export async function discoverTablesFromMigrations(
-  projectRoot: string,
-  config: SchemaAnalyzerConfig,
-): Promise<Set<string>> {
-  const gateGlobs = config.fileGateGlobs ?? ['**/*.sql', '**/migrations/**'];
-  const cacheKey = `${projectRoot}\u0000${gateGlobs.join('\u0000')}`;
-  const cached = migrationsCache.get(cacheKey);
-  if (cached) return cached;
-
-  const tables = new Set<string>();
-  const walkedFiles = await walkFiles(projectRoot, gateGlobs);
-  walkedFiles.sort();
-  const dialect = config.sqlDialect ?? null;
-
-  for (const file of walkedFiles) {
-    try {
-      const source = await fs.readFile(file, 'utf8');
-      processMigrationSource(source, tables, dialect);
-    } catch {
-      // Skip unreadable files
-    }
-  }
-
-  if (migrationsCache.size >= MIGRATIONS_CACHE_MAX) {
-    const oldest = migrationsCache.keys().next().value;
-    if (oldest !== undefined) migrationsCache.delete(oldest);
-  }
-  migrationsCache.set(cacheKey, tables);
-  return tables;
-}
-
-/**
- * Discover tables from a Cloudflare D1 `wrangler.toml` migration directory.
- *
- * @param projectRoot The project directory containing wrangler.toml.
- * @returns The set of table names discovered from D1 migration files.
- */
-/**
- * Parse `migrations_dir` entries from a wrangler.toml `[[d1_databases]]` block.
- */
-function extractWranglerMigrationDirs(wranglerContent: string): string[] {
-  const migrationDirs: string[] = [];
-  let inD1Block = false;
-  for (const line of wranglerContent.split('\n')) {
-    const trimmed = line.trim();
-    if (/^\[\[d1_databases\]\]/i.test(trimmed)) {
-      inD1Block = true;
-      continue;
-    }
-    if (inD1Block && trimmed.startsWith('[')) {
-      inD1Block = false;
-      continue;
-    }
-    if (inD1Block) {
-      const m = trimmed.match(/^migrations_dir\s*=\s*['"](.+?)['"]/);
-      if (m) {
-        migrationDirs.push(m[1]);
-      }
-    }
-  }
-  return migrationDirs;
-}
-
-/** Replay DDL from every `.sql` file in a migration directory into `tables`. */
-async function processMigrationDirectory(absDir: string, tables: Set<string>, dialect: Dialect | null): Promise<void> {
-  let entries: string[];
-  try {
-    const dirents = await fs.readdir(absDir, { withFileTypes: true });
-    entries = dirents
-      .filter(e => e.isFile() && e.name.endsWith('.sql'))
-      .map(e => e.name)
-      .sort();
-  } catch {
-    return;
-  }
-
-  for (const entry of entries) {
-    const filePath = path.join(absDir, entry);
-    try {
-      const source = await fs.readFile(filePath, 'utf8');
-      processMigrationSource(source, tables, dialect);
-    } catch {
-      // Skip unreadable files
-    }
-  }
-}
-
-/**
- * Discover tables referenced by Cloudflare D1 migrations under `wrangler.toml`.
- *
- * Reads the `wrangler.toml` config, resolves its migration directories, and
- * scans each migration file for `CREATE TABLE` DDL.
- *
- * @param projectRoot Root directory containing `wrangler.toml`.
- * @param dialect The corpus's named dialect; null means cannot-fire (no DDL facts).
- * @returns Set of table names discovered from D1 migration files.
- */
-export async function discoverTablesFromWrangler(
-  projectRoot: string,
-  dialect: Dialect | null,
-): Promise<Set<string>> {
-  const tables = new Set<string>();
-
-  const wranglerPath = path.join(projectRoot, 'wrangler.toml');
-  let wranglerContent: string;
-  try {
-    wranglerContent = await fs.readFile(wranglerPath, 'utf8');
-  } catch {
-    return tables; // No wrangler.toml
-  }
-
-  for (const migDir of extractWranglerMigrationDirs(wranglerContent)) {
-    await processMigrationDirectory(path.resolve(projectRoot, migDir), tables, dialect);
-  }
-
-  return tables;
-}
-
-/**
- * Discover tables by scanning explicit schema files for CREATE TABLE DDL.
- *
- * @param schemaFiles Relative paths of schema files to scan.
- * @param projectRoot The project directory the paths resolve against.
- * @returns The set of table names discovered from schema-file DDL.
- */
-export async function discoverTablesFromSchemaFiles(
-  schemaFiles: string[],
-  projectRoot: string,
-): Promise<Set<string>> {
-  const tables = new Set<string>();
-
-  for (const file of schemaFiles) {
-    const absPath = path.resolve(projectRoot, file);
-    try {
-      const source = await fs.readFile(absPath, 'utf8');
-      const createRe = /CREATE\s+(?:VIRTUAL\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(`[^`]+`|"[^"]+"|\w+)/gi;
-      let match: RegExpExecArray | null;
-      while ((match = createRe.exec(source)) !== null) {
-        tables.add(stripIdentifier(match[1]));
-      }
-    } catch {
-      // Skip unreadable files
-    }
-  }
-
-  return tables;
-}
-
-/**
- * Discover tables from ORM schema artifacts (Drizzle builders, Prisma models).
- *
- * @param files Candidate file paths to scan for ORM schema definitions.
- * @returns The set of table names discovered from ORM schemas.
- */
-export async function discoverTablesFromOrmSchemas(
-  files: string[],
-): Promise<Set<string>> {
-  const tables = new Set<string>();
-
-  for (const file of files) {
-    if (/\.(ts|tsx|js|jsx)$/i.test(file)) {
-      try {
-        const source = await fs.readFile(file, 'utf8');
-        if (/from\s+['"]drizzle-orm/.test(source)) {
-          const builderRegex = /(?:pgTable|mysqlTable|sqliteTable)\s*\(\s*['"]([^'"]+)['"]/g;
-          let match: RegExpExecArray | null;
-          while ((match = builderRegex.exec(source)) !== null) {
-            tables.add(match[1]);
-          }
-        }
-      } catch {
-        // Skip unreadable files
-      }
-    }
-
-    if (file.endsWith('schema.prisma') || file.endsWith('\\schema.prisma')) {
-      try {
-        const source = await fs.readFile(file, 'utf8');
-        const modelRegex = /model\s+(\w+)\s*\{/g;
-        let match: RegExpExecArray | null;
-        while ((match = modelRegex.exec(source)) !== null) {
-          tables.add(match[1]);
-        }
-      } catch {
-        // Skip unreadable files
-      }
-    }
-  }
-
-  return tables;
-}
 
 /**
  * Pre-filter: only analyze files that show DB usage.
@@ -406,37 +140,6 @@ export function passesFileGate(
 }
 
 /**
- * Cheap pre-gate for schema auto-discovery: does any analyzed file show DB
- * context (a migration/SQL glob match, a DB import/binding/call, or an SQL
- * tagged template)?
- *
- * `discoverTablesFromMigrations` is a full-repo walk. Running it for files
- * with no DB context (e.g. `import { spawn } from "node:child_process"`) is
- * pure wasted I/O: the per-file gate in `analyzeAST` rejects every one of
- * those files, so no discovered table could ever be referenced. Skip the
- * walk when there is nothing to discover.
- *
- * @param files Candidate file paths.
- * @param config Schema analyzer configuration.
- * @returns True when at least one file passes the DB-context file gate.
- */
-export async function anyFileHasDbContext(
-  files: string[],
-  config: SchemaAnalyzerConfig,
-): Promise<boolean> {
-  for (const file of files) {
-    if (file.endsWith('.json')) continue;
-    try {
-      const source = await fs.readFile(file, 'utf8');
-      if (passesFileGate(file, source, config)) return true;
-    } catch {
-      // Unreadable files can't show DB context.
-    }
-  }
-  return false;
-}
-
-/**
  * Extract table references from registry-shaped table sources (callee + decorator).
  * R2.1: Only tagged template SQL and DB-call patterns produce candidates.
  *
@@ -481,7 +184,7 @@ export function extractTablesFromRegistry(
  * @param _sourceCode The raw source text (unused; kept for signature parity).
  * @returns A module → (imported name → local name) map.
  */
-export function resolveImportMap(
+function resolveImportMap(
   ast: AST,
   adapter: LanguageAdapter,
   _sourceCode: string
@@ -529,7 +232,7 @@ export function resolveImportMap(
  * @param ctx Extraction context (import map, file path, module reader).
  * @returns The original export name, or null when unresolved.
  */
-export function resolveImportedName(
+function resolveImportedName(
   moduleFilter: string,
   rootId: string,
   ctx: RegistryExtractionContext
@@ -592,7 +295,7 @@ export function resolveImportedName(
  * @param argIndex The 0-based string-argument position to extract.
  * @returns The unquoted string at that position, or null when absent.
  */
-export function getArgStringLiteral(
+function getArgStringLiteral(
   node: ASTNode,
   adapter: LanguageAdapter,
   sourceCode: string,
@@ -624,7 +327,7 @@ export function getArgStringLiteral(
  * @param ctx The registry extraction context (import map, etc.).
  * @returns The name to match, or null when the callee cannot be resolved.
  */
-export function resolveCalleeMatchName(
+function resolveCalleeMatchName(
   entry: TableSourceEntry,
   callee: string,
   ctx: RegistryExtractionContext
@@ -653,7 +356,7 @@ export function resolveCalleeMatchName(
  * @param ctx Shared extraction context (AST, adapter, source, import map, reader).
  * @param results Accumulator for extracted table references.
  */
-export function extractCalleeTables(
+function extractCalleeTables(
   entry: TableSourceEntry,
   ctx: RegistryExtractionContext,
   results: Array<{ table: string; source: TableProvenance }>
@@ -698,7 +401,7 @@ export function extractCalleeTables(
  * @param ctx Shared extraction context (AST, adapter, source, import map, reader).
  * @param results Accumulator for extracted table references.
  */
-export function extractDecoratorTables(
+function extractDecoratorTables(
   entry: TableSourceEntry,
   ctx: RegistryExtractionContext,
   results: Array<{ table: string; source: TableProvenance }>

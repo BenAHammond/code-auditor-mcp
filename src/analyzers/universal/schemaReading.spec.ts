@@ -10,7 +10,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { initializeLanguages, initParsers } from '../../languages/index.js';
 import { LanguageRegistry } from '../../languages/LanguageRegistry.js';
 import { extractTablesFromRegistry } from './schema/discovery.js';
-import { parseSqlTables, checkQueryPatterns, findTableReferences, checkUnresolvedQueries, checkUnparseableSql, checkUnresolvedReceiverImports } from './schema/codeAnalysis.js';
+import { parseSqlTables, findTableReferences, checkUnresolvedQueries, checkUnparseableSql, checkUnresolvedReceiverImports } from './schema/codeAnalysis.js';
 import type { ProvenanceContext } from '../../provenance.js';
 import type { TableProvenance } from './schema/types.js';
 import type { TableSourceEntry } from '../../facts/schema.js';
@@ -476,26 +476,6 @@ describe('parseSqlTables — DELETE FROM is a write, not a read (Spec 56 R4)', (
 
   it('handles multiple spaces between DELETE and FROM', () => {
     expect(refs('DELETE   FROM users')).toEqual([{ table: 'users', type: 'delete' }]);
-  });
-});
-
-describe('checkQueryPatterns — ceiling fallback', () => {
-  it('uses the analyzer default, not "undefined", when maxQueriesPerFunction is absent', async () => {
-    const source = [
-      'function f() {',
-      '  db.query("SELECT 1");',
-      '  db.query("SELECT 2");',
-      '  db.query("SELECT 3");',
-      '  db.query("SELECT 4");',
-      '  db.query("SELECT 5");',
-      '  db.query("SELECT 6");',
-      '}',
-    ].join('\n');
-    const ast = await parseSource(source);
-    const violations = checkQueryPatterns(ast, getAdapter(), source, {} as any);
-    expect(violations).toHaveLength(1);
-    expect(violations[0].message).toContain('exceeding the maximum of 5');
-    expect(violations[0].message).not.toContain('undefined');
   });
 });
 

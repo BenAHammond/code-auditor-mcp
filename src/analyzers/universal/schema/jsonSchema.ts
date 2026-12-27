@@ -630,7 +630,7 @@ function checkEnumConstraint(data: unknown, schema: SchemaNode, ctx: ValidationC
 }
 
 /** A JSON location as keys and indices, root = []. */
-export type JsonPath = readonly (string | number)[];
+type JsonPath = readonly (string | number)[];
 
 /** The node a finding judges: a value (the default) or an object member's key. */
 export interface JsonAnchor {

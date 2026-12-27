@@ -34,6 +34,7 @@ import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { scopeSurfaceByFile } from '../../core/scopeSurface.js';
 import { unguardedAccesses } from '../../core/guardedFields.js';
 import { goroutineMapWrites } from '../../core/concurrentMapWrites.js';
+import { DISMISS_WITH_REASON } from '../../core/remedies.js';
 
 const META = RULE_REGISTRY;
 
@@ -78,7 +79,6 @@ function finding(
   return { ruleId, severity, message, file: at.file, line: at.line, column: 0, symbol: at.symbol, suggestion };
 }
 
-const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
 /**
  * An import's goimports group: 0 standard library, 1 third-party, 2 local. A
@@ -194,7 +194,7 @@ const importStyle: RuleDefinition<ImportNeeds> = {
         'import-style', 'high',
         'Dot import detected - can lead to namespace pollution',
         { file: imp.file, line: imp.line, symbol: undefined },
-        `Import the package by name (drop the \`.\`) and qualify what this file uses from it (\`pkg.Name\`). If this is an external test package that dot-imports the package it tests, keep it and ${DISMISS}`,
+        `Import the package by name (drop the \`.\`) and qualify what this file uses from it (\`pkg.Name\`). If this is an external test package that dot-imports the package it tests, keep it and ${DISMISS_WITH_REASON}`,
       ));
     }
     return out;
@@ -313,7 +313,7 @@ const concurrency: RuleDefinition<ConcurrencyNeeds> = {
           'concurrency', 'severe',
           `Goroutine writes captured variable "${race.name}" without a lock, atomic, or wait ordering the writes`,
           { file: fn.file, line: race.line, symbol: fn.name },
-          `Guard the writes to "${race.name}" with a sync.Mutex or sync/atomic, or give each goroutine its own value and combine the results after wg.Wait() or over a channel. If the goroutines are ordered by something this audit cannot see, ${DISMISS}`,
+          `Guard the writes to "${race.name}" with a sync.Mutex or sync/atomic, or give each goroutine its own value and combine the results after wg.Wait() or over a channel. If the goroutines are ordered by something this audit cannot see, ${DISMISS_WITH_REASON}`,
         ));
       }
     }
@@ -324,7 +324,7 @@ const concurrency: RuleDefinition<ConcurrencyNeeds> = {
         'concurrency', 'severe',
         `Method "${u.method.name}" touches ${u.receiver}.${u.field} without holding ${u.receiver}.${u.lock}, which guards it in ${u.held} of the ${u.total} methods that touch it`,
         { file: u.method.file, line: u.method.line, symbol: u.method.name },
-        `Hold ${u.receiver}.${u.lock} around the access (\`${u.receiver}.${u.lock}.Lock(); defer ${u.receiver}.${u.lock}.Unlock()\`), as the other methods do. If every caller already holds the lock, say so in the method's doc comment and ${DISMISS}`,
+        `Hold ${u.receiver}.${u.lock} around the access (\`${u.receiver}.${u.lock}.Lock(); defer ${u.receiver}.${u.lock}.Unlock()\`), as the other methods do. If every caller already holds the lock, say so in the method's doc comment and ${DISMISS_WITH_REASON}`,
       ));
     }
     // A map field a goroutine writes with no lock held while other code of the

@@ -40,8 +40,8 @@ import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import type { ExportFormFact, ImportFormFact } from '../../facts/imports.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { companionCalls, detectCase, hasNonLatinChars, recase } from '../../core/conventionSignals.js';
+import { DISMISS_COMMAND, DISMISS_WITH_REASON } from '../../core/remedies.js';
 
-const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
 /** What an import of `source` looks like in each form, for the suggestion. */
 function importFormExample(form: string, source: string): string {
@@ -261,7 +261,7 @@ export function errorHandlingFix(pattern: string, shape: string): string {
   const write = WRITE_SHAPE[pattern] ?? `handle the error the \`${pattern}\` way`;
   const exception = SHAPE_EXCEPTION[shape] ?? 'If this function must handle its error differently, dismiss';
   return `Do what the rest of the directory does: ${write}, as the exemplar does. ` +
-    `${exception} this finding with that reason (\`code-audit dismiss <fingerprint> --reason "…"\`).`;
+    `${exception} this finding with that reason (${DISMISS_COMMAND}).`;
 }
 
 function detectErrorHandling(findings: Finding[], facts: readonly FunctionIndexFact[], conventions: readonly MinedConvention[]): void {
@@ -351,7 +351,7 @@ function detectNaming(findings: Finding[], facts: readonly FunctionIndexFact[], 
         `\`${fact.name}\` uses ${casing}${exemplarRef(conv)}`,
       suggestion:
         `Rename \`${fact.name}\` to \`${recase(fact.name, conv.pattern ?? casing)}\` (${conv.pattern}, as the directory names its ${rowKind} exports) and update its callers. ` +
-        `If the name has to differ (a framework or a caller outside this project requires it), keep it and ${DISMISS}`,
+        `If the name has to differ (a framework or a caller outside this project requires it), keep it and ${DISMISS_WITH_REASON}`,
       file: fact.file,
       line: fact.line,
       column: 1,
@@ -419,7 +419,7 @@ function detectExportShape(
         (conv.pattern === 'named'
           ? `Export \`${fact.name}\` by name (\`export function ${fact.name}\` or \`export { ${fact.name} }\`) instead of as the default, and change its importers to \`import { ${fact.name} } from …\`. `
           : `Make \`${fact.name}\` the file's default export (\`export default ${fact.name}\`), as the directory does, and change its importers to \`import ${fact.name} from …\`. `) +
-        `If a framework requires this form (a route or page file, a config loader), keep it and ${DISMISS}`,
+        `If a framework requires this form (a route or page file, a config loader), keep it and ${DISMISS_WITH_REASON}`,
       file: fact.file,
       line: fact.line,
       column: 1,
@@ -477,7 +477,7 @@ function detectImportForm(
         `use ${conv.consequent} import — this file uses ${imp.form}${exemplarRef(conv)}`,
       suggestion:
         `Change this import to the ${conv.consequent} form the directory uses, ${importFormExample(conv.consequent ?? imp.form, imp.source)}, and update the names it binds. ` +
-        `If this file needs the ${imp.form} form (a type-only or side-effect import, a module without that export), keep it and ${DISMISS}`,
+        `If this file needs the ${imp.form} form (a type-only or side-effect import, a module without that export), keep it and ${DISMISS_WITH_REASON}`,
       file: imp.file,
       line: imp.line,
       column: 1,

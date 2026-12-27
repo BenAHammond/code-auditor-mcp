@@ -6,10 +6,8 @@
  * importable and testable independently of the analyzer class.
  */
 
-import fs from 'fs/promises';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'path';
-import { MAX_ORPHAN_SOURCE_BYTES } from '../../../types.js';
 import type { MigrationOp, ReExport } from './types.js';
 import type { Dialect } from '../../../facts/sql.js';
 import { SQL_READER } from '../../../languages/index.js';
@@ -17,7 +15,7 @@ import type { AST } from 'node-sql-parser';
 import { stripIdentifier } from '../../../core/sqlIdentifiers.js';
 
 /** The SQL questions this module asks, from the shared SQL reader. */
-const { ddlSoleUniqueColumns, parseSqlProgramTolerant, ddlColumnDefinitions, ddlForeignKeys: astDdlForeignKeys, ddlMigrationOps, ddlConstraintColumns, ddlDroppedConstraintNames, ddlNamedUniqueConstraints, ddlTableNames, isDdlStatement } = SQL_READER;
+const { ddlSoleUniqueColumns, parseSqlProgramTolerant, ddlColumnDefinitions, ddlForeignKeys: astDdlForeignKeys, ddlMigrationOps, ddlConstraintColumns, ddlDroppedConstraintNames, ddlNamedUniqueConstraints, ddlTableNames } = SQL_READER;
 
 /**
  * Apply pre-extracted DDL operations to a table set in migration order.
@@ -27,7 +25,7 @@ const { ddlSoleUniqueColumns, parseSqlProgramTolerant, ddlColumnDefinitions, ddl
  * @param ops
  * @param tables
  */
-export function applyMigrationOps(ops: MigrationOp[], tables: Set<string>): void {
+function applyMigrationOps(ops: MigrationOp[], tables: Set<string>): void {
   for (const { op, table, newTable } of ops) {
     if (op === 'CREATE') {
       tables.add(stripIdentifier(table));
@@ -58,7 +56,7 @@ export function processMigrationSource(
 
 /** A drop-provenance entry: which migration dropped a table, and the tables
  *  that same migration introduced (evidence, not proof, of a successor). */
-export interface DropProvenanceEntry {
+interface DropProvenanceEntry {
   migrationFile: string;
   createdInSameMigration: string[];
 }
@@ -68,7 +66,7 @@ export interface DropProvenanceEntry {
  *  column list) and the drop provenance the `stale-table-reference` rule reads.
  *  Both halves derive from one replay, so the known set and the provenance can
  *  never disagree about which table a migration dropped. */
-export interface ReplayedDdl {
+interface ReplayedDdl {
   netTables: Array<{
     name: string;
     source: string;
@@ -359,7 +357,7 @@ export function forwardMigrationSource(source: string): string {
  * @param filePath - The migration file's path.
  * @returns True when the file is a down migration.
  */
-export function isDownMigrationFile(filePath: string): boolean {
+function isDownMigrationFile(filePath: string): boolean {
   return /\.down\.sql$/i.test(filePath);
 }
 
@@ -922,7 +920,7 @@ export function extractReExports(source: string): ReExport[] {
  * @param specifier The relative module specifier to resolve.
  * @returns The resolved file path, or null when not found.
  */
-export function resolveBarrelModulePath(fromFile: string, specifier: string): string | null {
+function resolveBarrelModulePath(fromFile: string, specifier: string): string | null {
   const fromDir = path.dirname(fromFile);
   const base = path.resolve(fromDir, specifier);
 
@@ -959,62 +957,4 @@ export function readModuleFromDisk(fromFile: string, specifier: string): string 
   } catch {
     return null;
   }
-}
-
-/**
- * Extract migration ops from an SQL file, honoring stage-1 streaming: when
- * `sourceCode` is empty the file was too large to materialize, so it is read in
- * full only to answer "is this a migration or a data dump?" — the AST successor
- * to site #8's streaming `CREATE|DROP|ALTER TABLE` regex. The parsed statements
- * decide: a file with no table DDL is a data dump and is skipped (surfaced in
- * coverage, no violation); one with table DDL has its ops/columns extracted.
- * Only a real oversized migration is read in full (rare).
- * @param filePath
- * @param sourceCode
- * @param dialect The corpus's named dialect; null is honest abstention — no
- *   parse under a guessed {@link DEFAULT_SQL_DIALECT} (unproven, cannot-fire).
- * @returns
- */
-export async function extractMigrationOpsFromFile(
-  filePath: string,
-  sourceCode: string,
-  dialect: Dialect | null,
-): Promise<{ ops: MigrationOp[]; columns: string[]; tableColumns: Record<string, string[]>; skipped: boolean; bytes: number }> {
-  if (sourceCode !== '') {
-    return {
-      ops: parseMigrationOps(sourceCode, dialect),
-      columns: extractDdlColumnNames(sourceCode, dialect),
-      tableColumns: extractDdlTableColumns(sourceCode, dialect),
-      skipped: false,
-      bytes: Buffer.byteLength(sourceCode),
-    };
-  }
-  let size = 0;
-  try {
-    size = (await fs.stat(filePath)).size;
-  } catch {
-    size = 0;
-  }
-  if (size <= MAX_ORPHAN_SOURCE_BYTES) {
-    // Empty or small file whose read produced an empty string — nothing to do.
-    return { ops: [], columns: [], tableColumns: {}, skipped: false, bytes: size };
-  }
-  const full = await fs.readFile(filePath, 'utf-8');
-  if (dialect === null) {
-    // Honest abstention — a null dialect must not guess sqlite just to answer
-    // "migration or data dump". Report no ops/columns and let the caller's
-    // dialect-undetermined cannot-fire reason carry the abstention.
-    return { ops: [], columns: [], tableColumns: {}, skipped: false, bytes: size };
-  }
-  const { statements } = parseSqlProgramTolerant(full, dialect);
-  if (!statements.some((stmt) => isDdlStatement(stmt))) {
-    return { ops: [], columns: [], tableColumns: {}, skipped: true, bytes: size };
-  }
-  return {
-    ops: statements.flatMap((stmt) => ddlMigrationOps(stmt)),
-    columns: extractDdlColumnNames(full, dialect),
-    tableColumns: extractDdlTableColumns(full, dialect),
-    skipped: false,
-    bytes: size,
-  };
 }

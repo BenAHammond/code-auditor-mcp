@@ -60,6 +60,7 @@ import {
   nearestScaleValues,
   type DeclaredScale,
 } from '../../analyzers/universal/styleScale.js';
+import { DISMISS_COMMAND, DISMISS_WITH_REASON } from '../../core/remedies.js';
 
 const META = RULE_REGISTRY;
 
@@ -188,7 +189,6 @@ export interface StyleViolationClassification {
   column?: number;
 }
 
-const STYLE_DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
 export type StylesViolationReporter<R = Finding> = (
   filePath: string,
@@ -330,7 +330,7 @@ function flagColorDriftMembers(
           severity: 'high', rule: 'styles/value-drift', symbol: symbolValue ? `${member.property}: ${symbolValue}` : member.property,
           suggestion:
             `Replace "${member.value}" with "${canonical.value}" (or the token that holds it): a difference of ΔE ${d.toFixed(2)} is not one a reader can see. ` +
-            `If the two colours are meant to differ, keep it and ${STYLE_DISMISS}`,
+            `If the two colours are meant to differ, keep it and ${DISMISS_WITH_REASON}`,
         },
       ));
     }
@@ -469,7 +469,7 @@ function detectOffScaleValues(
         suggestion:
           use +
           `If the design needs this size, add it to the scale as a token and use that. ` +
-          `If this value is deliberate (an optical adjustment, a size something outside the project fixes), keep it and ${STYLE_DISMISS}`,
+          `If this value is deliberate (an optical adjustment, a size something outside the project fixes), keep it and ${DISMISS_WITH_REASON}`,
       },
     ));
   }
@@ -764,7 +764,7 @@ function detectTokenBypass(
           action: 'use-token',
           summary: `${tokenReplacement(d, tokenInfo.name)}, so it follows the token when the design changes. ` +
             `If the value only happens to equal "${tokenInfo.name}" and is a separate decision, dismiss this finding with that reason ` +
-            '(`code-audit dismiss <fingerprint> --reason "…"`).',
+            `(${DISMISS_COMMAND}).`,
           symbols: [tokenInfo.name], files: [d.file_path], lines: [d.line],
         },
       },
@@ -819,7 +819,7 @@ function flagPropertyValueFragmentation(
             ? `Write the ${outlier} use${outlierSites.length > 1 ? 's' : ''} (${where}) through ${majority}, as the other ${majoritySites.length} are. `
             : `Pick one mechanism for "${sample.property}: ${value}" and move the other uses to it. `) +
             'If the mechanisms are split on purpose (a stylesheet for one part of the app, utility classes for another), ' +
-            'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).',
+            DISMISS_WITH_REASON,
           files: outlierSites.map((d) => d.file_path), lines: outlierSites.map((d) => d.line),
         },
       },
@@ -867,7 +867,7 @@ export function flagFileMechanismMixing<R>(
         severity: 'high', rule: 'styles/mechanism-mixing',
         suggestion:
           `Move this file's styles to the one mechanism the project uses for this kind of code, so a reader knows where each style lives. ` +
-          `If the file mixes them on purpose (utility classes layered over a component stylesheet), keep it and ${STYLE_DISMISS}`,
+          `If the file mixes them on purpose (utility classes layered over a component stylesheet), keep it and ${DISMISS_WITH_REASON}`,
       },
     ));
   }
@@ -1087,7 +1087,7 @@ export function verifyCandidates<R>(
               ? `Write the shared declarations once: a combined selector \`${a.context}, ${b.context} { … }\` (or one class both elements use), and leave in each rule only what differs.`
               : `Keep the rule in one stylesheet and use it from the other (a shared class, or CSS modules' \`composes: … from '…'\`), so a change is made once. If the files are meant to stand alone (templates a generator copies out), dismiss this finding with that reason`) +
               (sameFile ? ' If the two must change independently, dismiss this finding with that reason' : '') +
-              ' (`code-audit dismiss <fingerprint> --reason "…"`).',
+              ` (${DISMISS_COMMAND}).`,
             files: sameFile ? [a.filePath] : [a.filePath, b.filePath],
             lines: [a.line, b.line],
           },
@@ -1176,7 +1176,7 @@ function detectZIndexSingletons(
           severity: 'high', rule: 'styles/z-index-singleton', symbol: declValueKey(d), column: d.column,
           suggestion:
             `Use a layer from a shared z-index scale here instead of ${val}: named layers (dropdown, modal, toast) defined once as tokens or CSS custom properties, or the existing layer this element should sit with. ` +
-            `If ${val} has to outrank something outside the project (a third-party widget), keep it and ${STYLE_DISMISS}`,
+            `If ${val} has to outrank something outside the project (a third-party widget), keep it and ${DISMISS_WITH_REASON}`,
         },
       ));
     }

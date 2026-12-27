@@ -41,7 +41,7 @@ import { heldProposals } from './conventions/heldProposals.js';
 import { hasImportGraph } from './conventions/boundaryMiner.js';
 import { runInit } from './conventions/init.js';
 import { discoverProjectRoot } from './dataPaths.js';
-import { DEFAULT_CONVENTIONS_CONFIG } from './analyzers/universal/UniversalConventionsAnalyzer.js';
+import { DEFAULT_CONVENTIONS_CONFIG } from './config/conventionsConfig.js';
 
 const program = new Command();
 
