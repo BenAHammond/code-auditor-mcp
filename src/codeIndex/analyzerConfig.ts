@@ -10,6 +10,7 @@ import path from 'node:path';
 import type { SqliteDatabase } from '../sqlite/types.js';
 import { readGlobalAnalyzerSettings, writeGlobalAnalyzerSettings } from '../config/globalAnalyzerConfigs.js';
 import { tryParseJson } from './shared.js';
+import { discoverProjectRoot } from '../dataPaths.js';
 
 /** Where a config is stored: one project (by any spelling of its path), or every project. */
 interface ConfigScope {
@@ -17,10 +18,15 @@ interface ConfigScope {
   isGlobal?: boolean;
 }
 
-/** The project a scope names, as its absolute path; undefined for a global scope. */
+/**
+ * The project a scope names, as the root the project's index is keyed by
+ * (discoverProjectRoot: its git root or package.json directory), so a config
+ * stored for any path inside a project is the one an audit of any other path
+ * inside it reads. Undefined for a global scope.
+ */
 function projectOf(scope: ConfigScope | undefined): string | undefined {
   const global = scope?.isGlobal ?? !scope?.projectPath;
-  return global || !scope?.projectPath ? undefined : path.resolve(scope.projectPath);
+  return global || !scope?.projectPath ? undefined : discoverProjectRoot(path.resolve(scope.projectPath));
 }
 
 /**

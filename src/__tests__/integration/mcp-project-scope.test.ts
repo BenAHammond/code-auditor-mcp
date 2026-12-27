@@ -15,6 +15,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { rm } from 'fs/promises';
+import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from '../../mcp.js';
@@ -99,6 +100,16 @@ describe('MCP state stays with the project it belongs to', () => {
   it('a project config stored under `.` reaches that project\'s audit', async () => {
     expect(rulesOf(await call('audit', { action: 'run', path: serverCwd, indexFunctions: false }))).not.toContain('solid/class-size');
     await call('config', { action: 'set', analyzerName: 'solid', config: { maxMethodsPerClass: 2 }, rationale: SMALL_CLASSES, projectPath: '.' });
+    expect(rulesOf(await call('audit', { action: 'run', path: serverCwd, indexFunctions: false }))).toContain('solid/class-size');
+  });
+
+  it('a config stored for the project root reaches an audit of its src directory', async () => {
+    await call('config', { action: 'set', analyzerName: 'solid', config: { maxMethodsPerClass: 2 }, rationale: SMALL_CLASSES, projectPath: serverCwd });
+    expect(rulesOf(await call('audit', { action: 'run', path: join(serverCwd, 'src'), indexFunctions: false }))).toContain('solid/class-size');
+  });
+
+  it('a config stored for the src directory reaches an audit of the project root', async () => {
+    await call('config', { action: 'set', analyzerName: 'solid', config: { maxMethodsPerClass: 2 }, rationale: SMALL_CLASSES, projectPath: join(serverCwd, 'src') });
     expect(rulesOf(await call('audit', { action: 'run', path: serverCwd, indexFunctions: false }))).toContain('solid/class-size');
   });
 
