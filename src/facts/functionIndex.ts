@@ -66,6 +66,9 @@ export type FunctionIndexFact = {
   isExported: boolean;
   complexity: number;
   body: string | null;
+  /** The function's doc comment as the language writes it (a JSDoc block, Go
+   *  `//` lines), from the adapter's `getDocumentation`; absent when it has none. */
+  doc?: string;
   /** What the body's error handling does with the error (`try-catch`,
    *  `if-err-return`, …), or null when it has none or the language's shapes
    *  are not read (errorHandlingShape.ts). */

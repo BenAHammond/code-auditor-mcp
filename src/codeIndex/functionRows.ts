@@ -115,6 +115,7 @@ function rowOf(
     purpose: component ? `React ${fact.componentType} component` : `Function ${fact.name} implementation`,
     context,
     body: fact.body ?? undefined,
+    ...(fact.doc ? { jsDoc: { description: fact.doc } } : {}),
     complexity: fact.complexity,
     ...componentFields,
     metadata: {

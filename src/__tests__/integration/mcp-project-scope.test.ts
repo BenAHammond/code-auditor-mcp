@@ -5,8 +5,9 @@
  *   reaches that project's audit, and a config stored with no project reaches
  *   every project's audit;
  * - auditing project B writes only B's index, search finds B's functions
- *   there, and audit.health maps B's files and stores that map with B, when
- *   the server's working directory is project A.
+ *   there, and audit.health reports B's documentation coverage and maps B's
+ *   files, storing that map with B, when the server's working directory is
+ *   project A (whose undocumented functions would read 60 percent).
  *
  * Integration suite: the real server over the SDK's in-memory transport, on
  * the in-memory filesystem. The server's working directory is `process.cwd()`,
@@ -25,7 +26,7 @@ type Violation = { rule: string; file: string };
 /** The parts of the audit tool's answers asserted here. */
 type AuditBody = {
   violations?: Record<string, { violations?: Violation[] }>;
-  codeMap?: { mapId?: string };
+  codeMap?: { mapId?: string; documentationCoverage?: number };
   content?: string;
   functions?: Array<{ name: string }>;
   success?: boolean;
@@ -114,8 +115,9 @@ describe('MCP state stays with the project it belongs to', () => {
     expect(await names(serverCwd)).not.toEqual(expect.arrayContaining(['c']));
   });
 
-  it('audit health maps the audited project and stores the map with it', async () => {
+  it('audit health reports the audited project\'s coverage and stores its map with it', async () => {
     const body = await call('audit', { action: 'health', path: other });
+    expect(body.codeMap?.documentationCoverage).toBe(100);
     const files = await call('code_map', { action: 'get', mapId: body.codeMap?.mapId, sectionType: 'files', projectPath: other });
     expect(files.content).toContain('c.ts');
     expect(files.content).not.toContain('a.ts');

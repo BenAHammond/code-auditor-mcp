@@ -1194,7 +1194,10 @@ class TsPredicatesOptional extends TsPublicApi {
 
   getDocumentation(node: ASTNode): string | null {
     const syntaxNode = getRawNode(node);
-    return this.extractDocumentation(syntaxNode);
+    // A function value's doc sits above the declaration that names it
+    // (`/** … */ export const f = () => …`), not beside the function itself.
+    const declaration = syntaxNode.parent?.type === 'variable_declarator' ? syntaxNode.parent.parent : null;
+    return this.extractDocumentation(declaration ?? syntaxNode);
   }
 
   getComplexity(node: ASTNode): number {

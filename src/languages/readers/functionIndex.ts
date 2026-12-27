@@ -105,6 +105,7 @@ function row(
   const locals = syntax.locals(node);
   const missAfter = syntax.heldValueLine(node);
   const usedImports = usedImportNames(node, ctx.adapter, sourceCode, importNames);
+  const doc = ctx.adapter.getDocumentation(node);
   return {
     file: filePath,
     name,
@@ -116,6 +117,7 @@ function row(
     // The language's own count: the one solid/method-complexity reads.
     complexity: ctx.adapter.getComplexity(node),
     body: body ?? null,
+    ...(doc ? { doc } : {}),
     errorHandlingShape: syntax.errorHandlingShape(node),
     functionCalls: [...new Set(calls.map((c) => c.callee))],
     callSites: calls.map((c) => ({ callee: c.callee, line: c.line })).sort((a, b) => a.line - b.line),
