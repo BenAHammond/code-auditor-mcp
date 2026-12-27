@@ -18,8 +18,8 @@
  */
 import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
 import type { ASTNode } from '../types.js';
+import { TS_FUNCTION_SCOPES } from './functionNodes.js';
 
-const FUNCTIONS = new Set(['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'generator_function_declaration']);
 const PARAMETER_WRAPPERS = new Set(['required_parameter', 'optional_parameter']);
 
 /**
@@ -69,12 +69,12 @@ export function indexParameters(root: ASTNode, sourceCode: string): ParameterInd
       const body = n.children?.find((c) => c.type === 'interface_body' || c.type === 'object_type');
       if (name && body) index.types.set(getNodeText(name, sourceCode), body);
     }
-    if (FUNCTIONS.has(n.type)) index.functions.push(n);
-    if (n.type === 'arguments') for (const c of n.children ?? []) if (FUNCTIONS.has(c.type)) index.callbacks.add(c);
+    if (TS_FUNCTION_SCOPES.has(n.type)) index.functions.push(n);
+    if (n.type === 'arguments') for (const c of n.children ?? []) if (TS_FUNCTION_SCOPES.has(c.type)) index.callbacks.add(c);
     if (n.type === 'variable_declarator') {
       const name = getFieldNode(n, 'name');
       const value = getFieldNode(n, 'value');
-      if (name?.type === 'identifier' && value && FUNCTIONS.has(value.type)) index.boundName.set(value, getNodeText(name, sourceCode));
+      if (name?.type === 'identifier' && value && TS_FUNCTION_SCOPES.has(value.type)) index.boundName.set(value, getNodeText(name, sourceCode));
     }
     if (n.type === 'call_expression') {
       const fn = n.children?.[0];

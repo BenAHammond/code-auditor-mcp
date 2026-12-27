@@ -5,6 +5,7 @@
  */
 import type { ASTNode } from '../types.js';
 import type { Tampering } from '../../facts/tampering.js';
+import { TS_FUNCTION_SCOPES } from './functionNodes.js';
 
 const BUILTIN_ROOTS = new Set(['Date', 'Math', 'performance', 'console', 'setTimeout', 'setInterval']);
 const GLOBAL_OBJECTS = /^(globalThis|global|window|self)\./;
@@ -82,7 +83,6 @@ function isPolyfill(assign: ASTNode, target: string, parents: ReadonlyMap<ASTNod
   return false;
 }
 
-const FUNCTION_NODES = new Set(['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'generator_function_declaration']);
 
 /**
  * Whether the module runs as a program: its top level calls a function the file
@@ -99,7 +99,7 @@ function runsAsProgram(root: ASTNode, source: string): boolean {
     } else if (stmt.type === 'lexical_declaration' || stmt.type === 'variable_declaration') {
       for (const d of stmt.children ?? []) {
         const id = d.children?.[0];
-        if (d.type === 'variable_declarator' && id?.type === 'identifier' && d.children?.some((c) => FUNCTION_NODES.has(c.type))) own.add(textOf(source, id));
+        if (d.type === 'variable_declarator' && id?.type === 'identifier' && d.children?.some((c) => TS_FUNCTION_SCOPES.has(c.type))) own.add(textOf(source, id));
       }
     }
   }
@@ -112,7 +112,7 @@ function runsAsProgram(root: ASTNode, source: string): boolean {
 
 /** Whether `node` has no enclosing function (it runs at module top level). */
 function atTopLevel(node: ASTNode, parents: ReadonlyMap<ASTNode, ASTNode>): boolean {
-  for (let p = parents.get(node); p; p = parents.get(p)) if (FUNCTION_NODES.has(p.type)) return false;
+  for (let p = parents.get(node); p; p = parents.get(p)) if (TS_FUNCTION_SCOPES.has(p.type)) return false;
   return true;
 }
 

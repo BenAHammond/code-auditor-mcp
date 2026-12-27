@@ -66,6 +66,11 @@ export const TS_READER_CASES: CaseSamples = {
         + 'export async function rows(sql: string): Promise<unknown[]> {\n  try { return await db.query(sql) } catch { return [] }\n}\n'
         + 'export async function user(id: string): Promise<unknown> {\n  try {\n    return await fetchUser(id);\n  } catch (err) {\n    return null;\n  }\n}\n',
         { count: 2 }),
+      ts('a generator expression bounds its body: its own dropped I/O error counts, not the try around its definition',
+        'declare const db: { query(s: string): Promise<unknown[]> };\n'
+        + 'export function stream(sql: string): () => AsyncGenerator<never, unknown[]> {\n  try {\n    const rows = async function* () {\n'
+        + '      try { return await db.query(sql) } catch { return [] }\n    };\n    return rows;\n  } catch {\n    return null;\n  }\n}\n',
+        { count: 1, mentions: ['[]'] }),
       ts('an fs, child_process or fetch call without await',
         "import { readFileSync } from 'node:fs';\nconst cp = require('child_process');\n"
         + "export function cfg(): string { try { return readFileSync('c', 'utf8') } catch { return '' } }\n"

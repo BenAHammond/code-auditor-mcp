@@ -11,6 +11,7 @@ import { isExported } from './tsDeclarations.js';
 import type { AST, ASTNode } from '../types.js';
 import { isFunctionType } from '../tree-sitter/converter.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
+import { TS_FUNCTION_SCOPES } from './functionNodes.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -348,8 +349,6 @@ function extractJSXElementDetails(node: ASTNode, content: string, nested?: Reado
   return details;
 }
 
-/** Function nodes: a callback, and the boundary a `return` belongs to. */
-const FUNCTION_NODES = new Set(['arrow_function', 'function_expression', 'function', 'function_declaration', 'method_definition', 'generator_function']);
 
 /**
  * The JSX elements an array-iterator callback returns without a `key` prop,
@@ -398,7 +397,7 @@ function iteratorCallback(call: ASTNode, content: string): { callback: ASTNode; 
     callback = argList[1];
     iterator = 'Array.from()';
   }
-  return callback && FUNCTION_NODES.has(callback.type) ? { callback, iterator } : undefined;
+  return callback && TS_FUNCTION_SCOPES.has(callback.type) ? { callback, iterator } : undefined;
 }
 
 /** The JSX a function returns: its expression body, or each `return` of its own body. */
@@ -408,7 +407,7 @@ function returnedJsx(fn: ASTNode): ASTNode[] {
   if (body.type !== 'statement_block') return jsxIn(body);
   const out: ASTNode[] = [];
   walkEach<ASTNode>(body, (x) => x.children, (n) => {
-    if (n !== body && FUNCTION_NODES.has(n.type)) return false; // a nested function's returns are its own
+    if (n !== body && TS_FUNCTION_SCOPES.has(n.type)) return false; // a nested function's returns are its own
     if (n.type === 'return_statement') {
       const value = n.children?.find((c) => c.type !== 'return' && c.type !== ';');
       if (value) out.push(...jsxIn(value));

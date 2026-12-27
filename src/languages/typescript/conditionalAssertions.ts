@@ -21,9 +21,9 @@
 import type { ASTNode } from '../types.js';
 
 import type { AssertionGuard, ConditionalAssertion } from '../../facts/assertions.js';
+import { TS_FUNCTION_SCOPES } from './functionNodes.js';
 export type { AssertionGuard, ConditionalAssertion };
 
-const FUNCTIONS = new Set(['arrow_function', 'function_expression', 'function_declaration', 'method_definition', 'generator_function_declaration']);
 const FAIL_CALLS = /^(fail|expect\.fail|assert\.fail|expect\.unreachable|assert\.unreachable|chai\.assert\.fail)$/;
 const TEST_CALLS = /^(test|it)(\.(only|skip|concurrent|fails|todo|each\(.*\)))?$/s;
 
@@ -69,7 +69,7 @@ export function findConditionalAssertions(root: ASTNode, source: string): Condit
   let asserted: string[] = [];
   /** Whether `n` holds an assertion outside nested functions. */
   const asserts = (n: ASTNode | undefined): boolean => {
-    if (!n || FUNCTIONS.has(n.type)) return false;
+    if (!n || TS_FUNCTION_SCOPES.has(n.type)) return false;
     if (n.type === 'call_expression' && assertionOf(n, source)) return true;
     return (n.children ?? []).some(asserts);
   };
@@ -86,7 +86,7 @@ export function findConditionalAssertions(root: ASTNode, source: string): Condit
   /** Visit a call's arguments, entering each function argument as a body under `bodyGuard`. */
   const visitArgs = (args: ASTNode, guard: AssertionGuard | undefined, bodyGuard: AssertionGuard | undefined, freshTest: boolean): void => {
     for (const a of args.children ?? []) {
-      if (!FUNCTIONS.has(a.type)) visit(a, true, guard);
+      if (!TS_FUNCTION_SCOPES.has(a.type)) visit(a, true, guard);
       else {
         if (freshTest) asserted = [];
         visitBody(a, bodyGuard);
@@ -170,7 +170,7 @@ export function findConditionalAssertions(root: ASTNode, source: string): Condit
   const visit = (n: ASTNode, inTest: boolean, guard: AssertionGuard | undefined): void => {
     if (n.type === 'call_expression' && visitCall(n, inTest, guard)) return;
     // Outside a test, or in a helper declared in one (judged by its own callers): no guard applies.
-    if (!inTest || FUNCTIONS.has(n.type)) return visitAll(n, false, undefined);
+    if (!inTest || TS_FUNCTION_SCOPES.has(n.type)) return visitAll(n, false, undefined);
     const guarded = GUARDED[n.type];
     if (guarded) guarded(n, guard);
     else visitAll(n, true, guard);

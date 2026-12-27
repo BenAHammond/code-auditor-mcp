@@ -26,6 +26,7 @@ import type { AST, ASTNode } from '../types.js';
 import { listedArguments } from '../tree-sitter/callArguments.js';
 import { getLanguageFromPath } from '../../utils/fileDiscovery.js';
 import { argumentSafety, indexParameters, isEscapeCall, isNonMarkupMember, isUnescapedParameter, markupParameterIndex, type ParameterIndex } from './htmlParameters.js';
+import { TS_FUNCTION_SCOPES } from './functionNodes.js';
 
 /** Child-process entry points whose first argument is the command string. */
 const SHELL_PROCESS_FUNCTIONS = new Set([
@@ -371,14 +372,13 @@ export function htmlSinkFlow(ast: AST, sourceCode: string): { templates: Set<AST
   return { templates, sawSink: sinkRoots.length > 0, externalCalls, decodedReads };
 }
 
-const FUNCTION_NODES = new Set(['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'generator_function_declaration']);
 
 /** The innermost function under (or equal to) `fn` whose range contains `node`; `undefined` when `node` lies outside `fn`. */
 function innermostFunction(fn: ASTNode, node: ASTNode): ASTNode | undefined {
   if (node.range[0] < fn.range[0] || fn.range[1] < node.range[1]) return undefined;
   let best = fn;
   walkAST(fn, (n) => {
-    if (n !== fn && FUNCTION_NODES.has(n.type) && n.range[0] <= node.range[0] && node.range[1] <= n.range[1] && n.range[0] >= best.range[0]) best = n;
+    if (n !== fn && TS_FUNCTION_SCOPES.has(n.type) && n.range[0] <= node.range[0] && node.range[1] <= n.range[1] && n.range[0] >= best.range[0]) best = n;
   });
   return best;
 }

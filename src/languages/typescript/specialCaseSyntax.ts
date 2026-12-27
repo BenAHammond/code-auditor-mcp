@@ -4,8 +4,8 @@
  */
 import type { ASTNode } from '../types.js';
 import type { SpecialCaseSyntax } from '../readers/specialCases.js';
+import { TS_FUNCTION_SCOPES } from './functionNodes.js';
 
-const FUNCTIONS = new Set(['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'generator_function_declaration']);
 const BRANCHES = new Set(['statement_block', 'return_statement', 'expression_statement']);
 
 /** Strip parentheses around an expression. */
@@ -25,7 +25,7 @@ function equalityOperands(condition: ASTNode | undefined, text: (n: ASTNode) => 
 
 /** TypeScript / JavaScript syntax for findSpecialCases, and the reader's default for a language without its own. */
 export const TS_SPECIAL_CASE_SYNTAX: SpecialCaseSyntax = {
-  parametersOf: (n) => (FUNCTIONS.has(n.type) ? n.children?.find((c) => c.type === 'formal_parameters') : undefined),
+  parametersOf: (n) => (TS_FUNCTION_SCOPES.has(n.type) ? n.children?.find((c) => c.type === 'formal_parameters') : undefined),
   ifParts(n) {
     if (n.type !== 'if_statement') return null;
     const kids = n.children ?? [];

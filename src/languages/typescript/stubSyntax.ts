@@ -3,14 +3,14 @@
  * lone `throw new Error("not implemented")`; an empty `catch {}` swallows.
  */
 import type { StubSyntax } from '../readers/stubBodies.js';
+import { TS_FUNCTION_SCOPES } from './functionNodes.js';
 
-const FUNCTIONS = new Set(['function_declaration', 'method_definition', 'function_expression', 'arrow_function', 'generator_function_declaration']);
 /** A function's own name: a declaration's identifier, a method's (private) property name. */
 const OWN_NAMES = new Set(['identifier', 'property_identifier', 'private_property_identifier']);
 
 /** TypeScript / JavaScript syntax for findStubBodies, and the reader's default for a language without its own. */
 export const TS_STUB_SYNTAX: StubSyntax = {
-  isFunction: (n) => FUNCTIONS.has(n.type),
+  isFunction: (n) => TS_FUNCTION_SCOPES.has(n.type),
   statementsOf: (block) => block,
   failure(statement) {
     if (statement.type !== 'throw_statement') return null;

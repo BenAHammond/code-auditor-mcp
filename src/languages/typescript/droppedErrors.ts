@@ -17,10 +17,10 @@ import type { ASTNode } from '../types.js';
 
 /** One catch that returns a default and drops the error. */
 import type { DroppedError } from '../../facts/errors.js';
+import { TS_FUNCTION_SCOPES } from './functionNodes.js';
 export type { DroppedError };
 
 const IO_MODULES = new Set(['fs', 'fs/promises', 'child_process', 'net', 'http', 'https', 'dns', 'dns/promises']);
-const FUNCTIONS = new Set(['function_declaration', 'function_expression', 'arrow_function', 'method_definition', 'generator_function_declaration']);
 const DEFAULT_LEAVES = new Set(['null', 'undefined', 'number']);
 
 /**
@@ -35,7 +35,7 @@ const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], 
 function* body(n: ASTNode): Generator<ASTNode> {
   for (const c of n.children ?? []) {
     yield c;
-    if (!FUNCTIONS.has(c.type)) yield* body(c);
+    if (!TS_FUNCTION_SCOPES.has(c.type)) yield* body(c);
   }
 }
 

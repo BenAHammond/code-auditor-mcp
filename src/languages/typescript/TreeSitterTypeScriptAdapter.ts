@@ -72,6 +72,7 @@ import { findMatchingNodes } from '../nodeIndex.js';
 import { NPM_ECOSYSTEM } from './packageEcosystem.js';
 import { TS_MODULE_SYSTEM, tsEntryPoints } from './moduleSystem.js';
 import { extractModuleExport, type StaticExtractResult } from './staticObjectExtract.js';
+import { TS_FUNCTION_NODES } from './functionNodes.js';
 
 /** TypeScript/JavaScript nodes that bind a name in the enclosing function. */
 const TS_BINDING_LISTS: BindingLists = {
@@ -1124,14 +1125,7 @@ class TsPredicatesOptional extends TsPublicApi {
   }
 
   isFunction(node: ASTNode): boolean {
-    const type = (getRawNode(node)).type;
-    return (
-      type === 'function_declaration' ||
-      type === 'function_expression' ||
-      type === 'arrow_function' ||
-      type === 'generator_function_declaration' ||
-      type === 'generator_function'
-    );
+    return TS_FUNCTION_NODES.has(getRawNode(node).type);
   }
 
   isMethod(node: ASTNode): boolean {
