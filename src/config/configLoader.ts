@@ -643,6 +643,22 @@ export function validateAnalyzerConfig(ns: string, config: unknown): string[] {
   return validateAnalyzerConfigs({ [ns]: config } as AuditConfig['analyzerConfigs']);
 }
 
+/**
+ * Refuse a call's inline `analyzerConfigs` the way a project file's are
+ * refused: an unknown namespace or key would otherwise change nothing and say
+ * nothing.
+ *
+ * @param configs - The call's `analyzerConfigs`; absent is valid.
+ * @throws One message per unknown namespace or key, joined.
+ */
+export function assertCallAnalyzerConfigs(configs: unknown): void {
+  if (configs === undefined || configs === null) return;
+  const errors = typeof configs === 'object' && !Array.isArray(configs)
+    ? validateAnalyzerConfigs(configs as AuditConfig['analyzerConfigs'])
+    : [`analyzerConfigs must be an object keyed by analyzer name, got ${JSON.stringify(configs)}`];
+  if (errors.length > 0) throw new Error(errors.join('; '));
+}
+
 function validateAnalyzerConfigs(
   analyzerConfigs: AuditConfig['analyzerConfigs'],
 ): string[] {

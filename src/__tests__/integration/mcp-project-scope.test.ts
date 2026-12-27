@@ -118,6 +118,18 @@ describe('MCP state stays with the project it belongs to', () => {
     expect(rulesOf(await call('audit', { action: 'run', path: other, indexFunctions: false }))).toContain('solid/class-size');
   });
 
+  describe('an audit call\'s inline analyzerConfigs are validated', () => {
+    it('refuses a retired key on audit run, naming the live key', async () => {
+      await expect(call('audit', { action: 'run', path: serverCwd, indexFunctions: false, analyzerConfigs: { solid: { classMethodsThreshold: 2 } } }))
+        .rejects.toThrow(/classMethodsThreshold is not recognised — the live key is \\?"analyzerConfigs\.solid\.maxMethodsPerClass/);
+    });
+
+    it('refuses an unknown key on audit start before any job is created', async () => {
+      await expect(call('audit', { action: 'start', path: serverCwd, analyzerConfigs: { solid: { maxMethodz: 2 } } }))
+        .rejects.toThrow(/maxMethodz is not recognised and has no live equivalent/);
+    });
+  });
+
   describe('a project file\'s analyzerConfigs merge with stored and call configs', () => {
     /** Three methods: one six lines long, one with seven parameters (one over the default limit). */
     const LONG_METHOD = THREE_METHODS

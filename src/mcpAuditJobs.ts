@@ -13,6 +13,7 @@ import type { SqliteDatabase } from './sqlite/types.js';
 import { CodeIndexDB } from './codeIndexDB.js';
 import { CodeMapGenerator } from './services/CodeMapGenerator.js';
 import { assertAuditPathExists, ContextualError } from './mcpToolErrors.js';
+import { assertCallAnalyzerConfigs } from './config/configLoader.js';
 import { createAuditJob, getAuditJob, patchAuditJob, setAuditJobProgress } from './services/auditJobService.js';
 import {
   detectRunInput,
@@ -206,6 +207,8 @@ export async function startAuditJob(args: any, defaults: StartAuditDefaults): Pr
   const auditPath = path.resolve((args.path as string) || process.cwd());
   const { isFile } = await assertAuditPathExists(auditPath);
   const projectRoot = isFile ? path.dirname(auditPath) : auditPath;
+  // Refused at the call, not as a failed job the caller has to poll for.
+  assertCallAnalyzerConfigs(args.analyzerConfigs);
 
   const db = CodeIndexDB.getInstance(undefined, projectRoot);
   await db.initialize();

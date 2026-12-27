@@ -5,17 +5,20 @@
 import { CodeIndexDB } from '../codeIndexDB.js';
 import type { AuditRunnerOptions } from '../types.js';
 import { mergeAnalyzerConfigs } from '../config/analyzerConfigLayers.js';
+import { assertCallAnalyzerConfigs } from '../config/configLoader.js';
 
 /**
  * Open the audited project's index and read the settings stored for it.
  * @param projectRoot - The audited project's root.
  * @param args - The tool call's arguments; their `analyzerConfigs` win over stored ones.
  * @returns The audit options carrying those settings: stored and call configs, and the stored rationales.
+ * @throws When the call's `analyzerConfigs` name an unknown analyzer or key.
  */
 export async function storedAuditSettings(
   projectRoot: string,
   args: { analyzerConfigs?: unknown },
 ): Promise<Pick<AuditRunnerOptions, 'analyzerConfigs' | 'rationales'>> {
+  assertCallAnalyzerConfigs(args.analyzerConfigs);
   const db = CodeIndexDB.getInstance(undefined, projectRoot);
   await db.initialize();
   const analyzerConfigs = mergeAnalyzerConfigs(
