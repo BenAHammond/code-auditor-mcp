@@ -73,30 +73,30 @@ const project = (name: string, files: Record<string, string>): Record<string, st
   ...files,
 });
 
+beforeAll(async () => {
+  serverCwd = await writeProject(project('server-cwd', { 'src/a.ts': UNDOCUMENTED, 'src/counter.ts': THREE_METHODS }), 'ca-mcp-cwd-');
+  other = await writeProject(project('other', { 'src/c.ts': DOCUMENTED, 'src/counter.ts': THREE_METHODS }), 'ca-mcp-other-');
+  vi.spyOn(process, 'cwd').mockReturnValue(serverCwd);
+  const { server } = createMcpServer();
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  client = new Client({ name: 'e2e', version: '1.0.0' });
+  await client.connect(clientSide);
+}, 60_000);
+
+afterEach(async () => {
+  await call('config', { action: 'reset' });
+  await call('config', { action: 'reset', projectPath: serverCwd });
+});
+
+afterAll(async () => {
+  await client?.close();
+  vi.restoreAllMocks();
+  await rm(serverCwd, { recursive: true, force: true });
+  await rm(other, { recursive: true, force: true });
+});
+
 describe('MCP state stays with the project it belongs to', () => {
-  beforeAll(async () => {
-    serverCwd = await writeProject(project('server-cwd', { 'src/a.ts': UNDOCUMENTED, 'src/counter.ts': THREE_METHODS }), 'ca-mcp-cwd-');
-    other = await writeProject(project('other', { 'src/c.ts': DOCUMENTED, 'src/counter.ts': THREE_METHODS }), 'ca-mcp-other-');
-    vi.spyOn(process, 'cwd').mockReturnValue(serverCwd);
-    const { server } = createMcpServer();
-    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-    await server.connect(serverSide);
-    client = new Client({ name: 'e2e', version: '1.0.0' });
-    await client.connect(clientSide);
-  }, 60_000);
-
-  afterEach(async () => {
-    await call('config', { action: 'reset' });
-    await call('config', { action: 'reset', projectPath: serverCwd });
-  });
-
-  afterAll(async () => {
-    await client?.close();
-    vi.restoreAllMocks();
-    await rm(serverCwd, { recursive: true, force: true });
-    await rm(other, { recursive: true, force: true });
-  });
-
   it('a project config stored under `.` reaches that project\'s audit', async () => {
     expect(rulesOf(await call('audit', { action: 'run', path: serverCwd, indexFunctions: false }))).not.toContain('solid/class-size');
     await call('config', { action: 'set', analyzerName: 'solid', config: { maxMethodsPerClass: 2 }, rationale: SMALL_CLASSES, projectPath: '.' });
@@ -188,6 +188,9 @@ describe('MCP state stays with the project it belongs to', () => {
     });
   });
 
+});
+
+describe('indexes, audit jobs and search work on the project a call names', () => {
   describe('the index tool works on the project it names', () => {
     /** The functions an index holds, by name. */
     const indexed = async (root: string): Promise<string[]> => {
@@ -227,6 +230,33 @@ describe('MCP state stays with the project it belongs to', () => {
       }
     });
   });
+
+  it('opening another project\'s index leaves the one in use open', async () => {
+    const inUse = CodeIndexDB.getInstance(undefined, serverCwd);
+    await inUse.initialize();
+    const before = await inUse.functionIndex.getFunctionCount();
+    await CodeIndexDB.getInstance(undefined, other).initialize();
+    expect(await inUse.functionIndex.getFunctionCount()).toBe(before);
+  });
+
+  it('an audit job on one project survives calls that name another, and its status and results are found', async () => {
+    const started = await call('audit', { action: 'start', path: serverCwd, generateCodeMap: false });
+    const jobId = started.jobId as string;
+    // Calls naming the other project while the job runs on this one.
+    await call('search', { action: 'query', query: 'c', projectPath: other });
+    await call('index', { action: 'status', projectPath: other });
+    const status = await vi.waitFor(async () => {
+      await call('index', { action: 'status', projectPath: other });
+      const polled = await call('audit', { action: 'status', jobId });
+      if (polled.status !== 'completed' && polled.status !== 'failed') throw new Error(`job still ${String(polled.status)}`);
+      return polled;
+    }, { timeout: 30_000, interval: 50 });
+    expect(status.error ?? null).toBeNull();
+    expect(status.status).toBe('completed');
+    await call('index', { action: 'status', projectPath: other });
+    const page = await call('audit', { action: 'results', resultId: status.resultId as string });
+    expect(page.violations).toBeDefined();
+  }, 60_000);
 
   it('auditing another project writes only its index', async () => {
     await call('audit', { action: 'run', path: other });

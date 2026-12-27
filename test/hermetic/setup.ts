@@ -56,7 +56,8 @@ vi.mock('os', async () => {
 // database path opens an in-memory database backed by the overlay file.
 // - open: the file is created in the overlay (as SQLite does); SQLite bytes
 //   already there (a copied fixture) are deserialized into the database.
-// - close: the database is serialized back into the overlay file.
+// - close: the database is serialized back into the overlay file, and that
+//   handle refuses further calls ("database is not open"), as a real one does.
 // - reopen: the live database is reused unless its file was deleted.
 vi.mock('../../src/sqlite/driver.js', async () => {
   const real = await vi.importActual<typeof import('../../src/sqlite/driver.js')>('../../src/sqlite/driver.js');
@@ -94,11 +95,16 @@ vi.mock('../../src/sqlite/driver.js', async () => {
       byPath.set(dbPath, db);
     }
     const live = db;
+    // Each open is its own handle, as with a real driver: once closed it
+    // refuses every call the way node:sqlite does, while a reopen of the path
+    // reaches the same in-memory database.
+    let closed = false;
     return new Proxy(live, {
       get: (target, key) => {
-        if (key === 'close') return () => save(dbPath, target);
+        if (key === 'close') return () => { if (!closed) save(dbPath, target); closed = true; };
         const value = Reflect.get(target, key, target);
-        return typeof value === 'function' ? value.bind(target) : value;
+        if (typeof value !== 'function') return value;
+        return closed ? () => { throw new Error('database is not open'); } : value.bind(target);
       },
     });
   };

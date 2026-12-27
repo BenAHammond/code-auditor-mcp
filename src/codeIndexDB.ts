@@ -157,12 +157,21 @@ export class CodeIndexDB {
 
   // ── Singleton ───────────────────────────────────────────────────────
 
-  /** The project root this singleton was opened for (used for mismatch detection). */
+  /** The project root the most recent getInstance named. */
   private static currentProjectRoot: string | undefined;
 
   /**
-   * Return the process-wide singleton, reopening the store when the requested
-   * path differs from the one currently open.
+   * One open index per database file. A call that names another project gets
+   * that project's index; it never closes the one an in-flight call (an
+   * audit job, a sync) is still writing.
+   */
+  private static readonly byPath = new Map<string, CodeIndexDB>();
+
+  /**
+   * Return the open index for the requested database, opening it on first use.
+   * Each database file has one instance per process (one connection: a second
+   * to the same file is what caused "database is locked"); indexes of other
+   * projects stay open beside it.
    *
    * @param dbPath - Optional explicit database file path.
    * @param projectRoot - The project root the store is scoped to.
@@ -180,29 +189,25 @@ export class CodeIndexDB {
       notifyFlatDataDirIndex();
     }
 
-    if (!CodeIndexDB.instance) {
-      CodeIndexDB.instance = new CodeIndexDB(resolved);
-      CodeIndexDB.currentProjectRoot = projectRoot;
-    } else if (CodeIndexDB.instance.dbPath !== resolved) {
-      // :memory: is a test escape hatch — never replace it with a file path.
-      if (CodeIndexDB.instance.dbPath === ':memory:') {
-        return CodeIndexDB.instance;
-      }
-      // Different project — close old and create new (Bug #4 / Item 1)
-      try { CodeIndexDB.instance.db?.close(); } catch { /* ignore */ }
-      CodeIndexDB.instance = new CodeIndexDB(resolved);
-      CodeIndexDB.instance.isInitialized = false;
-      CodeIndexDB.currentProjectRoot = projectRoot;
+    // :memory: is a test escape hatch — never replace it with a file path.
+    if (CodeIndexDB.instance?.dbPath === ':memory:' && resolved !== ':memory:') return CodeIndexDB.instance;
+    let db = CodeIndexDB.byPath.get(resolved);
+    if (!db) {
+      db = new CodeIndexDB(resolved);
+      CodeIndexDB.byPath.set(resolved, db);
     }
-    return CodeIndexDB.instance;
+    CodeIndexDB.instance = db;
+    CodeIndexDB.currentProjectRoot = projectRoot;
+    return db;
   }
 
   /** Reset the singleton — used by tests that need a fresh in-memory instance. */
   static resetInstance(): void {
-    if (CodeIndexDB.instance) {
-      try { CodeIndexDB.instance.db.close(); } catch { /* ignore */ }
-      CodeIndexDB.instance.isInitialized = false;
+    for (const db of CodeIndexDB.byPath.values()) {
+      try { db.db?.close(); } catch { /* ignore */ }
+      db.isInitialized = false;
     }
+    CodeIndexDB.byPath.clear();
     (CodeIndexDB as any).instance = null;
   }
 

@@ -194,6 +194,25 @@ function calculateHealthScore(result: {
 }
 
 /**
+ * The project each job and each stored result of this process belongs to. A
+ * later call may name another project; the job's status and results are still
+ * read from the index they were written to.
+ */
+const projectOfJob = new Map<string, string>();
+
+/**
+ * Open the index a job or result id was written to.
+ * @param id - A job id or result id.
+ * @returns The initialized index; for an id this process did not create (an
+ *   earlier server), the most recently named project's.
+ */
+async function indexOf(id: string): Promise<CodeIndexDB> {
+  const db = CodeIndexDB.getInstance(undefined, projectOfJob.get(id) ?? CodeIndexDB.currentProject);
+  await db.initialize();
+  return db;
+}
+
+/**
  * Queue an audit job and return its id immediately; the audit runs in the background.
  * @param args - The tool arguments (path, scope, severities, etc.).
  * @param defaults - Default severity and code-map flags.
@@ -213,6 +232,7 @@ export async function startAuditJob(args: any, defaults: StartAuditDefaults): Pr
   const db = CodeIndexDB.getInstance(undefined, projectRoot);
   await db.initialize();
   const job = createAuditJob(db.rawDb, projectRoot, { surface: 'mcp', command: 'audit.start' });
+  projectOfJob.set(job.jobId, projectRoot);
 
   setTimeout(() => {
     void runAuditJob(job.jobId, args, defaults).catch((err) => {
@@ -365,6 +385,7 @@ export async function runAuditJob(jobId: string, args: any, defaults: StartAudit
       ...(codeMapResult && { codeMap: codeMapResult }),
     };
     const resultId = await db.auditResults.storeAuditResults(persisted, projectRootForStore);
+    projectOfJob.set(resultId, projectRoot);
 
     // Spec 41 R2 — converge on the one ledger write path: attach findings +
     // coverage to the pre-existing run, then close the lifecycle.
@@ -505,11 +526,7 @@ async function generateJobCodeMap(
  * @returns The job status record.
  */
 export async function getAuditJobStatus(jobId: string): Promise<Record<string, unknown>> {
-  // Resolve the same DB the writer opened: startAuditJob/runAuditJob set the
-  // singleton to the project-scoped DB, so read from the current singleton's
-  // project root rather than cwd (which would flip the singleton away).
-  const db = CodeIndexDB.getInstance(undefined, CodeIndexDB.currentProject);
-  await db.initialize();
+  const db = await indexOf(jobId);
   const job = getAuditJob(db.rawDb, jobId);
   if (!job) {
     throw new ContextualError(`Audit job not found: ${jobId}`, {
@@ -543,8 +560,7 @@ export async function getAuditResultsAsSarif(args: any): Promise<string> {
     });
   }
 
-  const db = CodeIndexDB.getInstance(undefined, CodeIndexDB.currentProject);
-  await db.initialize();
+  const db = await indexOf(resultId);
   const stored = await db.auditResults.getAuditResults(resultId);
   if (!stored) {
     throw new ContextualError(`Audit result not found or expired: ${resultId}`, {
@@ -580,7 +596,7 @@ export async function getAuditResultsAsSarif(args: any): Promise<string> {
     },
   };
 
-  const projectRoot = CodeIndexDB.currentProject || process.cwd();
+  const projectRoot = projectOfJob.get(resultId) ?? CodeIndexDB.currentProject ?? process.cwd();
   return generateSARIFReport(auditResult as any, {
     rootDir: projectRoot,
     ...readVersionControlProvenance(projectRoot),
@@ -603,8 +619,7 @@ export async function getAuditResultsPage(args: any): Promise<Record<string, unk
   const limit = Math.min(Math.max(0, Number(args.limit)) || 50, 100);
   const offset = Math.max(0, Number(args.offset) || 0);
 
-  const db = CodeIndexDB.getInstance(undefined, CodeIndexDB.currentProject);
-  await db.initialize();
+  const db = await indexOf(resultId);
   const auditResult = await db.auditResults.getAuditResults(resultId);
   if (!auditResult) {
     throw new ContextualError(`Audit result not found or expired: ${resultId}`, {
