@@ -753,17 +753,12 @@ function buildPipelineAdapters(analyzers: string[]): PipelineAdapterBundle {
   // even on a cold run with no prior index sync.
   pipelineVisitors.push(createFunctionIndexVisitor());
 
-  // The DRY visitor's findings are all migrated and stripped, and its pair-seed
-  // side-effect now comes from the phase `code-block` fact (`seedDryPairs`, Spec
-  // 70 2b), so there is no legacy DRY visitor to register.
   // The invariant reducer is pipeline-only (its rules come from
-  // `.codeauditor.json`, not the registry), so it always runs — it is the one
-  // legacy path that still emits non-migrated findings.
+  // `.codeauditor.json`, not the registry), so it always runs; it is the only
+  // pipeline stage that emits findings.
   if (analyzers.includes('invariants')) pipelineReducers.push(createInvariantsReducer());
-  // The schema-code visitor's findings are migrated and stripped, but it must
-  // keep running for the ORM/DDL table catalog it builds. Its `unresolved-query` diagnostic (Spec 58 R1) and its
-  // `unparseable` cannot-fire diagnostic (Spec 70 R2) are both re-derived
-  // corpus-side (Spec 70 1b / R2), so this visitor no longer emits either.
+  // The schema-code visitor emits no findings; it runs for the ORM/DDL table
+  // catalog it builds.
   if (analyzers.includes('schema')) pipelineVisitors.push(createSchemaCodeVisitor());
 
   return {
@@ -1357,9 +1352,9 @@ async function runPhaseModelStage(inputs: {
   /** Why a changed audit could not measure its edit, when so. */
   editUnavailableReason: string | undefined;
   phaseReachability: Map<string, number> | undefined;
-  /** Spec 69 §10 — the `cannot-fire` (unproven receivers + unresolved imports),
-   *  `unresolved-query` and unparseable-SQL diagnostics, re-homed here from the
-   *  deleted pre-pass, to be merged into the pipeline's metadata diagnostics. */
+  /** The `cannot-fire` (unproven receivers + unresolved imports),
+   *  `unresolved-query` and unparseable-SQL diagnostics, to be merged into the
+   *  pipeline's metadata diagnostics. */
   receiverDiagnostics: CoverageDiagnostic[];
   /** Directive H — the candidate sites the migrated rules emitted, carried out
    *  to the runner for artifact serialization. */
@@ -1458,21 +1453,9 @@ async function runPhaseModelStage(inputs: {
 
     // §15 — a rule that could not run (fail-open, missing dependency) reported
     // itself on the phase result's diagnostic channel. Merge those alongside the
-    // receiver-diagnostics the pre-pass re-derived, so the styles
-    // `undefined-class-disabled` diagnostic (re-homed from the deleted
-    // `initTailwindProbe`) reaches the same off-ladder surface.
+    // receiver diagnostics, so the styles `undefined-class-disabled` diagnostic
+    // reaches the same off-ladder surface.
     receiverDiagnostics.push(...phaseResult.diagnostics);
-
-    // Strip the migrated rules' legacy emission from every analyzer result —
-    // the phase model is their single source of truth now (§15), and the legacy
-    // factories that keep running for their infra side-effect (styles reducer,
-    // schema-code visitor) still emit their migrated findings alongside. This is
-    // a direct projection of MIGRATED_RULES, not a route split: there is no
-    // "phase vs legacy" choice anymore, only discarding a stale duplicate.
-    const migratedRules = new Set(MIGRATED_RULES.map((r) => r.id));
-    for (const result of Object.values(analyzerResults)) {
-      result.violations = result.violations.filter((v) => !migratedRules.has(v.rule));
-    }
 
     // Re-emit phase findings as violations, bucketed by the rule's analyzer.
     const byAnalyzer = new Map<string, Violation[]>();
@@ -1794,7 +1777,7 @@ async function runPipelineStage(inputs: {
       phaseCandidates = split.phaseCandidates;
       receiverResolutions = split.receiverResolutions;
       // Decided from this run's own facts, not the index (which a fresh run
-      // has not written yet when the check used to run).
+      // has not written yet at this point).
       if (analyzers.includes('cross-domain') && split.schemaUsageCount === 0) {
         console.warn('[code-audit] ⚠ cross-domain: this run found no SQL that reads or writes a table, '
           + 'so its table-level rules (read-never-written, written-never-read, multi-table-write, '
