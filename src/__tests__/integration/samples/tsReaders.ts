@@ -15,6 +15,9 @@ const WRAPPED = "'Row' is wrapped in memo";
 
 let n = 0;
 /** A TypeScript file in a directory of its own. */
+/** A typed D1 handle the dynamic-sql cases query through. */
+const D1 = 'declare const getDb: () => D1Database;\nconst db: D1Database = getDb();\n';
+
 const ts = (name: string, code: string, more: Partial<CaseSample> = {}): CaseSample => ({ name, path: `tr${n++}/m.ts`, code, ...more });
 /** A test file `file` in a directory of its own, beside its subject. */
 const spec = (name: string, file: string, code: string, more: Partial<CaseSample> = {}): CaseSample =>
@@ -59,6 +62,26 @@ const tsx = (name: string, code: string, more: Partial<CaseSample> = {}): CaseSa
 
 /** TypeScript reader cases by rule ID. */
 export const TS_READER_CASES: CaseSamples = {
+  'dynamic-sql-construction': {
+    invalid: [
+      ts('SQL concatenated in query() names the function and says concatenation',
+        `${D1}export async function search(id: string) {\n  return db.query("SELECT * FROM t WHERE id = " + id);\n}\n`,
+        { count: 1, mentions: ['concatenation', 'search'] }),
+      ts('SQL interpolated in a template literal says interpolation',
+        `${D1}export async function search(id: string) {\n  return db.query(\`SELECT * FROM t WHERE id = \${id}\`);\n}\n`,
+        { count: 1, mentions: ['interpolation'] }),
+      ts('a query() call inside a template substitution is still code',
+        `${D1}export async function label(id: string) {\n  return \`\${await db.query("SELECT * FROM t WHERE id = " + id)}\`;\n}\n`,
+        { count: 1 }),
+      ts('two dynamic queries in one function are two findings',
+        `${D1}export async function both(id: string, name: string) {\n  await db.query("SELECT * FROM t WHERE id = " + id);\n  return db.query("SELECT * FROM t WHERE name = " + name);\n}\n`,
+        { count: 2 }),
+    ],
+    valid: [
+      ts('query() written in a comment or a string literal is text, not a call',
+        `${D1}// db.query("SELECT * FROM t WHERE id = " + id) is what not to write.\nexport const SAMPLES = [\n  { code: 'db.query("SELECT * FROM users WHERE id = " + userId)' },\n  { code: \`db.execute("DELETE FROM t WHERE id = " + id)\` },\n];\n`),
+    ],
+  },
   'dropped-error': {
     invalid: [
       ts('a default returned over awaited I/O, with or without a binding',

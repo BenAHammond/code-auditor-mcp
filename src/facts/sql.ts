@@ -112,13 +112,12 @@ export type LuaSqlWrapperCallFact = {
 /**
  * One dynamic-SQL construction candidate: a `query(`/`execute(` call site whose
  * string argument is built by interpolation or concatenation and is not provably
- * taint-safe. The producer runs the full legacy `checkSQLInjection` extraction —
- * the regex scan, the parameterized-query skip (`query(sql, params)`), the
- * enclosing-call + dynamic-parts safety analysis, and the per-function symbol
- * ordinal — so `analyze` is a pure projection. `enclosingFn` is the bare
- * function label the message interpolates; `symbol` is the full
- * `<enclosingFn>:dynamic-sql-construction[:ordinal]` key the legacy finding
- * carried as `functionName`.
+ * taint-safe. The producer runs the full extraction — the regex scan, the
+ * parameterized-query skip (`query(sql, params)`), the enclosing-call +
+ * dynamic-parts safety analysis, and the per-function symbol ordinal — so
+ * `analyze` is a pure projection. `enclosingFn` is the bare function label the
+ * message interpolates; `symbol` is the full
+ * `<enclosingFn>:dynamic-sql-construction[:ordinal]` key the finding carries.
  */
 export type DynamicSqlFact = {
   file: string;

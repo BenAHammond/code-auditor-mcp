@@ -21,12 +21,12 @@ import { createSchemaViolation } from './violations.js';
 import { SQL_READER } from '../../../languages/index.js';
 import type { TypedRelation } from '../../../languages/index.js';
 import type { Dialect, WarehouseDialect } from '../../../facts/sql.js';
-import { collectDynamicSqlCandidates, offsetToLocation } from '../../../languages/readers/dynamicSqlCandidates.js';
+import { offsetToLocation } from '../../../languages/readers/dynamicSqlCandidates.js';
 import { extractQuerySiteOffsets } from '../../../languages/readers/querySiteOffsets.js';
 import { extractOrmRefs, extractQueryBuilderRefs, extractCollectionAdapterRefs, resolveQuerySql, readSqlArguments, sqlParameterOwner, getCallee, getTemplateText, getFirstStringArgument, getCallLocation, hasTemplateArgument, literalNodeBody } from '../../../languages/readers/tableReferences.js';
 import { receiverIsThisRooted } from '../../../languages/readers/dataAccessSyntax.js';
 import type { FindTableReferencesContext, SqlArgReading, UnresolvedQuery } from '../../../languages/readers/tableReferences.js';
-import { dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions, inCatalogScope } from '../../../core/schemaNames.js';
+import { isSystemTable, isTableValuedFunction, getNearestTableSuggestions, inCatalogScope } from '../../../core/schemaNames.js';
 
 /** The SQL questions this module asks, from the shared SQL reader. */
 const { parseSqlProgramTolerant, parseWarehouseProgram, collectTypedRelations, DEFAULT_SQL_DIALECT, NO_DRIVER_REASON } = SQL_READER;
@@ -689,35 +689,6 @@ export function checkNamingConventions(
   }
 
   return violations;
-}
-
-/**
- * Detect potential SQL injection in query/execute calls (legacy emission form).
- *
- * Maps the collected candidates — the exact set `collectDynamicSqlCandidates`
- * returns — to schema violations, so the legacy path and the phase path cannot
- * diverge (parity by construction).
- *
- * @param ast The parsed file AST.
- * @param adapter The language adapter for the file's syntax.
- * @param sourceCode The raw source text.
- * @returns SQL-injection violations.
- */
-export function checkSQLInjection(
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string
-): Violation[] {
-  return collectDynamicSqlCandidates(ast, adapter, sourceCode).map((c) =>
-    createSchemaViolation(
-      c.file,
-      { line: c.line, column: c.column },
-      // Per file there is no package view, so every unproven value is named.
-      dynamicSqlMessage({ enclosingFn: c.enclosingFn, unproven: (c.unproven ?? []).map((u) => u.text) }),
-      // User-controlled SQL built by interpolation is injectable now — critical.
-      { severity: 'critical', rule: 'dynamic-sql-construction', symbol: c.symbol }
-    )
-  );
 }
 
 /**

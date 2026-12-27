@@ -208,9 +208,9 @@ export function collectDynamicSqlCandidates(
 }
 
 /**
- * Walk up from a node to the enclosing call, if any.  Used by
- * checkSQLInjection to map a regex match location back to the query(...)/
- * execute(...) call whose string argument is under test.
+ * Walk up from a node to the enclosing call, if any: maps a regex match
+ * location back to the query(...)/execute(...) call whose string argument is
+ * under test.
  */
 function findEnclosingCallExpression(
   node: ASTNode | null,
@@ -239,10 +239,9 @@ function callHasBindParams(callNode: ASTNode, adapter: LanguageAdapter, sourceCo
 /**
  * True when a dynamic query/execute string argument is provably safe to embed
  * in SQL — every interpolated sub-part is a compile-time constant, quote-escaped
- * sanitizer, safe ternary/array-join, or guard-validated parameter.  Mirrors
- * UniversalDataAccessAnalyzer.isSafeDynamicPart (minus its config-driven
- * sanitizer allowlist, which checkSQLInjection has no config for); used to
- * clear trusted-DDL false positives (Spec 33 Item 11a).
+ * sanitizer, safe ternary/array-join, or guard-validated parameter (no
+ * config-driven sanitizer allowlist: this collector takes no config). Clears
+ * trusted-DDL false positives.
  */
 function isAllDynamicPartsSafe(
   callNode: ASTNode,

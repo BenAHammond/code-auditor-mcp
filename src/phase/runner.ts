@@ -396,8 +396,7 @@ export async function runLoopQueriesSlice(
  * Parse → Process for the `dynamic-sql` fact. Returns the assembled corpus
  * fact (every dangerous query/execute call site, ASTs already freed). The fact
  * carries no cross-file structure — the `dynamic-sql-construction` rule reduces
- * each element in isolation, exactly as the legacy `checkSQLInjection` ran once
- * per AST.
+ * each element in isolation.
  *
  * @param files - The input files to parse and process.
  * @returns The assembled `dynamic-sql` corpus fact.

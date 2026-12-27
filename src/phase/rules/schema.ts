@@ -388,9 +388,9 @@ export const schemaRules: readonly RuleDefinition<
  * `schema-usage` + `resolution`, while this rule's context carries
  * `dynamic-sql` alone.
  *
- * Detection is the producer's — `collectDynamicSqlCandidates` in `codeAnalysis.ts`,
- * shared with the legacy `checkSQLInjection` — so `analyze` is a pure projection
- * of the pre-computed anchor/enclosingFn/symbol, and parity holds by construction.
+ * Detection is the producer's (`collectDynamicSqlCandidates` in
+ * `languages/readers/dynamicSqlCandidates.ts`), so `analyze` is a pure
+ * projection of the pre-computed anchor/enclosingFn/symbol.
  */
 const DYNAMIC_SQL_NEEDS = declareNeeds({
   // ts-guard-settled-sql: the sites whose values an imported validator checks.
