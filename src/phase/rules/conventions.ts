@@ -134,7 +134,7 @@ function detectUsagePair(findings: Finding[], facts: readonly FunctionIndexFact[
         if (!func) continue;
         // Its callers make the companion call for it: `saveLocked` runs under
         // the `s.mu.Lock` every caller takes. Judged by the call graph.
-        if (metByEveryCaller(cid, consequent, facts, callerCalls, callsOf)) continue;
+        if (metByEveryCaller(cid, antecedent, consequent, facts, callerCalls, callsOf)) continue;
 
         const pct = Math.round(conv.confidence * 100);
         findings.push({
@@ -492,11 +492,13 @@ function detectImportForm(
 
 /**
  * Does every in-package caller of function `id` make the call `consequent`
- * itself (directly or through a helper)? A function with no caller in its
+ * itself (directly or through a helper)? A call made only inside `antecedent`
+ * is not the caller's, as for `id` itself. A function with no caller in its
  * package is judged on its own.
  */
 function metByEveryCaller(
   id: number,
+  antecedent: string,
   consequent: string,
   facts: readonly FunctionIndexFact[],
   callerCalls: ReadonlyMap<number, ReadonlySet<string>>,
@@ -510,7 +512,7 @@ function metByEveryCaller(
     if (caller === id || path.dirname(facts[caller].file) !== dir) continue;
     if ([...calls].some((c) => last(c) === fn.name)) callers.push(caller);
   }
-  return callers.length > 0 && callers.every((caller) => callsOf(caller, fn.name).has(consequent));
+  return callers.length > 0 && callers.every((caller) => callsOf(caller, antecedent).has(consequent));
 }
 
 const usagePair: RuleDefinition<ConventionNeeds> = {

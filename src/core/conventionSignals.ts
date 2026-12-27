@@ -102,41 +102,30 @@ export function companionCalls(
     if (ids) ids.push(f.id);
     else byDirName.set(key, [f.id]);
   }
-  // Each helper's own reach, COMPANION_DEPTH - 1 levels below a caller.
-  let reach = new Map<number, Set<string>>();
-  for (const [id, calls] of direct) reach.set(id, new Set(calls));
-  for (let depth = 1; depth < COMPANION_DEPTH; depth++) {
-    const next = new Map<number, Set<string>>();
-    for (const [id, calls] of direct) {
-      const out = new Set(calls);
-      const file = fileOf.get(id);
-      if (file !== undefined) {
-        for (const callee of calls) {
-          for (const h of byDirName.get(keyOf(file, callee)) ?? []) {
-            if (h !== id) for (const c of reach.get(h) ?? []) out.add(c);
-          }
-        }
-      }
-      next.set(id, out);
-    }
-    reach = next;
-  }
   const memo = new Map<string, ReadonlySet<string>>();
   return (id, antecedent) => {
     const key = `${id}\0${antecedent}`;
     const known = memo.get(key);
     if (known) return known;
-    const calls = direct.get(id) ?? new Set<string>();
-    const out = new Set(calls);
-    const file = fileOf.get(id);
-    if (file !== undefined) {
+    const out = new Set<string>();
+    // The shallowest level each function was expanded at; a deeper visit adds nothing new.
+    const seenAt = new Map<number, number>();
+    const visit = (fid: number, level: number): void => {
+      const prior = seenAt.get(fid);
+      if (prior !== undefined && prior <= level) return;
+      seenAt.set(fid, level);
+      const calls = direct.get(fid) ?? new Set<string>();
+      for (const c of calls) out.add(c);
+      const file = fileOf.get(fid);
+      if (file === undefined || level >= COMPANION_DEPTH) return;
       for (const callee of calls) {
         if (last(callee) === last(antecedent)) continue;
         for (const h of byDirName.get(keyOf(file, callee)) ?? []) {
-          if (h !== id) for (const c of reach.get(h) ?? []) out.add(c);
+          if (h !== id) visit(h, level + 1);
         }
       }
-    }
+    };
+    visit(id, 0);
     memo.set(key, out);
     return out;
   };
