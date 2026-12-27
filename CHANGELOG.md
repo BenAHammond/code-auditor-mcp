@@ -7,6 +7,7 @@ All notable changes to the Code Auditor MCP project.
 ### Changed
 
 - **One method-count key: `solid.maxMethodsPerClass`.** `solid.classMethodsThreshold` is retired. It shadowed `maxMethodsPerClass` (both defaulted to 20 and the rule read `classMethodsThreshold` first), so setting `maxMethodsPerClass`, the key the MCP guide documents, did nothing. A config that still sets `classMethodsThreshold` is refused with a message naming `maxMethodsPerClass`; rename the key (and its `rationales` entry).
+- **The MCP whitelist is retired.** No check has read whitelist entries since name whitelists were dropped from the SOLID analyzer, so `config` `whitelist_list` / `whitelist_add` / `whitelist_update` / `whitelist_detect` and `index sync`'s auto-whitelist suppressed nothing. They are removed: a call to one is refused with the list of valid actions. The workflow guide no longer recommends them. To silence one finding, dismiss it by fingerprint; to change a threshold, use `config set` with a rationale. Whitelist rows in an existing index are still read when it is upgraded.
 - **MCP `config set` takes a `rationale`.** A config that changes a threshold now needs one, and it is stored with the config. Without it, every later audit failed the threshold-rationale check.
 
 ### Fixed

@@ -1965,12 +1965,12 @@ defineIndexMutationCommand('cleanup', 'Remove index entries for deleted files', 
   };
 });
 
-defineIndexMutationCommand('reset', 'Clear all analysis data (preserves tasks, config, whitelist)', async (db) => {
+defineIndexMutationCommand('reset', 'Clear all analysis data (preserves tasks and config)', async (db) => {
   await db.clearIndex();
   return {
     extra: { message: 'All analysis data cleared' },
     greenLine: '✓ Index reset complete',
-    grayLine: 'All analysis-derived data cleared (tasks, config, and whitelist preserved)',
+    grayLine: 'All analysis-derived data cleared (tasks and config preserved)',
   };
 });
 

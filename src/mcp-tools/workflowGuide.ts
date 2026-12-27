@@ -379,18 +379,6 @@ export const WORKFLOW_SCENARIOS: Record<string, WorkflowScenario> = {
       },
       {
         order: 4,
-        tool: 'config',
-        parameters: { action: 'whitelist_detect', path: '.', autoPopulate: false },
-        description: 'Detect framework patterns for whitelisting'
-      },
-      {
-        order: 5,
-        tool: 'config',
-        parameters: { action: 'whitelist_add', name: 'MyContextProvider', type: 'framework-class' },
-        description: 'Add specific exceptions for framework patterns'
-      },
-      {
-        order: 6,
         tool: 'audit',
         parameters: { action: 'start', path: '.' },
         description: 'Re-run audit with new configurations'
@@ -401,7 +389,7 @@ export const WORKFLOW_SCENARIOS: Record<string, WorkflowScenario> = {
       'Use config.set once, benefit everywhere',
       'Project-specific configs override global configs',
       'Context-aware thresholds auto-adjust for component patterns',
-      'Combine whitelist and config for fine-grained control',
+      'A finding that is right in general but wrong for one site is dismissed with its fingerprint, not configured away',
       'Use config.reset to revert to defaults'
     ]
   },

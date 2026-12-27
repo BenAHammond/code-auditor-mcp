@@ -734,7 +734,7 @@ function registerIndexTool(registry: ToolRegistry): void {
   registry.register({
     name: 'index',
     description:
-      'Manage the code index. Actions: sync (update from files with optional auto-whitelist), cleanup (remove deleted files), reset (clear analysis data, preserve tasks/config/whitelist), status (index statistics).',
+      'Manage the code index. Actions: sync (update from files), cleanup (remove deleted files), reset (clear analysis data, preserve tasks/config), status (index statistics).',
     actions: [
       {
         name: 'sync',
@@ -754,8 +754,13 @@ function registerIndexTool(registry: ToolRegistry): void {
 
           if (targetPath) {
             const resolved = path.resolve(targetPath);
-            const stat = await fs.stat(resolved).catch(() => null);
-            if (stat?.isFile()) {
+            let isFile = false;
+            try {
+              isFile = (await fs.stat(resolved)).isFile();
+            } catch {
+              // A path that does not exist is not a file: it is deep-synced below, which finds nothing.
+            }
+            if (isFile) {
               const syncResult = await db.synchronizeFile(resolved);
               return {
                 mode: 'sync',
@@ -793,21 +798,6 @@ function registerIndexTool(registry: ToolRegistry): void {
             message: `Synced ${syncResult.syncedFiles} files: ${syncResult.addedFunctions} added, ${syncResult.updatedFunctions} updated, ${syncResult.removedFunctions} removed`,
           };
 
-          // Auto-detect and populate whitelist entries (from standalone)
-          try {
-            const { WhitelistService } = await import('./services/whitelistService.js');
-            const whitelistService = WhitelistService.getInstance();
-            const whitelistResult = await whitelistService.whitelistAllDependencies(
-              process.cwd(),
-            );
-            if (whitelistResult.added > 0) {
-              result.whitelistAdded = whitelistResult.added;
-              result.whitelistMessage = `Auto-added ${whitelistResult.added} whitelist entries`;
-            }
-          } catch {
-            // whitelist detection is best-effort
-          }
-
           return result;
         },
       },
@@ -832,7 +822,7 @@ function registerIndexTool(registry: ToolRegistry): void {
       },
       {
         name: 'reset',
-        description: 'Clear all analysis-derived data (functions, search index, cached audits, code maps, schemas). Project tasks, whitelist, and analyzer configs are preserved.',
+        description: 'Clear all analysis-derived data (functions, search index, cached audits, code maps, schemas). Project tasks and analyzer configs are preserved.',
         parameters: [],
         handler: async () => {
           const db = CodeIndexDB.getInstance();
@@ -842,7 +832,7 @@ function registerIndexTool(registry: ToolRegistry): void {
             mode: 'reset',
             success: true,
             message:
-              'Analysis-derived data cleared (functions, search index, cached audits, code maps, schemas). Project tasks, whitelist, and analyzer configs were preserved.',
+              'Analysis-derived data cleared (functions, search index, cached audits, code maps, schemas). Project tasks and analyzer configs were preserved.',
           };
         },
       },
@@ -1115,119 +1105,6 @@ const configActions: ActionDefinition[] = [
     },
   },
   {
-    name: 'whitelist_list',
-    description: 'Get current whitelist entries for dependency and class instantiation checks.',
-    parameters: [
-      {
-        name: 'type',
-        type: 'string',
-        required: false,
-        description: 'Filter by type: platform-api, framework-class, project-dep, shared-library, node-builtin.',
-        enum: ['platform-api', 'framework-class', 'project-dep', 'shared-library', 'node-builtin'],
-      },
-      {
-        name: 'status',
-        type: 'string',
-        required: false,
-        description: 'Filter by status: active, pending, rejected, disabled.',
-        enum: ['active', 'pending', 'rejected', 'disabled'],
-      },
-    ],
-    handler: async (args) => {
-      const { handleWhitelistGet } = await import('./mcp-tools/whitelistTools.js');
-      return handleWhitelistGet(args);
-    },
-  },
-  {
-    name: 'whitelist_add',
-    description: 'Add a new entry to the whitelist.',
-    parameters: [
-      {
-        name: 'name',
-        type: 'string',
-        required: true,
-        description: 'Class name or import path to whitelist.',
-      },
-      {
-        name: 'type',
-        type: 'string',
-        required: true,
-        description: 'Type of whitelist entry.',
-        enum: ['platform-api', 'framework-class', 'project-dep', 'shared-library', 'node-builtin'],
-      },
-      {
-        name: 'description',
-        type: 'string',
-        required: false,
-        description: 'Explanation of why this is whitelisted.',
-      },
-      {
-        name: 'patterns',
-        type: 'array',
-        required: false,
-        description: 'Additional patterns to match (e.g., ["fs/*", "node:fs"]).',
-      },
-    ],
-    handler: async (args) => {
-      const { handleWhitelistAdd } = await import('./mcp-tools/whitelistTools.js');
-      return handleWhitelistAdd(args);
-    },
-  },
-  {
-    name: 'whitelist_update',
-    description: 'Update the status of a whitelist entry.',
-    parameters: [
-      {
-        name: 'name',
-        type: 'string',
-        required: true,
-        description: 'Name of the whitelist entry to update.',
-      },
-      {
-        name: 'status',
-        type: 'string',
-        required: true,
-        description: 'New status for the entry.',
-        enum: ['active', 'pending', 'rejected', 'disabled'],
-      },
-    ],
-    handler: async (args) => {
-      const { handleWhitelistUpdateStatus } = await import('./mcp-tools/whitelistTools.js');
-      return handleWhitelistUpdateStatus(args);
-    },
-  },
-  {
-    name: 'whitelist_detect',
-    description: 'Detect potential whitelist candidates from package.json and usage patterns.',
-    parameters: [
-      {
-        name: 'path',
-        type: 'string',
-        required: false,
-        description: 'Project path to analyze (defaults to current directory).',
-        default: process.cwd(),
-      },
-      {
-        name: 'includePackageJson',
-        type: 'boolean',
-        required: false,
-        description: 'Include dependencies from package.json.',
-        default: true,
-      },
-      {
-        name: 'autoPopulate',
-        type: 'boolean',
-        required: false,
-        description: 'Automatically add high-confidence entries.',
-        default: false,
-      },
-    ],
-    handler: async (args) => {
-      const { handleWhitelistDetect } = await import('./mcp-tools/whitelistTools.js');
-      return handleWhitelistDetect(args);
-    },
-  },
-  {
     name: 'rules_list',
     description: 'List all configured invariant rules from .codeauditor.json. Shows rule IDs, kinds, severity, and messages.',
     parameters: [
@@ -1309,7 +1186,7 @@ function registerConfigTool(registry: ToolRegistry): void {
   registry.register({
     name: 'config',
     description:
-      'Manage analyzer configurations, generate AI tool configs, manage whitelists, and manage invariant rules. Actions: get, set, reset (analyzer configs), generate (AI tool config files), whitelist_list, whitelist_add, whitelist_update, whitelist_detect, rules_list, rules_check.',
+      'Manage analyzer configurations, generate AI tool configs, and manage invariant rules. Actions: get, set, reset (analyzer configs), generate (AI tool config files), rules_list, rules_check.',
     actions: configActions,
   });
 }

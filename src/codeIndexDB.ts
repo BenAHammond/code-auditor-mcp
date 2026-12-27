@@ -361,12 +361,6 @@ export class CodeIndexDB {
       rawDb: this.db,
     };
 
-    // Init defaults
-    const whitelistCount = (this.db.prepare('SELECT COUNT(*) as cnt FROM whitelist').get() as any).cnt;
-    if (whitelistCount === 0) {
-      await this.whitelist.initializeDefaultWhitelists();
-    }
-
     // Auto-sync if we just migrated
     if (migrationResult.migrated) {
       const funcCount = (this.db.prepare('SELECT COUNT(*) as cnt FROM functions').get() as any).cnt;
