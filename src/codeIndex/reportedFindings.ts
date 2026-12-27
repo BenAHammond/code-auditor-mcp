@@ -22,6 +22,11 @@ export interface ReportedFinding {
 /** How long a reported finding stays findable after the last run that reported it. */
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** The oldest report time still findable at `now`, as the stored ISO string. */
+function oldestKept(now: Date): string {
+  return new Date(now.getTime() - KEEP_MS).toISOString();
+}
+
 /** Data access for the `reported_findings` table. */
 export class ReportedFindingsIndex {
   /**
@@ -46,7 +51,7 @@ export class ReportedFindingsIndex {
         const json = JSON.stringify(finding);
         for (const fp of fingerprints) put.run(projectPath, fp, json, now.toISOString());
       }
-      this.db.prepare('DELETE FROM reported_findings WHERE reported_at < ?').run(new Date(now.getTime() - KEEP_MS).toISOString());
+      this.db.prepare('DELETE FROM reported_findings WHERE reported_at < ?').run(oldestKept(now));
     });
     write();
   }
@@ -55,11 +60,11 @@ export class ReportedFindingsIndex {
    * The finding a run in `projectPath` last reported under `fingerprint`.
    * @param projectPath the project the fingerprint was reported in.
    * @param fingerprint the fingerprint a report printed.
-   * @returns the recorded finding, or null when no run reported it.
+   * @returns the recorded finding, or null when no run reported it in the last 30 days.
    */
   find(projectPath: string, fingerprint: string): ReportedFinding | null {
-    const row = this.db.prepare('SELECT finding_json FROM reported_findings WHERE project_path = ? AND fingerprint = ?')
-      .get(projectPath, fingerprint) as { finding_json: string } | undefined;
+    const row = this.db.prepare('SELECT finding_json FROM reported_findings WHERE project_path = ? AND fingerprint = ? AND reported_at >= ?')
+      .get(projectPath, fingerprint, oldestKept(new Date())) as { finding_json: string } | undefined;
     return row ? (tryParseJson(row.finding_json) as ReportedFinding | null) : null;
   }
 }

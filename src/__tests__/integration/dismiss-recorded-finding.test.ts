@@ -4,9 +4,10 @@
  * fingerprint recorded it. So a finding the edit's own run reported can still
  * be dismissed after that edit is committed, when no fresh audit raises it any
  * more (a deleted test file's weakened-test). A fingerprint no run reported is
- * refused with a message saying where fingerprints come from.
+ * refused with a message saying where fingerprints come from, and so is one
+ * whose last report is more than 30 days old, even before a newer run prunes it.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,6 +62,25 @@ describe('dismiss a fingerprint an earlier run reported', () => {
     expect(dismissed.exitCode).toBe(0);
     const entries = JSON.parse(readFileSync(join(dir, '.codeauditor.dismissals.json'), 'utf8')).entries as Array<{ fingerprint: string; rule: string; reason: string }>;
     expect(entries.map((e) => [e.fingerprint, e.rule, e.reason])).toEqual([[weakened[0].fingerprint, 'weakened-test', 'the spec moved to an e2e test']]);
+  });
+
+  it('refuses a fingerprint last reported more than 30 days ago, before any newer run prunes it', async () => {
+    stubGit(false);
+    const gate = await runCliInProcess(['changed', '--json', '-p', dir, join(dir, 'src/price.ts')], { cwd: dir, env: { CODE_AUDITOR_TELEMETRY: '0' } });
+    const weakened = (JSON.parse(gate.stdout).violations as Array<{ rule: string; fingerprint: string }>).filter((v) => v.rule === 'weakened-test');
+    expect(weakened.length).toBeGreaterThan(0);
+    resetGit();
+
+    stubGit(true);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 31 * 24 * 60 * 60 * 1000);
+      const refused = await runCliInProcess(['dismiss', weakened[0].fingerprint, '--reason', 'r', '--no-telemetry', '-p', dir], { cwd: dir, env: { CODE_AUDITOR_TELEMETRY: '0' } });
+      expect(refused.exitCode).toBe(1);
+      expect(refused.stderr).toContain('No audit of this project reported it in the last 30 days');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('refuses a fingerprint no run reported, saying where fingerprints come from', async () => {
