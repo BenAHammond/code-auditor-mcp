@@ -80,6 +80,7 @@ import type { VendorSurfaces } from './languages/dataAccess/vendorSets.js';
 import { LanguageRegistry } from './languages/LanguageRegistry.js';
 import { initParsers } from './languages/tree-sitter/parser.js';
 import { escapeRegExp } from './core/regex.js';
+import { mergeAnalyzerConfigs } from './config/analyzerConfigLayers.js';
 const TOOL_VERSION = PACKAGE_VERSION;
 
 // Initialize the canonical language system once
@@ -201,8 +202,10 @@ async function resolveRunConfig(
     ...fileConfig,
     ...baseOptions,
     ...runOptions,
-    // A rationale written in the project config still counts when a caller
-    // passes its own (an MCP audit's stored ones): merged, not replaced.
+    // A threshold or rationale written in the project config still counts when
+    // a caller passes its own (an MCP audit's stored ones): merged per analyzer
+    // and per key, not replaced.
+    analyzerConfigs: mergeAnalyzerConfigs(fileConfig.analyzerConfigs, baseOptions.analyzerConfigs, runOptions?.analyzerConfigs),
     rationales: { ...fileConfig.rationales, ...baseOptions.rationales, ...runOptions?.rationales },
   };
 

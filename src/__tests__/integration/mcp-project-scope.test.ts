@@ -59,6 +59,9 @@ const THREE_METHODS = [
   '',
 ].join('\n');
 
+/** The rationale every lowered maxMethodsPerClass here carries. */
+const SMALL_CLASSES = 'small classes in this test';
+
 /** Undocumented functions: 0% documentation coverage. */
 const UNDOCUMENTED = 'export function a(): number { return 1; }\nexport function b(): number { return 2; }\n';
 /** Documented functions: 100% documentation coverage. */
@@ -95,13 +98,64 @@ describe('MCP state stays with the project it belongs to', () => {
 
   it('a project config stored under `.` reaches that project\'s audit', async () => {
     expect(rulesOf(await call('audit', { action: 'run', path: serverCwd, indexFunctions: false }))).not.toContain('solid/class-size');
-    await call('config', { action: 'set', analyzerName: 'solid', config: { maxMethodsPerClass: 2 }, rationale: 'small classes in this test', projectPath: '.' });
+    await call('config', { action: 'set', analyzerName: 'solid', config: { maxMethodsPerClass: 2 }, rationale: SMALL_CLASSES, projectPath: '.' });
     expect(rulesOf(await call('audit', { action: 'run', path: serverCwd, indexFunctions: false }))).toContain('solid/class-size');
   });
 
   it('a config stored with no project reaches another project\'s audit', async () => {
-    await call('config', { action: 'set', analyzerName: 'solid', config: { maxMethodsPerClass: 2 }, rationale: 'small classes in this test' });
+    await call('config', { action: 'set', analyzerName: 'solid', config: { maxMethodsPerClass: 2 }, rationale: SMALL_CLASSES });
     expect(rulesOf(await call('audit', { action: 'run', path: other, indexFunctions: false }))).toContain('solid/class-size');
+  });
+
+  describe('a project file\'s analyzerConfigs merge with stored and call configs', () => {
+    /** Three methods: one six lines long, one with seven parameters (one over the default limit). */
+    const LONG_METHOD = THREE_METHODS
+      .replace('  /** Three. */\n  three(): number { return 3; }',
+        '  /** Three. */\n  three(): number {\n    const a = 1;\n    const b = 2;\n    const c = 3;\n    return a + b + c;\n  }')
+      .replace('  /** Two. */\n  two(): number { return 2; }',
+        '  /** Two. */\n  two(a: number, b: number, c: number, d: number, e: number, f: number, g: number): number { return a + b + c + d + e + f + g; }');
+    const filed = (): Promise<string> => writeProject(project('filed', {
+      '.codeauditor.json': JSON.stringify({
+        analyzerConfigs: { solid: { maxMethodsPerClass: 2 } },
+        rationales: { 'solid.maxMethodsPerClass': SMALL_CLASSES, 'solid.maxLinesPerMethod': 'short methods in this test' },
+      }),
+      'src/counter.ts': LONG_METHOD,
+    }), 'ca-mcp-filed-');
+
+    it('keeps the file\'s solid threshold when a global DRY config is stored', async () => {
+      const root = await filed();
+      try {
+        await call('config', { action: 'set', analyzerName: 'dry', config: { minLineThreshold: 25 }, rationale: 'long blocks only in this test' });
+        expect(rulesOf(await call('audit', { action: 'run', path: root, indexFunctions: false }))).toContain('solid/class-size');
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+
+    it('applies the file\'s solid key and the call\'s other solid key together', async () => {
+      const root = await filed();
+      try {
+        const rules = rulesOf(await call('audit', { action: 'run', path: root, indexFunctions: false, analyzerConfigs: { solid: { maxLinesPerMethod: 4 } } }));
+        expect(rules).toContain('solid/class-size');
+        expect(rules.some((r) => r.endsWith('function-length'))).toBe(true);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+
+    it('applies a stored solid key and the call\'s other solid key together', async () => {
+      const root = await filed();
+      try {
+        await call('config', { action: 'set', analyzerName: 'solid', config: { maxParametersPerMethod: 9 }, rationale: 'wide signatures in this test', projectPath: root });
+        const rules = rulesOf(await call('audit', { action: 'run', path: root, indexFunctions: false, analyzerConfigs: { solid: { maxLinesPerMethod: 4 } } }));
+        expect(rules).toContain('solid/class-size');
+        expect(rules.some((r) => r.endsWith('function-length'))).toBe(true);
+        expect(rules.some((r) => r.endsWith('parameter-count'))).toBe(false);
+      } finally {
+        await call('config', { action: 'reset', projectPath: root });
+        await rm(root, { recursive: true, force: true });
+      }
+    });
   });
 
   it('auditing another project writes only its index', async () => {

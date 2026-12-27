@@ -4,6 +4,7 @@
  */
 import { CodeIndexDB } from '../codeIndexDB.js';
 import type { AuditRunnerOptions } from '../types.js';
+import { mergeAnalyzerConfigs } from '../config/analyzerConfigLayers.js';
 
 /**
  * Open the audited project's index and read the settings stored for it.
@@ -17,13 +18,13 @@ export async function storedAuditSettings(
 ): Promise<Pick<AuditRunnerOptions, 'analyzerConfigs' | 'rationales'>> {
   const db = CodeIndexDB.getInstance(undefined, projectRoot);
   await db.initialize();
-  const analyzerConfigs = {
-    ...(await db.analyzerConfig.getAllAnalyzerConfigs(projectRoot)),
-    ...((args.analyzerConfigs as Record<string, unknown> | undefined) ?? {}),
-  };
+  const analyzerConfigs = mergeAnalyzerConfigs(
+    await db.analyzerConfig.getAllAnalyzerConfigs(projectRoot),
+    args.analyzerConfigs as Record<string, unknown> | undefined,
+  );
   const rationales = await db.analyzerConfig.getAllRationales(projectRoot);
   return {
-    ...(Object.keys(analyzerConfigs).length > 0 && { analyzerConfigs }),
+    ...(analyzerConfigs && Object.keys(analyzerConfigs).length > 0 && { analyzerConfigs }),
     ...(Object.keys(rationales).length > 0 && { rationales }),
   };
 }

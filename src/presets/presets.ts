@@ -18,6 +18,7 @@
  */
 
 import type { TableSourceEntry } from '../facts/schema.js';
+import { deepMerge } from '../config/analyzerConfigLayers.js';
 
 export interface Preset {
   /** Stable machine id, used in `--preset <id>` and `preset:<id>` sources. */
@@ -188,22 +189,6 @@ export function mergePresets(ids: string[]): Record<string, Record<string, unkno
     if (!preset) continue;
     for (const [namespace, fragment] of Object.entries(preset.config)) {
       out[namespace] = deepMerge(out[namespace] ?? {}, fragment);
-    }
-  }
-  return out;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function deepMerge(base: Record<string, unknown>, overlay: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...base };
-  for (const [key, value] of Object.entries(overlay)) {
-    if (isPlainObject(value) && isPlainObject(out[key])) {
-      out[key] = deepMerge(out[key] as Record<string, unknown>, value);
-    } else {
-      out[key] = value;
     }
   }
   return out;
