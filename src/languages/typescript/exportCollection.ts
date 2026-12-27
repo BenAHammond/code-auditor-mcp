@@ -20,7 +20,7 @@ const EXPORT_DECLARATION_TYPES = new Set([
 ]);
 
 /** Iterate an AST subtree (inclusive) for nodes matching a predicate. */
-function collectNodes(root: ASTNode, adapter: LanguageAdapter, pred: (n: ASTNode) => boolean): ASTNode[] {
+function collectNodes(root: ASTNode, pred: (n: ASTNode) => boolean): ASTNode[] {
   const out: ASTNode[] = [];
   walkASTNodes(root, (n) => {
     if (pred(n)) out.push(n);
@@ -30,7 +30,7 @@ function collectNodes(root: ASTNode, adapter: LanguageAdapter, pred: (n: ASTNode
 
 /** The text of the first identifier/property_identifier descendant. */
 function firstIdentifierText(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
-  const id = collectNodes(node, adapter, (n) => n.type === 'identifier' || n.type === 'property_identifier')[0];
+  const id = collectNodes(node, (n) => n.type === 'identifier' || n.type === 'property_identifier')[0];
   return id ? adapter.getNodeText(id, sourceCode) : null;
 }
 
@@ -75,7 +75,7 @@ export function collectExports(
     const source = sourceChild ? unquote(adapter.getNodeText(sourceChild, sourceCode)) : undefined;
 
     // Named export specifiers.
-    const specifiers = collectNodes(stmt, adapter, (n) => n.type === 'export_specifier');
+    const specifiers = collectNodes(stmt, (n) => n.type === 'export_specifier');
     for (const spec of specifiers) {
       const name = firstIdentifierText(spec, adapter, sourceCode);
       if (name) out.push({ name, source, isDefault: false });

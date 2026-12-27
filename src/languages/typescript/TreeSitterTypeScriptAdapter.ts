@@ -256,8 +256,7 @@ class TsTraversalHelpers {
   }
 
   protected extractParameters(
-    node: SyntaxNode,
-    sourceCode: string
+    node: SyntaxNode
   ): ParameterInfo[] {
     const params: ParameterInfo[] = [];
     const formalParams = node.childForFieldName?.('parameters');
@@ -539,7 +538,7 @@ class TsExtraction extends TsNameDocumentation {
    * @returns The parameters, or nothing for a node without a parameter list.
    */
   functionParameters(fn: ASTNode): ParameterInfo[] {
-    return this.extractParameters(getRawNode(fn), '');
+    return this.extractParameters(getRawNode(fn));
   }
 
   /**
@@ -554,7 +553,6 @@ class TsExtraction extends TsNameDocumentation {
 
   protected buildFunctionInfo(
     node: SyntaxNode,
-    sourceCode: string
   ): FunctionInfo | null {
     const name = this.extractName(node);
     if (name === null && node.type !== 'arrow_function') return null;
@@ -566,7 +564,7 @@ class TsExtraction extends TsNameDocumentation {
     const jsDoc = this.extractDocumentation(node);
     const className = isMethod ? this.getEnclosingClassName(node) : undefined;
 
-    const parameters = this.extractParameters(node, sourceCode);
+    const parameters = this.extractParameters(node);
 
     return {
       name: name ?? '<anonymous>',
@@ -583,7 +581,6 @@ class TsExtraction extends TsNameDocumentation {
 
   protected buildClassInfo(
     node: SyntaxNode,
-    sourceCode: string
   ): ClassInfo | null {
     const name = this.extractName(node);
     if (!name) return null;
@@ -615,7 +612,7 @@ class TsExtraction extends TsNameDocumentation {
 
     const classBody = node.childForFieldName?.('body');
     const { methods, properties } = classBody
-      ? this.buildClassMembers(classBody, sourceCode, name)
+      ? this.buildClassMembers(classBody, name)
       : { methods: [], properties: [] };
 
     return {
@@ -634,14 +631,13 @@ class TsExtraction extends TsNameDocumentation {
   /** Build method/property lists from a class body's members. */
   private buildClassMembers(
     classBody: SyntaxNode,
-    sourceCode: string,
     className: string
   ): { methods: FunctionInfo[]; properties: PropertyInfo[] } {
     const methods: FunctionInfo[] = [];
     const properties: PropertyInfo[] = [];
     for (const member of classBody.namedChildren) {
       if (member.type === 'method_definition') {
-        const fnInfo = this.buildFunctionInfo(member, sourceCode);
+        const fnInfo = this.buildFunctionInfo(member);
         if (fnInfo) {
           fnInfo.className = className;
           fnInfo.isMethod = true;
@@ -1021,7 +1017,6 @@ class TsPublicApi extends TsExtraction {
   }
 
   extractFunctions(ast: AST): FunctionInfo[] {
-    const sourceCode = sourceCodeMap.get(ast) ?? '';
     const functions: FunctionInfo[] = [];
 
     this.walk(ast.root, (node) => {
@@ -1035,7 +1030,7 @@ class TsPublicApi extends TsExtraction {
         type === 'arrow_function' ||
         type === 'method_definition'
       ) {
-        const fn = this.buildFunctionInfo(syntaxNode, sourceCode);
+        const fn = this.buildFunctionInfo(syntaxNode);
         if (fn) functions.push(fn);
       }
     });
@@ -1044,13 +1039,12 @@ class TsPublicApi extends TsExtraction {
   }
 
   extractClasses(ast: AST): ClassInfo[] {
-    const sourceCode = sourceCodeMap.get(ast) ?? '';
     const classes: ClassInfo[] = [];
 
     this.walk(ast.root, (node) => {
       const syntaxNode = getRawNode(node);
       if (syntaxNode.type === 'class_declaration' || syntaxNode.type === 'abstract_class_declaration') {
-        const cls = this.buildClassInfo(syntaxNode, sourceCode);
+        const cls = this.buildClassInfo(syntaxNode);
         if (cls) classes.push(cls);
       }
     });
@@ -2410,7 +2404,7 @@ class TsSafetyAnalysis extends TsConstantResolution {
    * numeric/identifier positions.  The caller downgrades these from `critical`
    * to `high` rather than certifying them safe.
    */
-  isEscapedInterpolation(node: ASTNode, ast: AST, sourceCode: string): boolean {
+  isEscapedInterpolation(node: ASTNode, sourceCode: string): boolean {
     // Source slice, not `raw.text` — web-tree-sitter's Node.text is unreliable
     // without a text provider (the adapter reads text via sourceCode.slice).
     const text = sourceCode.slice(node.range[0], node.range[1]).trim();

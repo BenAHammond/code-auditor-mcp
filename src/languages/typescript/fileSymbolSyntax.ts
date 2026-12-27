@@ -96,7 +96,7 @@ function isAnonymousOrCallback(node: ASTNode, adapter: LanguageAdapter): boolean
   ) {
     if (isInlineInCallArguments(parent, adapter)) return true;
     if (isJsxAttributeValue(parentType)) return true;
-    if (parentType === 'call_expression' && isIifeCallee(node, parent, adapter)) return true;
+    if (parentType === 'call_expression' && isIifeCallee(node, parent)) return true;
   }
 
   return false;
@@ -134,7 +134,7 @@ function isJsxAttributeValue(parentType: string): boolean {
 }
 
 /** (d) — true when `node` is the callee (not an argument) of the call expression. */
-function isIifeCallee(node: ASTNode, parent: ASTNode, adapter: LanguageAdapter): boolean {
+function isIifeCallee(node: ASTNode, parent: ASTNode): boolean {
   const fnChild = getFirstChildOfType(parent, [
     'arrow_function',
     'function_expression',

@@ -59,7 +59,7 @@ import { vocabularyOf } from '../vocabulary.js';
  *  identity is never null for an adapter-backed file, so the `schema-file` arm is
  *  unreachable here (it only served the dead `.sql` strategy). */
 function rehomeRef(ref: TableReference, file: ReaderFile): SchemaUsageFact {
-  const node = findClosestNodeAt(file.ast.root, ref.location, file.adapter);
+  const node = findClosestNodeAt(file.ast.root, ref.location);
   const identity = node ? findEnclosingFunctionIdentity(node, file.adapter, file.file) : null;
   const functionName =
     identity == null

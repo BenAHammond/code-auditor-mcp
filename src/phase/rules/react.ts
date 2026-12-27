@@ -90,7 +90,7 @@ function perComponent(all: ComponentScanResult[], cfg: ReactAnalyzerConfig): Rea
   for (const sr of all) {
     const memoComponents = memoVisibleIn(sr, memoByFile, anywhere);
     for (const comp of sr.components ?? []) {
-      out.push(...analyzeComponent(comp, cfg, sr, { memoComponents }));
+      out.push(...analyzeComponent(comp, cfg, { memoComponents }));
     }
   }
   return out;

@@ -65,7 +65,7 @@ export interface LanguageVocabulary {
   /** The columns a raw SQL-template `.where` names (`${table.column}`); null when the call has no such predicate. */
   readonly whereTemplateColumns?: (callNode: ASTNode, sourceCode: string, adapter: LanguageAdapter) => string[] | null;
   /** The file's imports and export presence (readers/fileImports.ts). */
-  readonly fileImports?: (ast: AST, filePath: string, sourceCode: string, lang: string) => FileImportsFact;
+  readonly fileImports?: (ast: AST, filePath: string, sourceCode: string) => FileImportsFact;
   /** The packages a file imports (readers/packageImports.ts). */
   readonly packageImports?: (root: ASTNode, source: string) => PackageImport[];
   /** Type escapes (readers/typeEscapes.ts). */

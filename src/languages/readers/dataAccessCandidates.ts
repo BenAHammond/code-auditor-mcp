@@ -1486,7 +1486,7 @@ export function readQuerySqlEvidence(
     parameterizingTag: false,
     unprovenParts: unresolved.map((part) => ({
       text: part.text,
-      escaped: !!part.node && !!adapter.isEscapedInterpolation && adapter.isEscapedInterpolation(part.node, ast, sourceCode),
+      escaped: !!part.node && !!adapter.isEscapedInterpolation && adapter.isEscapedInterpolation(part.node, sourceCode),
     })),
     siblingConstants: siblingConstantsClearing(unresolved, ast, scan),
   };
@@ -1874,7 +1874,7 @@ function identifierBoundToPrepareOutsideLoop(
   // `stmts.decl.run(x)` is therefore the same hoisted-reuse signal as a local
   // `const stmt = db.prepare(…)` re-run. A handle parameter (`SqliteDatabase`,
   // `IndexHandle`, `any`) does not name a Statement type and keeps firing.
-  return scope !== loopNode && parameterBoundToStatementType(name, scope, adapter, sourceCode);
+  return scope !== loopNode && parameterBoundToStatementType(name, scope, adapter);
 }
 
 /**
@@ -1894,7 +1894,6 @@ export function parameterBoundToStatementType(
   name: string,
   fnNode: ASTNode,
   adapter: LanguageAdapter,
-  sourceCode: string,
 ): boolean {
   // The declared type, read structurally from the parameter (not by regex over
   // the whole parameter text, which split `x: StatementFactory` into a name/type
@@ -2356,7 +2355,6 @@ function isLlmCallNode(
 export function findEnclosingLoop(
   node: ASTNode,
   adapter: LanguageAdapter,
-  sourceCode: string,
 ): { loopNode: ASTNode; depth: number; loops: ASTNode[] } | null {
   let current: ASTNode | null = node;
   const foundLoops: ASTNode[] = [];
@@ -2371,7 +2369,7 @@ export function findEnclosingLoop(
     }
 
     // Check for iterator callbacks (.forEach, .map, .filter, etc.)
-    if (isIteratorCallback(parent, current, adapter, sourceCode)) {
+    if (isIteratorCallback(parent, current, adapter)) {
       foundLoops.push(parent);
     }
 
@@ -2407,7 +2405,6 @@ function isIteratorCallback(
   node: ASTNode,
   child: ASTNode,
   adapter: LanguageAdapter,
-  sourceCode: string,
 ): boolean {
   // A member call whose method is an iterator (`ids.map(…)`).
   const target = adapter.callTarget(node);
@@ -2684,7 +2681,7 @@ function stringSkeleton(node: ASTNode, adapter: LanguageAdapter): string {
 
 /** The SQL skeleton of a call's first argument (or of a template literal
  *  candidate itself), or null when it holds no string text. */
-function interpolatedSqlSkeleton(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
+function interpolatedSqlSkeleton(node: ASTNode, adapter: LanguageAdapter): string | null {
   const arg = adapter.callTarget(node) !== null ? adapter.callArguments(node)[0] : node;
   if (!arg) return null;
   const text = stringSkeleton(arg, adapter);
@@ -2755,7 +2752,7 @@ function buildDataAccessCallCandidate(
     builderVerb: builderWriteVerb(node, adapter, sourceCode),
     ormHasFilter: hasOrmFilterShape(node, adapter, sourceCode),
     querySql,
-    interpolatedSqlText: querySql.unprovenParts.length > 0 && syntax.interpolationSkeletons ? interpolatedSqlSkeleton(node, adapter, sourceCode) : null,
+    interpolatedSqlText: querySql.unprovenParts.length > 0 && syntax.interpolationSkeletons ? interpolatedSqlSkeleton(node, adapter) : null,
     arm4CalleeName: wrapperCalleeNameForTemplate(node, adapter, sourceCode),
     ...syntax.bindings(node, adapter),
   };
@@ -2844,7 +2841,7 @@ export function extractLoopQueryRawCandidates(
     if (isStatementConstructionOnly(node, adapter, sourceCode, scan.vendor)) continue;
     if (isSqlStringConstruction(node, adapter, sourceCode, scan.vendor)) continue;
 
-    const enclosing = findEnclosingLoop(node, adapter, sourceCode);
+    const enclosing = findEnclosingLoop(node, adapter);
     const repeating = enclosing && (adapter.repeatingLoops?.(node) ?? enclosing.loops);
     if (!repeating || repeating.length === 0) continue;
     const loopInfo = { loopNode: repeating[0], depth: repeating.length, loops: repeating };

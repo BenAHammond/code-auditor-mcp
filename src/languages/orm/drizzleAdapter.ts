@@ -50,7 +50,7 @@ export class DrizzleAdapter implements OrmAdapter {
     // per-file import check, keeps `Array.from(map)` and a library's own table
     // object (`usersSync` from `drizzle-orm/neon`) out.
     const references: OrmTableReference[] = [];
-    const renames = this.importRenames(ast, adapter, sourceCode);
+    const renames = this.importRenames(ast, adapter);
 
     // A chain's every call holds the same `.from(t)` text (`db.select().from(t)`
     // and its enclosing `.where(…)`), so one reference is kept per position.
@@ -203,7 +203,7 @@ export class DrizzleAdapter implements OrmAdapter {
 
   /** The file's renamed imports, local name → exported name
    *  (`import { organizations as organizationsTable }`). */
-  private importRenames(ast: AST, adapter: LanguageAdapter, sourceCode: string): Map<string, string> {
+  private importRenames(ast: AST, adapter: LanguageAdapter): Map<string, string> {
     const renames = new Map<string, string>();
     for (const imported of adapter.extractImports(ast)) {
       for (const s of imported.specifiers) {

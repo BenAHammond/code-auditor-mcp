@@ -480,7 +480,7 @@ export class DaemonCore extends EventEmitter {
 
   private startWatcher(): void {
     try {
-      this.watcher = watch(this.projectRoot, { recursive: true }, (eventType, filename) => {
+      this.watcher = watch(this.projectRoot, { recursive: true }, (_eventType, filename) => {
         if (!filename) return; // unknown change — R4 read-time check is the backstop
         const abs = path.join(this.projectRoot, filename.toString());
         // Ignore infra/non-source noise before it counts as activity or queues a

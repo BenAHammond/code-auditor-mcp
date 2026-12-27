@@ -770,7 +770,7 @@ export interface OptionalCapabilities {
    * @param ast - The full AST for scope traversal.
    * @param sourceCode - The source text.
    */
-  isEscapedInterpolation?(node: ASTNode, ast: AST, sourceCode: string): boolean;
+  isEscapedInterpolation?(node: ASTNode, sourceCode: string): boolean;
 }
 
 /** What drives a loop's repetition (see `describeLoop`). */

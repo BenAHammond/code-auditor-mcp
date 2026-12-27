@@ -365,7 +365,7 @@ describe('Spec 04 — Diff-Scoped Auditing', () => {
       // Modify the file
       await writeFile(filePath, helloFunc('greetModified'));
 
-      const modified = await db.detectModifiedFiles(dir);
+      const modified = await db.detectModifiedFiles();
       expect(modified).toContain(filePath);
     });
 
@@ -378,7 +378,7 @@ describe('Spec 04 — Diff-Scoped Auditing', () => {
 
       await db.detectChangedFunctions([filePath]);
 
-      const modified = await db.detectModifiedFiles(dir);
+      const modified = await db.detectModifiedFiles();
       expect(modified).toHaveLength(0);
     });
 
@@ -386,7 +386,7 @@ describe('Spec 04 — Diff-Scoped Auditing', () => {
       // An empty `functions` table means no baseline was ever indexed. That is
       // "the diff cannot be computed", not "nothing changed" — `undefined`, never
       // `[]`, so a caller can report the uncomputable diff instead of a clean run.
-      const modified = await db.detectModifiedFiles(dir);
+      const modified = await db.detectModifiedFiles();
       expect(modified).toBeUndefined();
     });
   });

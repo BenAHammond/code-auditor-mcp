@@ -44,7 +44,7 @@ export function readMarkupStyles(
   // markup files through the `style_unread_sources` index table.
   const unreadSources: UnreadStyleSourceFact[] = [];
   return [{
-    declarations: extractDeclarations(file.file, null as never, file.source, undefined, tailwindTokens, unreadSources),
+    declarations: extractDeclarations(file.file, file.source, undefined, tailwindTokens, unreadSources),
     tokens: [],
     classUsage: extractClassUsage(file.file, file.source),
     // Defined classes come from the CSS parser (not the regex selector scan),

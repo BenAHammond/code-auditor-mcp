@@ -159,8 +159,7 @@ export function validateFunctionMetadata(func: any): string | null {
  * @returns The registration result including any validation errors.
  */
 export async function registerFunctions(
-  functions: FunctionMetadata[],
-  options: { overwrite?: boolean } = {}
+  functions: FunctionMetadata[]
 ): Promise<RegisterResult> {
   const db = await getDatabase();
   

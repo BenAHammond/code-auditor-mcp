@@ -102,7 +102,7 @@ export class CodeMapGenerator {
     // Group functions by files and directories
     const fileMap = this.groupFunctionsByFile(functions);
     const fileGroups = options.groupByDirectory 
-      ? this.groupFilesByDirectory(fileMap, projectPath)
+      ? this.groupFilesByDirectory(fileMap)
       : [{ directory: '.', files: Object.values(fileMap), stats: this.calculateGroupStats(Object.values(fileMap)) }];
     
     // Analyze dependencies
@@ -405,7 +405,7 @@ export class CodeMapGenerator {
     return fileMap;
   }
 
-  private groupFilesByDirectory(fileMap: Record<string, FileMapInfo>, projectPath: string): FileGroup[] {
+  private groupFilesByDirectory(fileMap: Record<string, FileMapInfo>): FileGroup[] {
     const groups: Record<string, FileGroup> = {};
     
     for (const file of Object.values(fileMap)) {
@@ -526,7 +526,7 @@ export class CodeMapGenerator {
     // Files section (chunked by directory if large)
     if (fullMap.fileGroups.length <= 20) {
       sections.files = {
-        text: this.formatFilesSection(fullMap.fileGroups, options),
+        text: this.formatFilesSection(fullMap.fileGroups),
         description: "Complete file structure and functions",
         metadata: { fileCount: fullMap.fileGroups.reduce((sum, g) => sum + g.files.length, 0) }
       };
@@ -537,7 +537,7 @@ export class CodeMapGenerator {
         const chunk = fullMap.fileGroups.slice(i, i + chunkSize);
         const chunkNum = Math.floor(i / chunkSize) + 1;
         sections[`files_${chunkNum}`] = {
-          text: this.formatFilesSection(chunk, options),
+          text: this.formatFilesSection(chunk),
           description: `Files section ${chunkNum} (${chunk.length} directories)`,
           metadata: { chunk: chunkNum, fileCount: chunk.reduce((sum, g) => sum + g.files.length, 0) }
         };
@@ -647,7 +647,7 @@ export class CodeMapGenerator {
     if (overview.length <= maxLength) {
       // Add a sample of files if we have room
       const remainingSpace = maxLength - overview.length - 50; // Leave some buffer
-      const filesSample = this.formatFilesSection(fullMap.fileGroups.slice(0, 2), {});
+      const filesSample = this.formatFilesSection(fullMap.fileGroups.slice(0, 2));
       const truncatedFiles = filesSample.length > remainingSpace 
         ? filesSample.substring(0, remainingSpace) + '...\n\n[Use code_map.get to see complete file listing]'
         : filesSample;
@@ -665,7 +665,7 @@ export class CodeMapGenerator {
     return `📖 CODEBASE OVERVIEW\n\n🎯 STRUCTURE\nFiles: ${stats.totalFiles} | Functions: ${stats.totalFunctions} | Components: ${stats.totalComponents}\nAvg Complexity: ${stats.averageComplexity.toFixed(1)} | High Complexity: ${stats.highComplexityCount} functions\n${stats.documentationCoverage !== undefined ? `Documentation Coverage: ${stats.documentationCoverage}%` : ''}\nLast indexed: ${stats.lastIndexed ? this.formatTimeAgo(stats.lastIndexed) : 'never'}\n`;
   }
 
-  private formatFilesSection(fileGroups: FileGroup[], options: CodeMapOptions): string {
+  private formatFilesSection(fileGroups: FileGroup[]): string {
     // Use existing formatAsText logic but for files section only
     const result = [];
     result.push('📁 FILES & FUNCTIONS\n');

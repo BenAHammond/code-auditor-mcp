@@ -104,7 +104,7 @@ export class LspFace {
       this.core.markActivity?.();
       this.publishDiagnostics();
     });
-    this.documents.onDidSave((e) => {
+    this.documents.onDidSave(() => {
       this.core.markActivity?.();
       this.publishDiagnostics();
     });

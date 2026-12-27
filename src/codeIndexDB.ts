@@ -996,7 +996,7 @@ export class CodeIndexDB {
    * @returns The modified file paths, or `undefined` when there is no baseline
    *   to diff against (an empty `functions` table).
    */
-  async detectModifiedFiles(projectRoot: string, candidates: readonly string[] = []): Promise<string[] | undefined> {
+  async detectModifiedFiles( candidates: readonly string[] = []): Promise<string[] | undefined> {
     this.ensureInitialized();
 
     const files = this.db.prepare(

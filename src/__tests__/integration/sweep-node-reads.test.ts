@@ -183,7 +183,7 @@ describe('sweep — node reads (red)', () => {
     const src = 'function f(x: StatementFactory) { return x; }';
     const { adapter } = parseSrc('/f.ts', src);
     const fn = firstOfType('/f.ts', src, 'function_declaration');
-    expect(parameterBoundToStatementType('x', fn, adapter, src)).toBe(false);
+    expect(parameterBoundToStatementType('x', fn, adapter)).toBe(false);
   });
 
   it('#10 — isSafeDynamicPart reads the call node, not text startsWith', () => {

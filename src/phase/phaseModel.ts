@@ -74,7 +74,7 @@ import { onAddedLine } from '../editLines.js';
  */
 export function tailwindThemeFragment(projectRoot: string): StyleDeclarationsFile | null {
   const config = loadTailwindConfig(projectRoot);
-  const tokens = tokensToStyleTokens(config, projectRoot);
+  const tokens = tokensToStyleTokens(config);
   if (tokens.length === 0) return null;
   const configProject = config.configPath ? projectRootOf(config.configPath) : null;
   return { declarations: [], tokens, classUsage: [], definedClasses: [], unreadSources: [], projectRoot: configProject };

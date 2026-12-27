@@ -150,7 +150,7 @@ export function detectLeftovers(facts: readonly LeftoverFact[]): Finding[] {
  * @returns The findings.
  */
 export function detectStubBodies(facts: readonly StubBodyFact[]): Finding[] {
-  return withKindSymbols(facts).map(([f, at, construct]): Finding => {
+  return withKindSymbols(facts).map(([f, at]): Finding => {
     if (f.kind === 'stub-body') {
       return { ruleId: 'stub-body', severity: 'high', message: `Stub body: \`${f.construct.slice(f.kind.length + 1)}\` only throws "not implemented"; a caller reaches a placeholder at run time.`, suggestion: FIX.stubBody, ...at };
     }

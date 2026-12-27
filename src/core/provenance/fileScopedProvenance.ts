@@ -32,13 +32,13 @@ import type { ExpressionDescriptor, PropagationRule, ClassCall } from '../../fac
 // ─── Compile-time residue check ──────────────────────────────────────────────
 //
 // The descriptor is closed. `Exclude<kind, _HandledDescriptorKind>` is `'unproven'`
-// only when every *structured* shape has a classify arm; the `const … = true`
-// assignment fails the build the moment a structured kind is added to the union
+// only when every *structured* shape has a classify arm; the `true satisfies …`
+// check fails the build the moment a structured kind is added to the union
 // without one. Same idiom as `handleIdentification.ts` / `phase/seeded-defects.ts`.
 
 type _HandledDescriptorKind = 'await' | 'new' | 'call' | 'identifier' | 'member';
 type _UnhandledDescriptorKind = Exclude<ExpressionDescriptor['kind'], _HandledDescriptorKind>;
-const _residueIsOnlyUnproven: _UnhandledDescriptorKind extends 'unproven' ? true : never = true;
+true satisfies _UnhandledDescriptorKind extends 'unproven' ? true : never;
 
 // @ts-expect-error — a structured kind lacking a classify arm would widen this to a non-never type
 const _missingDescriptorArm: Exclude<_UnhandledDescriptorKind, 'unproven'> = 'unproven';

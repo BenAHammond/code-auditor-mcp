@@ -193,8 +193,7 @@ function describeGoValue(raw: RawNode, depth = 4): GoValueDescriptor {
  *  are optional: only the extraction half (`buildGoImportMap` / `buildGoBindingEnv`)
  *  needs them — the classifier (`classifyGoRootIdentifier` / `classifyGoTypeText` /
  *  `classifyGoValue`) is a pure function of the serializable maps, so
- *  {@link classifyGoBindings} (the corpus-side, no-AST arm of
- *  `buildGoWithinFileProvenance`) builds an env without them. */
+ *  {@link classifyGoBindings} (the no-AST arm) builds an env without them. */
 export type GoResolutionEnv = PackageResolutionEnv;
 
 /** The node types that open a Go function scope. */
@@ -312,7 +311,6 @@ export function rawImportMap(root: RawNode): Map<string, string> {
 export function buildGoBindingEnv(
   ast: AST,
   adapter: LanguageAdapter,
-  sourceCode: string,
 ): Map<string, GoBinding> {
   const bindings = new Map<string, GoBinding>();
   const imports = buildGoImportMap(ast, adapter);
@@ -1117,32 +1115,7 @@ export function describeGoUnprovenCause(root: string, env: GoResolutionEnv): str
 // ── Within-file provenance ───────────────────────────────────────────────────
 
 /**
- * The Go within-file provenance: seed DB package names (`sql` for
- * `database/sql`) plus every binding whose type/value resolves to a DB handle.
- * `packageBindings` (optional) carries package-scope declarations from *other*
- * files in the same package, so `router := New()` resolves `New`'s return type
- * (`*Engine` → not-a-handle) instead of falling back to `unproven`.
- *
- * @param ast the parsed Go file AST
- * @param adapter the language adapter used to walk nodes
- * @param sourceCode the file source text for reading node text
- * @param packageBindings package-scope declarations from sibling files (optional)
- * @returns the name → provenance-evidence map of DB handles resolved in this file
- */
-function buildGoWithinFileProvenance(
-  ast: AST,
-  adapter: LanguageAdapter,
-  sourceCode: string,
-  packageBindings?: ReadonlyMap<string, GoBinding>,
-): Map<string, ProvenanceEvidence> {
-  const imports = buildGoImportMap(ast, adapter);
-  const bindings = buildGoBindingEnv(ast, adapter, sourceCode);
-  return classifyGoBindings(imports, bindings, packageBindings);
-}
-
-/**
- * The corpus-side, no-AST arm of {@link buildGoWithinFileProvenance}: seed DB
- * package names then classify every binding against the (already-extracted)
+ * Go within-file provenance without the AST: seed DB package names, then classify every binding against the (already-extracted)
  * imports + bindings + package-scope declarations. This is the functional
  * half — it reads only the serializable maps, so the receiver-provenance corpus
  * producer (Spec 70 Item 4) can finalize a Go file's within-file provenance once

@@ -146,7 +146,7 @@ export const GO_DATA_ACCESS: DataAccessSyntax = {
   // Go receivers resolve through the package's bindings and imports.
   packageEnv: (ast, adapter, sourceCode, provenance) => ({
     provenance,
-    bindings: buildGoBindingEnv(ast, adapter, sourceCode),
+    bindings: buildGoBindingEnv(ast, adapter),
     imports: buildGoImportMap(ast, adapter),
     adapter,
     sourceCode,

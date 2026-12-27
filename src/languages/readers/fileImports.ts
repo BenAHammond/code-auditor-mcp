@@ -33,16 +33,11 @@ import { vocabularyOf } from '../vocabulary.js';
 
 
 /**
- * Extract one file's `file-imports` fact. `hasExports` for Go is the
- * capitalized-top-level-name check the legacy visitor derived from the
- * extracted entities (Go has no `export` keyword); the entity extraction is
- * re-used verbatim so the definition of "public" cannot drift from the
- * `cross-language-entities` producer. §6 collapses this to a single parse.
+ * Extract one file's `file-imports` fact through its language's reader.
  *
  * @param ast - The parsed file's AST to walk for imports and export presence.
- * @param filePath - The file's path (used for the Go entity extraction and the fact).
- * @param sourceCode - The file's source text (for node text and Go entities).
- * @param lang - The file's language key (handed to the language's reader).
+ * @param filePath - The file's path (recorded on the fact).
+ * @param sourceCode - The file's source text.
  * @param adapter - The file's language adapter, whose vocabulary reads the imports.
  * @returns The file's imports, export presence, and unresolved dynamic imports.
  */
@@ -50,8 +45,7 @@ export function extractFileImports(
   ast: AST,
   filePath: string,
   sourceCode: string,
-  lang: string,
   adapter: LanguageAdapter,
 ): FileImportsFact {
-  return vocabularyOf(adapter, 'fileImports')(ast, filePath, sourceCode, lang);
+  return vocabularyOf(adapter, 'fileImports')(ast, filePath, sourceCode);
 }

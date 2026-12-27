@@ -1075,10 +1075,10 @@ export const PROJECT_FILE_CONFIG_KEYS = [
 
 // Compile-time proof the array covers the type exhaustively. Removing a key
 // from the array (or adding one to the interface without adding it here)
-// changes `_MissingKey` to a non-`never` type, so `_exhaustive` fails to
-// assign `true` and `tsc --noEmit` fails.
+// changes `_MissingKey` to a non-`never` type, so `true` no longer satisfies
+// the check and `tsc --noEmit` fails.
 type _MissingKey = Exclude<keyof ProjectFileConfig, typeof PROJECT_FILE_CONFIG_KEYS[number]>;
-const _exhaustive: _MissingKey extends never ? true : never = true;
+true satisfies _MissingKey extends never ? true : never;
 
 /**
  * Spec 50 R5 — daemon lifecycle config.

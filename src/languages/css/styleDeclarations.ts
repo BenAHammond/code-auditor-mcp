@@ -7,7 +7,7 @@
  */
 
 import { walkASTNodes } from '../astWalk.js';
-import type { AST, LanguageAdapter, ASTNode } from '../types.js';
+import type { AST, ASTNode } from '../types.js';
 import type { NormalizedDeclaration, StyleMechanism, UnreadStyleSource, TailwindThemeTokens } from '../../facts/styles.js';
 import { normalizeValue, expandShorthand } from '../../core/cssValues.js';
 import { expandUtility } from './tailwindExpander.js';
@@ -33,7 +33,6 @@ import { STYLE_MARKUP_EXTENSIONS, getSourceExtensions } from '../../utils/fileDi
  */
 export function extractDeclarations(
   filePath: string,
-  adapter: LanguageAdapter,
   sourceCode: string,
   ast?: AST,
   tailwindTokens?: TailwindThemeTokens,
@@ -64,7 +63,7 @@ export function extractDeclarations(
     case '.cts':
     case '.mjs':
     case '.cjs':
-      return extractFromTypeScript(filePath, adapter, sourceCode, ast, tailwindTokens);
+      return extractFromTypeScript(filePath, sourceCode, ast, tailwindTokens);
     default:
       // Not a style-bearing extension. Known source (`.css`/`.scss` — handled by
       // the AST pipeline — plus JSON/Go/SQL/TOML/Prisma owned by other analyzers)
@@ -411,7 +410,6 @@ export function extractDeclarationsFromBlock(
 
 function extractFromTypeScript(
   filePath: string,
-  adapter: LanguageAdapter,
   sourceCode: string,
   ast?: AST,
   tailwindTokens?: TailwindThemeTokens,

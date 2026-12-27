@@ -79,7 +79,7 @@ function collectInjectionMatch(ctx: InjectionCheckContext, match: RegExpExecArra
   const location = offsetToLocation(sourceCode, match.index, { line: 1, column: 1 });
 
   // Find enclosing function from the AST at this position
-  const node = findClosestNodeAt(ast.root, location, adapter);
+  const node = findClosestNodeAt(ast.root, location);
   // `query(` written inside a string or comment (a doc sample, a help text) is
   // text, not a call: nothing is concatenated at run time.
   if (isInsideText(node, adapter)) return null;
@@ -346,8 +346,7 @@ export function countSqlKeywordOccurrences(text: string): number {
  */
 export function findClosestNodeAt(
   root: ASTNode,
-  location: { line: number; column: number },
-  adapter: LanguageAdapter
+  location: { line: number; column: number }
 ): ASTNode | null {
   let best: ASTNode | null = null;
   let bestDepth = -1;

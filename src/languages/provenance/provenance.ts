@@ -316,7 +316,6 @@ export function buildProvenanceContext(
  */
 function buildRootEnv(
   adapter: LanguageAdapter,
-  sourceCode: string,
   provenance: ReadonlyMap<string, ProvenanceEvidence>,
   bindings: ReadonlyMap<string, Binding>,
   interfaceFields?: ReadonlyMap<string, ReadonlyMap<string, string>>,
@@ -359,7 +358,6 @@ export function collectDbActivity(
 
   const env = buildRootEnv(
     adapter,
-    sourceCode,
     dbProvenanced,
     buildBindingEnv(ast, adapter, sourceCode),
     extractInterfaceFields(ast, adapter, sourceCode),

@@ -42,7 +42,7 @@ export function readSourceStyles(
   tailwindTokens: TailwindThemeTokens | undefined,
 ): StyleDeclarationsFile[] {
   return [{
-    declarations: extractDeclarations(file.file, file.adapter, file.source, file.ast, tailwindTokens),
+    declarations: extractDeclarations(file.file, file.source, file.ast, tailwindTokens),
     tokens: [],
     classUsage: extractClassUsage(file.file, file.source),
     // TS/JS source carries its defined classes in `definedClasses`, harvested by

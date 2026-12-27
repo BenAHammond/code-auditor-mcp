@@ -112,7 +112,6 @@ export function loadTailwindConfig(projectRoot: string): TailwindConfigResult {
  */
 export function tokensToStyleTokens(
   result: TailwindConfigResult,
-  projectRoot: string,
 ): StyleToken[] {
   const tokens: StyleToken[] = [];
   const configPath = result.configPath ?? 'built-in defaults';

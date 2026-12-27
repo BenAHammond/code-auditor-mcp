@@ -75,7 +75,6 @@ function exposesSomething(node: ASTNode): boolean {
 /** The re-homed `ClFileInfo` walk: imports, export presence, unresolved dynamics. */
 function collectFileInfo(
   root: ASTNode,
-  lang: string,
   sourceCode: string,
 ): { imports: string[]; hasExports: boolean; unresolvedDynamicImports: Array<{ line: number; expression: string }> } {
   const imports = new Set<string>();
@@ -208,11 +207,10 @@ function collectValueImports(root: RawNode): { valueImports: NonNullable<FileImp
  * @param ast - The parsed file.
  * @param filePath - The file's path.
  * @param sourceCode - The file's source text.
- * @param lang - The file's language key (typescript, tsx, javascript, jsx).
  * @returns The fact.
  */
-export function tsFileImports(ast: AST, filePath: string, sourceCode: string, lang: string): FileImportsFact {
-  const info = collectFileInfo(ast.root, lang, sourceCode);
+export function tsFileImports(ast: AST, filePath: string, sourceCode: string): FileImportsFact {
+  const info = collectFileInfo(ast.root, sourceCode);
   return {
     file: filePath,
     imports: info.imports,

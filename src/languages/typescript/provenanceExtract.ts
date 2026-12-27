@@ -274,7 +274,7 @@ export const WRAPPER_CLASS_TYPES = new Set([
  * @param adapter - The language adapter that reads children.
  * @returns The class's own call and `new` expressions, in walk order.
  */
-export function collectClassCallExpressions(cls: ASTNode, adapter: LanguageAdapter): ASTNode[] {
+export function collectClassCallExpressions(cls: ASTNode): ASTNode[] {
   const expressions: ASTNode[] = [];
   const NESTED_SKIP = new Set([
     'class_declaration',
@@ -304,7 +304,7 @@ export function collectClassCallExpressions(cls: ASTNode, adapter: LanguageAdapt
  * @param adapter - The language adapter that reads children.
  * @returns The function's own call expressions, in walk order.
  */
-export function collectOwnCallExpressions(fn: ASTNode, adapter: LanguageAdapter): ASTNode[] {
+export function collectOwnCallExpressions(fn: ASTNode): ASTNode[] {
   const calls: ASTNode[] = [];
   walkASTNodes(fn, (child) => {
     if (child === fn) return;
@@ -328,7 +328,7 @@ export function collectOwnCallExpressions(fn: ASTNode, adapter: LanguageAdapter)
  */
 export function describeOwnCalls(fn: ASTNode, adapter: LanguageAdapter, sourceCode: string): OwnCall[] {
   const params = isBareCallableFunction(fn) ? functionParameterNames(fn, adapter, sourceCode) : [];
-  return collectOwnCallExpressions(fn, adapter).map((call) => {
+  return collectOwnCallExpressions(fn).map((call) => {
     const callee = getCallExpressionCallee(call, adapter);
     const sqlParam = params.length > 0 ? handleSinkParam(call, params, adapter, sourceCode) : null;
     return {
@@ -544,7 +544,7 @@ export function wrapperSqlParams(fn: ASTNode, adapter: LanguageAdapter, sourceCo
       if (keyText === 'sql' && value?.type === 'identifier') credit(adapter.getNodeText(value, sourceCode));
     }
   });
-  for (const call of collectOwnCallExpressions(fn, adapter)) {
+  for (const call of collectOwnCallExpressions(fn)) {
     if (!isD1RestCall(call, adapter, sourceCode)) continue;
     for (const arg of adapter.callArguments(call).slice(1)) visit(arg);
   }
@@ -791,7 +791,7 @@ export function extractTsWithinFileProvenance(
   for (const cls of classNodes) {
     const name = adapter.getNodeName(cls);
     if (!name) continue;
-    const classCalls: ClassCall[] = collectClassCallExpressions(cls, adapter).map((expr) => {
+    const classCalls: ClassCall[] = collectClassCallExpressions(cls).map((expr) => {
       if (adapter.constructedType(expr)) {
         return { kind: 'new', ctorName: constructedName(expr, adapter, sourceCode) };
       }

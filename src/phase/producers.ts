@@ -95,7 +95,6 @@ import { extractDynamicSql } from '../languages/readers/dynamicSql.js';
 import { extractSchemaUsageCandidates } from '../languages/readers/schemaUsageCandidates.js';
 import { extractSchemaCode } from './schemaCode.js';
 import { extractSchemaObjects } from './schemaObjects.js';
-import { getLanguageFromPath } from '../utils/fileDiscovery.js';
 import { projectRootOf } from '../utils/installedPackage.js';
 import { extractEnvSecretCandidates, countEnvAssignments } from './envCandidates.js';
 import { mineConventionsFromFunctionIndex } from './conventionMining.js';
@@ -259,7 +258,7 @@ const KIND_DEFAULTS: { readonly [K in FileFactKind]?: KindDefault<K> } = {
   },
   'code-block': { read: extractCodeBlocks },
   'json-document': { none: SINGLE_OBJECT },
-  'file-imports': { read: (f) => [extractFileImports(f.ast, f.file, f.source, getLanguageFromPath(f.file), f.adapter)], measured: measuredFileImports },
+  'file-imports': { read: (f) => [extractFileImports(f.ast, f.file, f.source, f.adapter)], measured: measuredFileImports },
   'floating-calls': { none: noOracle('emits only bare call statements of a local async function or an imported binding; most statements are not, so no node count bounds the emitted count from below') },
   'mocked-subjects': { none: noOracle('emits only mocks whose path resolves to the test file\'s own subject; most mocks are of other modules, so no node count bounds the emitted count from below') },
   'conditional-assertions': { none: noOracle('emits only assertions under a guard inside a test body; most assertions are not, so no node count bounds the emitted count from below') },

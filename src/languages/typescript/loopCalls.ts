@@ -49,7 +49,7 @@ export function extractLoopCallSites(ast: AST, adapter: LanguageAdapter, sourceC
   for (const node of adapter.findNodes(ast, { custom: (n) => adapter.callTarget(n) !== null })) {
     const callee = node.children?.[0];
     if (!callee || (!adapter.isIdentifier(callee) && adapter.memberAccess(callee) === null)) continue;
-    const enclosing = findEnclosingLoop(node, adapter, sourceCode);
+    const enclosing = findEnclosingLoop(node, adapter);
     if (!enclosing) continue;
     const passes = loopPasses(node, enclosing.loops, adapter, sourceCode);
     if (!repeatsPerItem(passes, false)) continue;

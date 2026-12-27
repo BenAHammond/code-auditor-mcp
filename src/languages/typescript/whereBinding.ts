@@ -100,8 +100,6 @@ function isPushCall(
 /** First argument of a call (the pushed element), skipping the `,` separator. */
 function firstArgument(
   callNode: ASTNode,
-  sourceCode: string,
-  adapter: LanguageAdapter,
 ): ASTNode | null {
   const args = (callNode.children ?? []).find((c) => c.type === 'arguments');
   if (!args) return null;
@@ -197,7 +195,7 @@ function wherePredicateIdentifier(node: ASTNode, sourceCode: string, adapter: La
     const member = (n.children ?? []).find((c) => c.type === 'member_expression');
     const property = member && (member.children ?? []).find((c) => c.type === 'property_identifier');
     if (!property || textOf(property, sourceCode, adapter) !== 'where') return;
-    const arg = firstArgument(n, sourceCode, adapter);
+    const arg = firstArgument(n);
     if (arg?.type === 'identifier') name = textOf(arg, sourceCode, adapter);
   });
   return name;
@@ -228,7 +226,7 @@ function arrayBindingElements(fn: ASTNode, name: string, anchor: ASTNode, source
   }
   for (const push of collectWithin(fn, (n) => isPushCall(n, name, sourceCode, adapter))) {
     if (push.range[1] > anchor.range[0]) continue; // pushed after the query ran
-    const arg = firstArgument(push, sourceCode, adapter);
+    const arg = firstArgument(push);
     if (!arg) continue;
     const gate = gateInfo(push, fn, sourceCode, adapter);
     elements.push({ text: textOf(arg, sourceCode, adapter).trim(), allPaths: !gate.gated, branch: gate.gated ? gate.branch : undefined });
@@ -339,7 +337,7 @@ export function whereTemplateColumns(callNode: ASTNode, sourceCode: string, adap
   walk(callNode, (n) => {
     if (n.type !== 'call_expression') return;
     const method = calledMethod(n, sourceCode, adapter);
-    const arg = firstArgument(n, sourceCode, adapter);
+    const arg = firstArgument(n);
     if (method !== null && TABLE_ARGUMENT_METHODS.has(method) && arg?.type === 'identifier') {
       tables.add(textOf(arg, sourceCode, adapter));
     }

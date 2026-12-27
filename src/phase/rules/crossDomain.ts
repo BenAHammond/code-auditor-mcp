@@ -978,7 +978,7 @@ function percentRanks(scores: readonly number[]): number[] {
 
 /** The `COALESCE(hs.score, 0.0)` risk-score map over the `call-graph` identity,
  *  for `hs.type = 'function'` (legacy LEFT JOIN key `file_path || ':' || name`). */
-function functionRiskScores(graph: CallGraphFact, hotspot: readonly HotspotFact[]): Map<string, number> {
+function functionRiskScores( hotspot: readonly HotspotFact[]): Map<string, number> {
   const byTarget = new Map<string, number>();
   for (const h of hotspot) {
     if (h.type === 'function') byTarget.set(h.target, h.score);
@@ -995,7 +995,7 @@ function queryHighRiskFunctionsFact(
   topRiskDecile: number,
   testIds: ReadonlySet<number>,
 ): HighRiskFn[] {
-  const byTarget = functionRiskScores(graph, hotspot);
+  const byTarget = functionRiskScores( hotspot);
   const exported = graph.functions.filter((f) => f.isExported && !testIds.has(f.id));
   const riskScores = exported.map((f) => byTarget.get(`${f.filePath}:${f.name}`) ?? 0.0);
   const pcts = percentRanks(riskScores);
@@ -1026,7 +1026,7 @@ function getUntestedTopDecileFact(
   topRiskDecile: number,
   testIds: ReadonlySet<number>,
 ): UntestedFn[] {
-  const byTarget = functionRiskScores(graph, hotspot);
+  const byTarget = functionRiskScores( hotspot);
   const exported = graph.functions.filter((f) => f.isExported && !testIds.has(f.id));
   const riskScores = exported.map((f) => byTarget.get(`${f.filePath}:${f.name}`) ?? 0.0);
   const pcts = percentRanks(riskScores);

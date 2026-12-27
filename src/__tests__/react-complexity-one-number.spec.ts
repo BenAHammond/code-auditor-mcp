@@ -85,7 +85,7 @@ describe('a lowercase helper that returns JSX is not a component', () => {
       const content = [`export function ${name}(v) {`, ...ifs, '  return <i />;', '}', ''].join('\n');
       const adapter = LanguageRegistry.getInstance().getAdapterForFile('src/cells.tsx');
       const scan = scanParsedFile(await adapter.parse('src/cells.tsx', content), content, 'src/cells.tsx', { includeTests: true, includeStories: true, extractHooks: true, extractProps: true, detectComplexity: true, extractImports: true });
-      return scan.components.flatMap((c) => analyzeComponent(c, cfg, scan))
+      return scan.components.flatMap((c) => analyzeComponent(c, cfg))
         .filter((v) => v.rule === 'missing-props' || /memoiz/i.test(v.message)).map((v) => v.rule).sort();
     };
     expect(await wholeComponentRules('renderCell')).toEqual([]);

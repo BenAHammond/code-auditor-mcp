@@ -798,7 +798,7 @@ export class ToolHandlers {
    * @param args - The tool arguments (currently unused).
    * @returns The schemas and aggregate stats, or an error object.
    */
-  static async handleListSchemas(args: any): Promise<any> {
+  static async handleListSchemas(): Promise<any> {
     try {
       const db = CodeIndexDB.getInstance();
       await db.initialize();

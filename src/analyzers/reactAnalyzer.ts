@@ -55,7 +55,6 @@ export interface ReactCorpusContext {
 export function analyzeComponent(
   component: ComponentMetadata,
   config: ReactAnalyzerConfig,
-  scanResult: ComponentScanResult,
   corpus: ReactCorpusContext = {},
 ): ReactViolation[] {
   const violations: ReactViolation[] = [];

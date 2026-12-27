@@ -110,7 +110,6 @@ export function detectExportForm(
  * paths that don't have AST data available yet).
  */
 function _detectExportFormFromSource(
-  filePath: string,
   functionName: string,
   sourceCode: string,
 ): 'default' | 'named' | null {
@@ -543,7 +542,7 @@ function mineExportShape(
           continue;
         }
       }
-      form = _detectExportFormFromSource(fullPath, row.name, content);
+      form = _detectExportFormFromSource( row.name, content);
     }
     if (!form) continue;
 

@@ -826,7 +826,7 @@ program
         if (daemon.mode === 'ready') {
           const diag = await readDaemonDiagnostics(daemon.socketPath, resolvedPaths);
           if (diag && diag.status === 'ready' && diag.staleFiles.length === 0) {
-            result = await buildChangedResultFromDiagnostics(diag.diagnostics, projectRoot);
+            result = await buildChangedResultFromDiagnostics(diag.diagnostics);
           } else if (hookMode) {
             // A just-edited file whose re-audit hasn't landed is not trustworthy from
             // cache. Report nothing; the finding arrives on the next edit.
@@ -1111,7 +1111,7 @@ function printCountSummary(
  * gate/output logic below stays identical to the in-process path. The blocking
  * set is the fixed all-three set (Spec 54 R3) — there is no config to read.
  */
-async function buildChangedResultFromDiagnostics(violations: any[], projectRoot: string): Promise<any> {
+async function buildChangedResultFromDiagnostics(violations: any[]): Promise<any> {
   const analyzerResults: Record<string, any> = {};
   const byAnalyzer: Record<string, { violations: number }> = {};
   let totalViolations = 0;

@@ -118,8 +118,7 @@ function parseListTaskOptions(
  */
 async function handleFromAudit(
   args: Record<string, unknown>,
-  db: CodeIndexDB,
-  options?: { signal?: AbortSignal }
+  db: CodeIndexDB
 ): Promise<Record<string, unknown>> {
   const { fingerprint: computeFingerprint, buildFingerprintInput } = await import(
     '../fingerprint.js'
@@ -454,7 +453,7 @@ export async function handleProjectTasks(
         if (options?.signal?.aborted) {
           throw new Error(TASKS_REQUEST_ABORTED);
         }
-        return handleFromAudit(args, db, options);
+        return handleFromAudit(args, db);
       }
       default:
         return {

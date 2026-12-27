@@ -157,7 +157,7 @@ function discardedExpression(statement: ASTNode, source: string): ASTNode | unde
 }
 
 /** The call a `const x = [await] call(…)` declarator binds, with the bound name. */
-function boundCall(declarator: ASTNode, source: string): { name: ASTNode; call: ASTNode } | undefined {
+function boundCall(declarator: ASTNode): { name: ASTNode; call: ASTNode } | undefined {
   const name = declarator.children?.[0];
   let value = declarator.children?.[declarator.children.length - 1];
   if (!name || name.type !== 'identifier' || !value || value === name) return undefined;
@@ -198,7 +198,7 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
           if (e) discarded.add(e);
         }
         if (n.type === 'variable_declarator') {
-          const b = boundCall(n, source);
+          const b = boundCall(n);
           if (b) bindings.push(b);
         }
         if (n.type === 'identifier') {

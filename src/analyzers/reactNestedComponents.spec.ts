@@ -19,7 +19,7 @@ async function findings(source: string): Promise<Array<[string | undefined, stri
   const adapter = LanguageRegistry.getInstance().getAdapterForFile('src/Outer.tsx');
   const ast = await adapter.parse('src/Outer.tsx', source);
   const scan = scanParsedFile(ast, source, 'src/Outer.tsx', { includeTests: true, includeStories: true, extractHooks: true, extractProps: true, detectComplexity: true, extractImports: true });
-  return scan.components.flatMap((c) => analyzeComponent(c, DEFAULT_REACT_CONFIG, scan).map((v) => [v.componentName, v.rule, v.line] as [string | undefined, string, number | undefined]));
+  return scan.components.flatMap((c) => analyzeComponent(c, DEFAULT_REACT_CONFIG).map((v) => [v.componentName, v.rule, v.line] as [string | undefined, string, number | undefined]));
 }
 
 describe('react — elements of a nested render helper', () => {

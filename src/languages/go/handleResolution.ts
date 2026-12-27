@@ -46,12 +46,12 @@ export const goResolution: ResolutionImplementation = {
           : disposition,
     };
   },
-  extract(ast, adapter, sourceCode) {
+  extract(ast, adapter) {
     return {
       kind: 'package-scoped',
       projection: {
         imports: buildGoImportMap(ast, adapter),
-        bindings: buildGoBindingEnv(ast, adapter, sourceCode),
+        bindings: buildGoBindingEnv(ast, adapter),
       },
     };
   },

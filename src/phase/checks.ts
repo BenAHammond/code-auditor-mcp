@@ -40,17 +40,17 @@ import type { ConsumedFactKind } from './consumed.js';
 
 // ── 1. Residue #1 — every fact kind has a producer ──────────────────────────
 type _Unproduced = Exclude<FactKind, ProducedFactKind>;
-const _allProduced: _Unproduced extends never ? true : never = true;
+true satisfies _Unproduced extends never ? true : never;
 
 // ── 2. Residue #2 — every produced kind is consumed ─────────────────────────
 type _Unconsumed = Exclude<ProducedFactKind, ConsumedFactKind>;
-const _allConsumed: _Unconsumed extends never ? true : never = true;
+true satisfies _Unconsumed extends never ? true : never;
 
 // ── 3. Serializability — no fact kind carries a method ──────────────────────
 type _FactsSerializable = {
   [K in FactKind]: FactShapes[K] extends Serializable ? true : never;
 };
-const _allSerializable: _FactsSerializable[FactKind] = true as const;
+true satisfies _FactsSerializable[FactKind];
 
 // ── 4. Single producer — PRODUCERS + CORPUS_PRODUCERS are exhaustive ────────
 // Enforced by `assembleProducers` (typed `ProducerMap`, a duplicate (kind,
@@ -62,10 +62,10 @@ const _allSerializable: _FactsSerializable[FactKind] = true as const;
 // across the boundary: a kind could sit in both, which is two producers for one
 // kind. The intersection of the two key sets must be empty.
 type _OverlappingKinds = keyof typeof PRODUCERS & keyof typeof CORPUS_PRODUCERS;
-const _mapsDisjoint: _OverlappingKinds extends never ? true : never = true;
+true satisfies _OverlappingKinds extends never ? true : never;
 
-// The `const` values above are the check: each is type-checked by `tsc` when
-// this file is compiled, and a regressed invariant turns the assignment's type
-// into `never` so `= true` fails the build. Nothing imports this module — it is
+// The `satisfies` statements above are the check: each is type-checked by `tsc`
+// when this file is compiled, and a regressed invariant turns its type into
+// `never`, so `true satisfies never` fails the build. Nothing imports this module — it is
 // a compile-time-only guard (like `seeded-defects.ts`), in `include: src/**/*`,
 // so `tsc --noEmit` reaches it regardless of the import graph.

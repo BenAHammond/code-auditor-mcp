@@ -101,7 +101,7 @@ export async function readProjectLintThresholds(
   let loaded: unknown;
   let diagnostic: CoverageDiagnostic | undefined;
   try {
-    const result = await loadConfigModule(configPath, projectRoot);
+    const result = await loadConfigModule(configPath);
     loaded = result.value;
     diagnostic = result.diagnostic;
   } catch {
@@ -206,7 +206,6 @@ function configKind(configPath: string): 'flat' | 'legacy' {
  */
 async function loadConfigModule(
   configPath: string,
-  projectRoot: string,
 ): Promise<{ value: unknown | null; diagnostic?: CoverageDiagnostic }> {
   const ext = extname(configPath);
 

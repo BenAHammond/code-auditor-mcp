@@ -436,7 +436,7 @@ async function resolveDiscoveryScope(
         const inScope = new Set((await discoverProjectFiles({ ...mergedOptions, explicitFiles: undefined })).files);
         candidates = fromGit.filter((f) => inScope.has(f));
       }
-      const detected = await db.detectModifiedFiles(root, candidates);
+      const detected = await db.detectModifiedFiles( candidates);
       if (detected === undefined) changedScopeNoBaseline = true;
       modifiedFiles = detected ?? [];
     } else {

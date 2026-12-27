@@ -5,7 +5,7 @@
  */
 import { walkASTNodes } from '../astWalk.js';
 import type { ReaderFile } from '../readerFile.js';
-import type { ASTNode, LanguageAdapter } from '../types.js';
+import type { ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { countNodeTypes, type SyntaxCount } from '../syntaxCounts.js';
 
@@ -67,7 +67,7 @@ const EXPORT_DECLARATION_TYPES = new Set([
 /** Iterate an AST subtree (inclusive) for nodes matching a predicate — the
  *  `collectNodes` walk the producer uses, re-declared so the oracle does not
  *  share the producer's traversal. */
-function walkMatching(root: ASTNode, adapter: LanguageAdapter, pred: (n: ASTNode) => boolean): ASTNode[] {
+function walkMatching(root: ASTNode, pred: (n: ASTNode) => boolean): ASTNode[] {
   const out: ASTNode[] = [];
   walkASTNodes(root, (n) => {
     if (pred(n)) out.push(n);
@@ -155,8 +155,8 @@ export function countExportSymbols(file: ReaderFile): number {
     const src = sourceChild ? unquoteText(adapter.getNodeText(sourceChild, source)) : undefined;
 
     // Named export specifiers — one per specifier that names an identifier.
-    for (const spec of walkMatching(stmt, adapter, (x) => x.type === 'export_specifier')) {
-      const id = walkMatching(spec, adapter, (x) => x.type === 'identifier' || x.type === 'property_identifier')[0];
+    for (const spec of walkMatching(stmt, (x) => x.type === 'export_specifier')) {
+      const id = walkMatching(spec, (x) => x.type === 'identifier' || x.type === 'property_identifier')[0];
       if (id) n++;
     }
 

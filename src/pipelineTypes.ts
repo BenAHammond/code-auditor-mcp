@@ -123,24 +123,6 @@ export function mergeFacts(
 // ── Facts contribution helpers ─────────────────────────────────────────────
 
 /**
- * Declare the facts a visitor contributes.
- * Returns a helper that types the visit() return value.
- *
- * Usage:
- *   const visitor = declareVisitorFacts<StyleExtractFacts>('styles', visitImpl);
- *
- * @param name - The visitor name the facts are declared under.
- * @param visitFn - The visitor's visit implementation to type.
- * @returns The visit function, typed to the declared facts contribution.
- */
-export function declareVisitorFacts<F extends Record<string, unknown>>(
-  name: string,
-  visitFn: Stage2Visitor['visit'],
-): Stage2Visitor['visit'] {
-  return visitFn;
-}
-
-/**
  * Validate that a facts bag has the expected shape at runtime.
  * Returns the bag if valid, throws if keys are missing or have wrong types.
  *
