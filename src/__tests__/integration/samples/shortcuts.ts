@@ -103,6 +103,9 @@ func E() error {
 /** The go.mod of the Go module the deprecation samples live in. */
 const SVC_GO_MOD = 'module example.com/svc\n\ngo 1.22\n';
 
+/** What a call to the store package's deprecated Get must quote. */
+const USE_LOAD = ['use Load.'];
+
 /** A store package whose Store.Get method is marked Deprecated: in favour of Load. */
 const STORE_WITH_DEPRECATED_METHOD = 'package store\n\n// Store holds rows.\ntype Store struct{}\n\n// New makes a Store.\nfunc New() *Store { return &Store{} }\n\n'
   + '// Get loads a row.\n//\n// Deprecated: use Load.\nfunc (s *Store) Get(id string) string { return id }\n\n// Load loads a row.\nfunc (s *Store) Load(id string) string { return id }\n';
@@ -340,13 +343,13 @@ export const SHORTCUT_CASES: CaseSamples = {
           'go-sqlite3/sqlite3.go': 'package sqlite3\n\n// Open opens a database.\n//\n// Deprecated: use OpenDB.\nfunc Open(s string) string { return s }\n',
         } },
       { ...hit('Go: an in-repo Deprecated: function from another package of the module', 'cmd/main.go',
-        'package main\n\nimport "example.com/svc/store"\n\nfunc main() {\n\t_ = store.Get("a")\n\t_ = store.Load("a")\n}', 1, ['use Load.']),
+        'package main\n\nimport "example.com/svc/store"\n\nfunc main() {\n\t_ = store.Get("a")\n\t_ = store.Load("a")\n}', 1, USE_LOAD),
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': 'package store\n\n// Get loads a row.\n//\n// Deprecated: use Load.\nfunc Get(id string) string { return id }\n\n// Load loads a row.\nfunc Load(id string) string { return id }\n' } },
       { ...hit('Go: an in-repo Deprecated: method called on a value from its package\'s constructor', 'cmd/main.go',
-        'package main\n\nimport "example.com/svc/store"\n\nfunc main() {\n\ts := store.New()\n\t_ = s.Get("a")\n\t_ = s.Load("a")\n}', 1, ['use Load.']),
+        'package main\n\nimport "example.com/svc/store"\n\nfunc main() {\n\ts := store.New()\n\t_ = s.Get("a")\n\t_ = s.Load("a")\n}', 1, USE_LOAD),
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_METHOD } },
       { ...hit('Go: an in-repo Deprecated: method called on a parameter declared with its type', 'cmd/main.go',
-        'package main\n\nimport "example.com/svc/store"\n\n// Use reads a row.\nfunc Use(s *store.Store) string {\n\treturn s.Get("a")\n}\n\nfunc main() { _ = Use(store.New()) }', 1, ['use Load.']),
+        'package main\n\nimport "example.com/svc/store"\n\n// Use reads a row.\nfunc Use(s *store.Store) string {\n\treturn s.Get("a")\n}\n\nfunc main() { _ = Use(store.New()) }', 1, USE_LOAD),
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_METHOD } },
     ],
     valid: [
