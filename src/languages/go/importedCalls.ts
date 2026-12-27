@@ -4,29 +4,15 @@
  */
 import type { ASTNode } from '../types.js';
 import type { ImportedCall } from '../../facts/calls.js';
+import { getRawNode } from '../tree-sitter/rawNode.js';
+import { rawImportMap } from './goResolution.js';
 
 const textOf = (source: string, n: ASTNode): string => source.slice(n.range[0], n.range[1]);
-const unquote = (s: string): string => s.replace(/^[`'"]|[`'"]$/g, '');
 
 /** Every node under `n`, depth first. */
 function* nodes(n: ASTNode): Generator<ASTNode> {
   yield n;
   for (const c of n.children ?? []) yield* nodes(c);
-}
-
-/** Go package name in scope → import path (an explicit alias, else the path's last element). */
-function goBindings(root: ASTNode, source: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const n of nodes(root)) {
-    if (n.type !== 'import_spec') continue;
-    const pathNode = n.children?.find((c) => /string/.test(c.type));
-    if (!pathNode) continue;
-    const importPath = unquote(textOf(source, pathNode));
-    const alias = n.children?.find((c) => c.type === 'package_identifier');
-    const name = alias ? textOf(source, alias) : importPath.split('/').filter((s) => !/^v\d+$/.test(s)).pop() ?? importPath;
-    if (name !== '_' && name !== '.') out.set(name, importPath);
-  }
-  return out;
 }
 
 /**
@@ -37,7 +23,8 @@ function goBindings(root: ASTNode, source: string): Map<string, string> {
  */
 export function goImportedCalls(root: ASTNode, source: string): ImportedCall[] {
   const out: ImportedCall[] = [];
-  const pkgs = goBindings(root, source);
+  // Package name in scope (an alias, else goimports' default name) → import path.
+  const pkgs = rawImportMap(getRawNode(root));
   for (const n of nodes(root)) {
     if (n.type !== 'call_expression') continue;
     const callee = n.children?.[0];

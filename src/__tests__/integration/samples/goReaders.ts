@@ -398,6 +398,10 @@ export const GO_READER_CASES: CaseSamples = {
         { count: 1 }),
       go('held SQL run on a pgx/v5 connection', driverQuery('github.com/jackc/pgx/v5', 'pgx.Connect(ctx, url)'), { count: 1 }),
       go('held SQL run on a pgxpool pool', driverQuery('github.com/jackc/pgx/v5/pgxpool', 'pgxpool.New(ctx, url)'), { count: 1 }),
+      go('a pgx/v5 function is a call into pgx, not this package\'s method of the same name',
+        'import (\n\t"context"\n\n\t"github.com/jackc/pgx/v5"\n)\n\n// S is a store.\ntype S struct{}\n\n// QuoteIdent returns a fixed column.\nfunc (S) QuoteIdent(string) string { return "id" }\n\n'
+        + '// Run runs it.\nfunc Run(ctx context.Context, url, col string) error {\n\th, _ := pgx.Connect(ctx, url)\n\tquery := "SELECT id FROM t ORDER BY " + pgx.QuoteIdent(col)\n\t_, err := h.Query(ctx, query)\n\treturn err\n}\n',
+        { count: 1 }),
       go('a #nosec ending the code line above covers nothing', concat('', 'x := 1 // #nosec\n\t_ = x'), { count: 1 }),
     ],
   },

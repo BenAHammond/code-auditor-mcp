@@ -19,7 +19,7 @@ import path from 'node:path';
 import { goRepeatingLoops } from './goLoopRepeats.js';
 import { goconstCountsLiteral } from './goconstPositions.js';
 import { baseTypeName } from '../typeName.js';
-import { buildGoImportMap, defaultPackageName, isGoNonDbStdlibPackage } from './goResolution.js';
+import { buildGoImportMap, defaultPackageName, isGoNonDbStdlibPackage, rawImportMap } from './goResolution.js';
 import { calleeText } from './goSyntax.js';
 import { goCommentText } from './declarationDocs.js';
 import { goHandedHandle } from './goHandedHandle.js';
@@ -859,16 +859,7 @@ class GoNameShapes extends withShapes(GoPredicates, GO_SHAPES) {
   }
 
   namespaceBindings(root: ASTNode): ReadonlySet<string> {
-    const names = new Set<string>();
-    for (const spec of getRawNode(root).descendantsOfType('import_spec')) {
-      if (!spec) continue;
-      const alias = spec.childForFieldName('name')?.text;
-      if (alias === '_' || alias === '.') continue;
-      const path = spec.childForFieldName('path')?.text.slice(1, -1) ?? '';
-      const name = alias ?? defaultPackageName(path);
-      if (name) names.add(name);
-    }
-    return names;
+    return new Set(rawImportMap(getRawNode(root)).keys());
   }
 }
 

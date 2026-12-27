@@ -100,6 +100,9 @@ func E() error {
 	return nil
 }`;
 
+/** The go.mod of the Go module the deprecation samples live in. */
+const SVC_GO_MOD = 'module example.com/svc\n\ngo 1.22\n';
+
 /** Shortcut-rule cases by rule ID. */
 export const SHORTCUT_CASES: CaseSamples = {
   'work-marker': {
@@ -324,10 +327,17 @@ export const SHORTCUT_CASES: CaseSamples = {
         files: { 'notes.ts': '/** Reads `@deprecated` JSDoc on exports, and the @deprecated tag mid-sentence. */\nexport class Notes {}\n\n/**\n * Old reader.\n * @deprecated use Notes\n */\nexport class OldNotes {}\n' } },
       { ...hit('Go: ioutil.ReadFile names os.ReadFile; os.ReadFile is fine', 'main.go',
         'package main\n\nimport (\n\t"io/ioutil"\n\t"os"\n)\n\nfunc main() {\n\tdata, err := ioutil.ReadFile("p")\n\t_, _ = os.ReadFile("p")\n\t_, _ = data, err\n}', 1, ['os.ReadFile']),
-        files: { 'go.mod': 'module example.com/svc\n\ngo 1.22\n' } },
+        files: { 'go.mod': SVC_GO_MOD } },
+      { ...hit('Go: a package imported as yaml.v3 or go-sqlite3 is called by its package name', 'cmd/main.go',
+        'package main\n\nimport (\n\t"example.com/svc/go-sqlite3"\n\t"example.com/svc/yaml.v3"\n)\n\nfunc main() {\n\t_ = yaml.Parse("a")\n\t_ = sqlite3.Open("a")\n}', 2, ['use Decode.', 'use OpenDB.']),
+        files: {
+          'go.mod': SVC_GO_MOD,
+          'yaml.v3/yaml.go': 'package yaml\n\n// Parse reads a document.\n//\n// Deprecated: use Decode.\nfunc Parse(s string) string { return s }\n',
+          'go-sqlite3/sqlite3.go': 'package sqlite3\n\n// Open opens a database.\n//\n// Deprecated: use OpenDB.\nfunc Open(s string) string { return s }\n',
+        } },
       { ...hit('Go: an in-repo Deprecated: function from another package of the module', 'cmd/main.go',
         'package main\n\nimport "example.com/svc/store"\n\nfunc main() {\n\t_ = store.Get("a")\n\t_ = store.Load("a")\n}', 1, ['use Load.']),
-        files: { 'go.mod': 'module example.com/svc\n\ngo 1.22\n', 'store/store.go': 'package store\n\n// Get loads a row.\n//\n// Deprecated: use Load.\nfunc Get(id string) string { return id }\n\n// Load loads a row.\nfunc Load(id string) string { return id }\n' } },
+        files: { 'go.mod': SVC_GO_MOD, 'store/store.go': 'package store\n\n// Get loads a row.\n//\n// Deprecated: use Load.\nfunc Get(id string) string { return id }\n\n// Load loads a row.\nfunc Load(id string) string { return id }\n' } },
     ],
   },
   'fixture-special-case': {

@@ -23,6 +23,7 @@ import {
   type GoSyntaxNode,
 } from './goSyntax.js';
 import { goBuilderWrites } from './goBuilderText.js';
+import { rawImportMap } from './goResolution.js';
 import { spliceHazardIn } from '../identifierPattern.js';
 import { checkedAgainstIdentifierPattern, fieldPath, goPatternVerdicts, goValidatorVerdicts, lastWholeWrite, rangeOverCheckedElements, type GuardContext } from './goIdentifierGuards.js';
 
@@ -1320,29 +1321,9 @@ function importedPackageNames(file: GoSyntaxNode): Set<string> {
   const tree = (file as unknown as { tree?: object }).tree;
   const cached = tree ? importedNamesCache.get(tree) : undefined;
   if (cached) return cached;
-  const names = new Set<string>();
+  // Each import's binding: its alias, else goimports' default package name (`pgx/v5` → pgx).
+  const names = new Set(rawImportMap(file).keys());
   if (tree) importedNamesCache.set(tree, names);
-  const visit = (__n: GoSyntaxNode): void => {
-    // Iterative: a deep tree must not overflow the stack. Each node's queued
-    // children are visited after it, in the order the body queued them.
-    const __stack: [GoSyntaxNode][] = [[__n]];
-    while (__stack.length > 0) {
-      const [n] = __stack.pop() as [GoSyntaxNode];
-      const __next: [GoSyntaxNode][] = [];
-      const __queue = (q0: GoSyntaxNode): void => { __next.push([q0]); };
-      ((): void => {
-        if (n.type === 'import_spec') {
-          const alias = n.childForFieldName('name')?.text;
-          const path = n.childForFieldName('path')?.text.replace(/^["`]|["`]$/g, '') ?? '';
-          names.add(alias ?? path.slice(path.lastIndexOf('/') + 1));
-          return;
-        }
-        if (n.type === 'import_declaration' || n.type === 'import_spec_list') for (const c of n.namedChildren) __queue(c);
-      })();
-      for (let i = __next.length - 1; i >= 0; i--) __stack.push(__next[i]);
-    }
-  };
-  for (const decl of file.namedChildren) if (decl.type === 'import_declaration') visit(decl);
   return names;
 }
 
