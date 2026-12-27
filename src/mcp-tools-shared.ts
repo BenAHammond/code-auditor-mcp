@@ -7,16 +7,8 @@
 
 import { createAuditRunner } from './auditRunner.js';
 import type { Severity, AuditResult, AuditRunnerOptions, Violation } from './types.js';
-import {
-  registerFunctions, 
-  searchFunctions, 
-  findDefinition,
-  syncFileIndex,
-  getDatabase
-} from './codeIndexService.js';
+import { searchFunctions, findDefinition, syncFileIndex } from './codeIndexService.js';
 import { CodeMapGenerator } from './services/CodeMapGenerator.js';
-import { ConfigGeneratorFactory } from './generators/ConfigGeneratorFactory.js';
-import { DEFAULT_SERVER_URL } from './constants.js';
 import { DEFAULT_HEALTH_SCORE_THRESHOLD } from './config/defaults.js';
 import { CodeIndexDB } from './codeIndexDB.js';
 import { errorMessage } from './utils/errorMessage.js';
@@ -966,7 +958,6 @@ export class ToolHandlers {
     constraintsData?: any
   ): any {
     // Build schema from SQL results
-    const tables: any[] = [];
     const tableMap = new Map();
 
     // Process tables

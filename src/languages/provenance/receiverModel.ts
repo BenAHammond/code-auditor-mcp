@@ -11,9 +11,8 @@ import type { ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
 import { creditSqlArgumentRoot, type R3Site } from './sqlArgumentCredit.js';
 import { identifyHandle, type HandleVerdict, type PackageScopedProvenanceExtract } from './handleIdentification.js';
 import { propagateProvenanceFromExtract, detectDbWrapperFunctionsFromExtract, type FileScopedProvenanceExtract } from '../../core/provenance/fileScopedProvenance.js';
-import { classifyRootIdentifier, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../../core/provenance/rootClassification.js';
+import { type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../../core/provenance/rootClassification.js';
 import { dialectForPackage } from '../sql/dialectDetection.js';
-import { DEFAULT_SQL_DIALECT } from '../sql/sqlAst.js';
 import type { PackageBinding as PackageBindingShape, PackageResolutionEnv } from './packageBindings.js';
 
 /** A binding visible across its package scope (Go: a package-level declaration

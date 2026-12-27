@@ -11,7 +11,7 @@ import { runGit } from './git.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type { AddedLines, EditLines, FileDiff, DiffLine } from './facts/edits.js';
+import type { AddedLines, EditLines, FileDiff } from './facts/edits.js';
 
 
 

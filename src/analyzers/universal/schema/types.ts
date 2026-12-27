@@ -1,17 +1,5 @@
-/**
- * Shared types for the schema analyzer family.
- *
- * Split out of UniversalSchemaAnalyzer.ts (Spec 33 item 15) so the
- * migration/DDL, discovery, table-analysis, and JSON-schema modules can each
- * import what they need without dragging in the whole analyzer — and without
- * creating a circular import through the class.
- */
 
-import type { SchemaUsage } from '../../../types.js';
 import type { AST, LanguageAdapter } from '../../../languages/types.js';
-import type { Dialect } from '../../../facts/sql.js';
-
-import type { TableReference, SchemaAnalyzerConfig, TableSourceEntry } from '../../../facts/schema.js';
 
 
 

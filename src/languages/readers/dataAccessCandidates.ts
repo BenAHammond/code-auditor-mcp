@@ -6,7 +6,7 @@
  */
 
 import type { AST, LanguageAdapter, ASTNode, DynamicPart } from '../types.js';
-import { buildHandleEnv, getCallExpressionCallee, getMemberExpressionReceiver, extractMemberExpressionProperty } from '../provenance/provenance.js';
+import { buildHandleEnv, getCallExpressionCallee, getMemberExpressionReceiver } from '../provenance/provenance.js';
 import type { ProvenanceContext, DetectionMode } from '../provenance/provenance.js';
 import { extractStaticSql, nodeEnclosesSpan, isTemplateLiteral, isTaggedTemplateSqlCall } from '../provenance/sqlLiteral.js';
 import { isOrmMethod } from '../orm/ormMethods.js';
@@ -17,12 +17,11 @@ import { enclosingCallOf, receiverIsThisRooted, findEnclosingFunctionNode } from
 import type { DataAccessSyntax, HandleCallSiteIdentity } from './dataAccessSyntax.js';
 
 export { enclosingCallOf, receiverIsThisRooted };
-import { getRawNode } from '../tree-sitter/rawNode.js';
 import { DB_BINDING_NAMES, DB_WRAPPER_NAMES, SQL_TAG_NAMES } from '../sql/sqlTags.js';
 import { leadsWithSqlStatementKeyword } from '../sql/sqlAst.js';
 import { findEnclosingFunctionIdentity, functionIdentityLabel } from '../functionIdentity.js';
 import { DEFAULT_ORG_PREDICATE_PATTERNS, hasOrganizationFilter } from '../../core/orgFilterTiers.js';
-import type { DataAccessCallCandidate, LoopQueryRawCandidate, GoCallOnResult, QuerySqlEvidence } from '../../facts/dataAccess.js';
+import type { DataAccessCallCandidate, LoopQueryRawCandidate, QuerySqlEvidence } from '../../facts/dataAccess.js';
 import { loopPasses, repeatsPerItem, statementHasNoSetForm } from '../dataAccess/loopRepetition.js';
 import type { Dialect, QuerySiteHandle } from '../../facts/sql.js';
 import type { ReaderFile } from '../readerFile.js';

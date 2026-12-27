@@ -6,7 +6,6 @@
 import { FunctionMetadata, EnhancedFunctionMetadata, SearchOptions, RegisterResult, SearchResult, IndexStats } from './types.js';
 import { CodeIndexDB } from './codeIndexDB.js';
 import { errorMessage } from './utils/errorMessage.js';
-import { loadConfig } from './config/configLoader.js';
 import path from 'path';
 
 // Custom error types

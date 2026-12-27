@@ -1,21 +1,4 @@
-/**
- * Spec 68 §8 — the corpus `reachability` processor.
- *
- * Re-homes `clIsEntryPointFile` / `clResolveImport` /
- * `clComputeReachability` (pipelineAdapters.ts) onto the `file-imports` fact.
- * Resolution goes through `classifyImportSpecifier` (relative paths, tsconfig
- * `paths` aliases, `baseUrl`), so an alias import creates a real edge and a
- * bare package import never fabricates a local one. The result is the reverse
- * import adjacency (`importersOf`) plus the package.json entry-point set — the
- * two corpus inputs `unreferenced-module` needs beyond the per-file
- * `hasExports` and the entry-point filename heuristic. There is no test-file
- * heuristic: a test file is excluded by `excludePaths` or it is analyzed.
- *
- * `classifyImportSpecifier` / `DEFAULT_VIRTUAL_MODULES` are imported (they
- * survive §15); the walk bodies and filename heuristics below are re-homed.
- */
 
-import path from 'node:path';
 import type { ModuleResolutionOptions } from '../languages/languageSupportTypes.js';
 import { perLanguage } from './languageSupport.js';
 import type { ReachabilityFact, UnprovenModule } from './types.js';

@@ -106,14 +106,6 @@ const FILE_LOCAL = new Set([
   'invariants',
 ]);
 
-/**
- * Corpus (DB-backed) analyzers: findings depend on the whole corpus but are
- * re-derived from the persistent index on every scoped run, so recomputing them
- * each warm call is correct. Anything not listed and not `schema`/FILE_LOCAL is
- * also treated as DB-backed (safe default: never cache what you can't prove is
- * file-local).
- */
-const CORPUS_DB = new Set(['styles', 'conventions', 'cross-domain']);
 
 /**
  * Full-corpus-only reducers: they short-circuit with `notRunReason` on a scoped

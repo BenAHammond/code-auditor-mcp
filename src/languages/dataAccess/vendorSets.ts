@@ -1,8 +1,4 @@
-/**
- * The vendor surfaces a run knows (methods and handle types of installed database clients) and the name sets derived from them. Plain data and pure derivation; resolving them from installed packages happens in src/analyzers/vendorSurfaces.ts.
- */
 
-import path from 'node:path';
 
 /**
  * The eleven vendor surfaces the analyzer derives its method sets from. Each is a

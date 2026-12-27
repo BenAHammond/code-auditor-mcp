@@ -5,7 +5,6 @@
 import type { ReaderFile } from '../readerFile.js';
 import type { SecurityCandidate } from '../../facts/security.js';
 import { vocabularyOf } from '../vocabulary.js';
-import type { LanguageAdapter } from '../types.js';
 
 
 /**

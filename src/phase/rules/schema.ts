@@ -37,19 +37,12 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import { scopeSurfaceByFile, settledBySiblingConstants } from '../../core/scopeSurface.js';
-import type { RuleDefinition, Finding, ResolutionFact, MigrationHistory, ThresholdValues, AnalysisContext } from '../types.js';
+import type { RuleDefinition, Finding, ResolutionFact, AnalysisContext } from '../types.js';
 import type { SchemaUsageFact } from '../../facts/schema.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { inDescribedCatalog } from '../../core/sqlIdentifiers.js';
 import { isToolOwnedSource } from '../../core/toolTables.js';
 import { DYNAMIC_SQL_SUGGESTION, dynamicSqlMessage, isSystemTable, isTableValuedFunction, getNearestTableSuggestions, inCatalogScope } from '../../core/schemaNames.js';
-
-/** The shared declaration for the TS schema rules in this slice. */
-const SCHEMA_USAGE_NEEDS = declareNeeds({
-  typescript: { reads: ['schema-usage'] },
-  go: { reads: ['schema-usage'] },
-});
-type SchemaUsageNeeds = typeof SCHEMA_USAGE_NEEDS;
 
 /** `table-naming-convention` also reads the catalog's dialect: under
  *  PostgreSQL an unquoted name is the table's lower-case fold. */

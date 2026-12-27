@@ -19,7 +19,6 @@
 
 import type { ReaderFile } from '../readerFile.js';
 import type { SecretCandidate } from '../../facts/security.js';
-import type { ASTNode, LanguageAdapter } from '../types.js';
 import { walkAST } from '../adapterBridge.js';
 import { publishedBindings } from './publishedValues.js';
 import { vocabularyOf } from '../vocabulary.js';

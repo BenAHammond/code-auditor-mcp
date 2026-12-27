@@ -14,34 +14,13 @@ import { readFile, stat } from 'fs/promises';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { performance } from 'perf_hooks';
-import {
-  AuditAbortedError,
-  MAX_ORPHAN_SOURCE_BYTES,
-  type AuditResultScope,
-  type AnalyzerNotRunStatus,
-  type AnalyzerResult,
-  type AnalyzerStatus,
-  type FileASTTuple,
-  type IndexFactsEntry,
-  type IndexHandle,
-  type InputPresence,
-  type PipelineConfig,
-  type PipelineResult,
-  type ReducerContext,
-  type Stage2Visitor,
-  type Stage3Reducer,
-  type Stage4Reducer,
-  type VisitorContext,
-  type Violation,
-  type TestCoverageReport,
-  type DeadCluster,
-} from './types.js';
+import { AuditAbortedError, MAX_ORPHAN_SOURCE_BYTES, type AnalyzerResult, type AnalyzerStatus, type FileASTTuple, type IndexFactsEntry, type IndexHandle, type InputPresence, type PipelineConfig, type PipelineResult, type ReducerContext, type Stage2Visitor, type Stage3Reducer, type Stage4Reducer, type VisitorContext, type TestCoverageReport, type DeadCluster } from './types.js';
 import { RULE_REGISTRY } from './analyzers/ruleRegistry.js';
 import { resetRuleTiming, getRuleTimingSortedDesc } from './analyzers/ruleTiming.js';
 import { LanguageRegistry } from './languages/LanguageRegistry.js';
 import { discoverFiles, DEFAULT_EXCLUDED_DIRS } from './utils/fileDiscovery.js';
 import { resolvePathProfile, type PathProfile } from './config/pathProfiles.js';
-import { validateFactsDependencies, buildFactsMap } from './pipelineTypes.js';
+import { validateFactsDependencies } from './pipelineTypes.js';
 import { logMcp } from './mcpDiagnostics.js';
 
 // ── Stage 1: Traverse + Parse ──────────────────────────────────────────────

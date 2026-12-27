@@ -257,8 +257,6 @@ export async function discoverTablesFromOrmSchemas(
   const tables = new Set<string>();
 
   for (const file of files) {
-    const lowerFile = file.toLowerCase();
-
     if (/\.(ts|tsx|js|jsx)$/i.test(file)) {
       try {
         const source = await fs.readFile(file, 'utf8');

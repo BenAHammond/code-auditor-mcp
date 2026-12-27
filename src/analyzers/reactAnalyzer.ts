@@ -3,14 +3,7 @@
  * Analyzes React components for best practices, performance issues, and common violations
  */
 
-import {
-  AnalyzerResult,
-  ReactViolation,
-  ReactAnalyzerConfig,
-  ComponentMetadata,
-  ComponentScanResult,
-  JsxElementDetail
-} from '../types.js';
+import { ReactViolation, ReactAnalyzerConfig, ComponentMetadata, ComponentScanResult, JsxElementDetail } from '../types.js';
 import { withRuleTiming } from './ruleTiming.js';
 import { basename, dirname, relative } from 'node:path';
 

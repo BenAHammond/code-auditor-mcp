@@ -33,30 +33,7 @@ import { boundNames, type BindingLists } from '../tree-sitter/bindingNames.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { cyclomaticComplexity } from '../complexity.js';
 import { GO_COMPLEXITY } from './complexitySyntax.js';
-import type {
-  AST,
-  ASTNode,
-  ClassInfo,
-  DynamicPart,
-  ExportInfo,
-  FunctionInfo,
-  ImportInfo,
-  ImportSpecifier,
-  InterfaceInfo,
-  LanguageAdapter,
-  NodePattern,
-  ParameterInfo,
-  ParseError,
-  PropertyInfo,
-  ResolvedConstant,
-  SourceLocation,
-  LoopShape,
-  CallTarget,
-  MemberAccess,
-  DeclaredValue,
-  ForEachParts,
-  DeclaredBinding,
-} from '../types.js';
+import type { AST, ASTNode, ClassInfo, DynamicPart, ExportInfo, FunctionInfo, ImportInfo, InterfaceInfo, LanguageAdapter, NodePattern, ParameterInfo, PropertyInfo, ResolvedConstant, LoopShape, DeclaredBinding } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 import { functionDeclarationBindings } from '../tree-sitter/functionDeclarationBindings.js';
 import { listedArguments } from '../tree-sitter/callArguments.js';

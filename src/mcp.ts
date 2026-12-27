@@ -6,7 +6,6 @@ import path from 'node:path';
 let autoIndexPath: string | undefined;
 let uiMode = false;
 let uiHost: string | undefined;
-let stdioMode = false;
 let showHelp = false;
 
 const argv = process.argv.slice(2);
@@ -38,7 +37,7 @@ for (let i = 0; i < argv.length; i++) {
       console.error('[code-auditor] --host requires an address (next argv). Using 127.0.0.1.');
     }
   } else if (a === '--stdio') {
-    stdioMode = true;
+    // stdio is the default transport; the flag is accepted for explicitness.
   } else if (a === '--help' || a === '-h') {
     showHelp = true;
   }
@@ -89,7 +88,7 @@ import { CodeIndexDB } from './codeIndexDB.js';
 import { errorMessage } from './utils/errorMessage.js';
 import { logMcpDebug, logMcpInfo, mcpDebugStderr, mcpTraceStderr } from './mcpDiagnostics.js';
 import { assertAuditPathExists, formatMcpToolErrorPayload } from './mcpToolErrors.js';
-import { ToolRegistry, type ActionDefinition, type ToolDefinition } from './tool-registry.js';
+import { ToolRegistry, type ActionDefinition } from './tool-registry.js';
 import { initParsers } from './languages/index.js';
 import { storedAuditSettings } from './mcp-tools/storedAuditSettings.js';
 

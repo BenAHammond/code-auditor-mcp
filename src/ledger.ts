@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { hostname } from 'node:os';
 import type { SqliteDatabase } from './sqlite/types.js';
 import type { Violation, RuleCoverage, RuleCoverageState } from './types.js';
-import { fingerprint, type FingerprintInput } from './fingerprint.js';
+import { fingerprint } from './fingerprint.js';
 import { extractSymbol } from './symbols.js';
 
 // ── Types ────────────────────────────────────────────────────────────────

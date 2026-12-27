@@ -75,7 +75,7 @@ import { isToolOwnedSource } from '../../core/toolTables.js';
 import { inDescribedCatalog } from '../../core/sqlIdentifiers.js';
 import { SQL_WRITE_TARGET_PHRASE } from '../../core/sqlWriteVerbs.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
-import { DEFAULT_VALIDATOR_PACKAGES, DEFAULT_TEST_GLOBS } from '../../config/defaults.js';
+import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
 
 const DISMISS = 'dismiss this finding with that reason (`code-audit dismiss <fingerprint> --reason "…"`).';
 
@@ -1134,7 +1134,6 @@ function detectMeasuredUncoveredFact(
   testIds: ReadonlySet<number>,
 ): Finding[] {
   const untested = getUntestedTopDecileFact(graph, hotspot, coverage, topRiskDecile, testIds);
-  const sourceFormat = coverage.source ?? 'unknown';
   const importedAt = coverage.importedAt;
   let staleWarning: string | null = null;
   if (importedAt) {

@@ -10,7 +10,7 @@
  *   3. Fixed scale: rounded-lg → border-radius: 8px
  */
 
-import type { NormalizedDeclaration, StyleMechanism, NormalizedValue, TailwindThemeTokens } from '../../facts/styles.js';
+import type { NormalizedDeclaration, StyleMechanism, TailwindThemeTokens } from '../../facts/styles.js';
 import { normalizeValue, expandShorthand } from '../../core/cssValues.js';
 
 // ---------------------------------------------------------------------------

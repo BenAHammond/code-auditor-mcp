@@ -12,16 +12,14 @@
 import { readFileSync } from 'node:fs';
 import { UniversalAnalyzer } from '../../languages/UniversalAnalyzer.js';
 import { withRuleTiming } from '../ruleTiming.js';
-import type { Violation, Violation as BaseViolation, AnalyzerResult, SchemaUsage, CoverageDiagnostic } from '../../types.js';
-import type { AST, LanguageAdapter, ASTNode } from '../../languages/types.js';
+import type { Violation, AnalyzerResult, SchemaUsage, CoverageDiagnostic } from '../../types.js';
+import type { AST, LanguageAdapter } from '../../languages/types.js';
 import {
   buildProvenanceContext,
   buildHandleEnv,
   type ProvenanceContext,
   type DetectionMode,
 } from '../../languages/provenance/provenance.js';
-import { buildBindingEnv, extractInterfaceFields } from '../../languages/provenance/receiverRoot.js';
-import { type RootResolutionEnv } from '../../core/provenance/rootClassification.js';
 import { makeVisitorStatus, getFilesProcessed } from '../../pipeline.js';
 
 // Spec 34 — schema analyzer split (Step 0 reconciliation): shared types,
@@ -47,15 +45,7 @@ import type { SchemaAnalyzerConfig, TableReference, TableSourceEntry } from '../
 import { findTableReferences, checkMissingReferences, checkUnresolvedQueries, checkUnparseableSql, checkNamingConventions, checkQueryPatterns, checkSQLInjection, findEnclosingFunctionIdentity, type UnparseableSql } from './schema/codeAnalysis.js';
 import { findClosestNodeAt } from '../../languages/readers/dynamicSqlCandidates.js';
 import type { UnresolvedQuery } from '../../languages/readers/tableReferences.js';
-import {
-  discoverTablesFromMigrations,
-  discoverTablesFromWrangler,
-  discoverTablesFromSchemaFiles,
-  discoverTablesFromOrmSchemas,
-  passesFileGate,
-  anyFileHasDbContext,
-  extractTablesFromRegistry,
-} from './schema/discovery.js';
+import { discoverTablesFromMigrations, discoverTablesFromWrangler, discoverTablesFromSchemaFiles, discoverTablesFromOrmSchemas, passesFileGate, anyFileHasDbContext } from './schema/discovery.js';
 
 export {
   parseMigrationOps,

@@ -5,7 +5,7 @@
  * query's own SQL.
  */
 
-import type { ASTNode, LanguageAdapter, LoopShape } from '../types.js';
+import type { ASTNode, LanguageAdapter } from '../types.js';
 import type { Dialect } from '../../facts/sql.js';
 import { parseSql, readsABatchOfRows } from '../sql/sqlAst.js';
 import { getCallExpressionCallee } from '../provenance/provenance.js';

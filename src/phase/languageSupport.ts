@@ -7,13 +7,13 @@
  */
 
 import { formatFor } from './formats.js';
-import type { AstFile, FactShapes, FloatingCallFact } from './types.js';
+import type { FactShapes, FloatingCallFact } from './types.js';
 import type { CallResolver, CallResolutionInputs, GuardSurface, LanguageSupport } from '../languages/languageSupportTypes.js';
 import type { LanguageIdioms } from '../languages/idioms.js';
 import type { ReceiverModel } from '../languages/provenance/receiverModel.js';
 import { LANGUAGE_SUPPORTS, DEFAULT_LANGUAGE_SUPPORT, LANGUAGE_SUPPORT_ALIASES, RECEIVER_MODELS } from '../languages/index.js';
 import { DEFAULT_LANGUAGE_POLICY, type LanguagePolicy } from '../languages/policies.js';
-import type { ImportSpecifiersFact, ExportSymbolFact } from '../facts/imports.js';
+import type { ExportSymbolFact } from '../facts/imports.js';
 import type { ModuleLinkFact } from '../facts/graph.js';
 
 /** One entity of the run's cross-language-entities fact. */

@@ -18,8 +18,8 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TailwindProbe, type ProbeInitResult } from './tailwindProbe.js';
-import { findTailwindCssFiles, TAILWIND_V4_DIRECTIVE, type TailwindConfigResult } from './tailwindConfigLoader.js';
+import { TailwindProbe } from './tailwindProbe.js';
+import { findTailwindCssFiles, TAILWIND_V4_DIRECTIVE } from './tailwindConfigLoader.js';
 
 import type { UtilityClassResolution } from '../facts/styles.js';
 

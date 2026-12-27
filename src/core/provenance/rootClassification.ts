@@ -31,7 +31,7 @@ import type { ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
 import type { HandleCatalog } from './handleCatalog.js';
 
 export type { BindingKind, ImportKind, ValueDescriptor } from '../../facts/provenance.js';
-import type { Binding, BindingKind, ImportKind, ValueDescriptor } from '../../facts/provenance.js';
+import type { Binding, ImportKind, ValueDescriptor } from '../../facts/provenance.js';
 
 
 

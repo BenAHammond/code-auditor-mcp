@@ -158,7 +158,6 @@ export class DependencyGraphIndex {
     maxDepth: number = 10
   ): Promise<Array<{ name: string; depth: number }>> {
     const result: Array<{ name: string; depth: number }> = [];
-    const visited = new Set<number>();
 
     // Find starting function(s)
     const startFns = this.db.prepare(

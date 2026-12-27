@@ -9,7 +9,7 @@
  */
 
 import type { AnalyzerFunction, AnalyzerResult, Violation, AuditOptions, IndexHandle, CoverageDiagnostic } from '../types.js';
-import { checkRules, hasRules, type InvariantRule, type RuleViolation } from '../invariants/ruleEngine.js';
+import { checkRules, type InvariantRule, type RuleViolation } from '../invariants/ruleEngine.js';
 import { validateRulesConfig } from '../invariants/ruleValidator.js';
 import { makeVisitorStatus } from '../pipeline.js';
 

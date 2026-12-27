@@ -13,17 +13,6 @@ import type { AST, ASTNode, LanguageAdapter } from '../types.js';
 import { chainRootInTransaction } from '../handedReceiver.js';
 
 // ---------------------------------------------------------------------------
-// Query operation method names
-// ---------------------------------------------------------------------------
-
-const QUERY_METHODS: Record<string, OrmTableReference['type']> = {
-  select: 'select',
-  insert: 'insert',
-  update: 'update',
-  delete: 'delete',
-};
-
-// ---------------------------------------------------------------------------
 // Adapter
 // ---------------------------------------------------------------------------
 

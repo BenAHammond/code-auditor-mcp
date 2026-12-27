@@ -10,7 +10,6 @@ import {
   autoPopulateWhitelist
 } from '../services/whitelistService.js';
 import { WhitelistType, WhitelistStatus } from '../types/whitelist.js';
-import path from 'path';
 
 /**
  * Retrieve whitelist entries, optionally filtered by type and status.

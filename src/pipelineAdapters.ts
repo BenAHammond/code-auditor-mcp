@@ -21,17 +21,8 @@ import { functionRow } from './codeIndex/functionIndex.js';
 import { formatFor } from './phase/formats.js';
 import path from 'path';
 import { MIGRATED_RULES } from './phase/rules/registry.js';
-import type {
-  IndexHandle,
-  IndexFactsEntry,
-  Stage2Visitor,
-  Stage3Reducer,
-  Stage4Reducer,
-  VisitorContext,
-  ReducerContext,
-  AuditOptions,
-} from './types.js';
-import type { AST, ASTNode, LanguageAdapter } from './languages/types.js';
+import type { IndexFactsEntry, Stage2Visitor, Stage3Reducer, VisitorContext, ReducerContext, AuditOptions } from './types.js';
+import type { AST, LanguageAdapter } from './languages/types.js';
 import { computeContentHash } from './utils/contentHash.js';
 import { extensionsSupplying } from './phase/formatExtensions.js';
 import { findTableReferences } from './analyzers/universal/schema/codeAnalysis.js';
@@ -188,7 +179,6 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
     stage: 'visitor',
     getRuleIds: () => [],
     async visit(ast: unknown, adapter: unknown, context: VisitorContext, sourceCode: string) {
-      const root = (ast as AST).root;
       const filePath = context.filePath;
       if (!filePath) return { violations: [], facts: {} };
 

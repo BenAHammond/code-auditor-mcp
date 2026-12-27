@@ -178,18 +178,6 @@ export class WhitelistService {
     return suggestions;
   }
 
-  /**
-   * Detect whitelist candidates from usage patterns.
-   *
-   * @param projectPath - The project path to scan for usage patterns.
-   * @returns The candidate whitelist suggestions.
-   */
-  async detectFromUsagePatterns(projectPath: string): Promise<WhitelistSuggestion[]> {
-    // TODO: Implement usage pattern detection
-    // This could analyze the codebase for frequently instantiated classes
-    // or commonly imported modules that aren't in package.json
-    return [];
-  }
 
   /**
    * Auto-populate whitelist for a project.

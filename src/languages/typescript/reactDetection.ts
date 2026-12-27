@@ -14,8 +14,8 @@
  */
 
 import type { ASTNode } from '../types.js';
-import { walkAST, findNodes, getNodeText, getLineAndColumn } from '../adapterBridge.js';
-import { getNodeName, hasModifier } from './tsDeclarations.js';
+import { findNodes, getNodeText, getLineAndColumn } from '../adapterBridge.js';
+import { hasModifier } from './tsDeclarations.js';
 import { ComponentMetadata, ComponentImport, HookUsage, PropDefinition } from '../../types.js';
 
 // ---------------------------------------------------------------------------
@@ -368,7 +368,6 @@ export function extractPropTypes(node: ASTNode, sourceCode: string): PropDefinit
 
   // Handle variable declarations with type annotations (e.g., const Button: React.FC<Props>)
   if (node.type === 'variable_declarator') {
-    const typeAnnot = findChildOfType(node, 'type_annotation');
     const initializer = node.children?.find(c => c.type !== 'identifier' && c.type !== 'type_annotation');
 
     // If there's a type annotation, extract props from destructured parameters

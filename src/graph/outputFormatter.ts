@@ -90,7 +90,6 @@ export function callGraphToDot(graph: CallGraph, options: DotOptions = {}): stri
     rankdir = 'TB',
     maxNodes,
     showWeights = false,
-    depth,
   } = options;
 
   const lines: string[] = [];

@@ -7,7 +7,6 @@
 import type { AST, LanguageAdapter, ASTNode, DeclaredBinding } from '../types.js';
 import { vocabularyOf } from '../vocabulary.js';
 import type { Binding, ImportKind } from '../../facts/provenance.js';
-import { baseTypeName, splitTopLevel, resolveBinding, bindingMemberPath, splitHeritage, type RootResolutionEnv } from '../../core/provenance/rootClassification.js';
 
 // ── Binding extraction ───────────────────────────────────────────────────────
 

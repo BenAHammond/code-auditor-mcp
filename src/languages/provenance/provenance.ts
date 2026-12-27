@@ -25,7 +25,6 @@ import { dialectForPackage } from '../sql/dialectDetection.js';
 import { receiverIsThisRooted } from '../readers/dataAccessSyntax.js';
 import { buildBindingEnv, extractInterfaceFields, resolveReceiverRoot, findEnclosingClassHeritage, getCallExpressionCallee } from './receiverRoot.js';
 import { classifyRootIdentifier, type RootResolutionEnv, type Binding } from '../../core/provenance/rootClassification.js';
-import { identifyHandle } from './handleIdentification.js';
 export { getCallExpressionCallee } from './receiverRoot.js';
 import { DEFAULT_VALIDATOR_PACKAGES } from '../../config/defaults.js';
 import { propagateProvenanceFromExtract } from '../../core/provenance/fileScopedProvenance.js';

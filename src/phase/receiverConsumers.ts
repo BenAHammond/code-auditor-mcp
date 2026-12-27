@@ -28,8 +28,8 @@ import type { ExportSymbolFact } from '../facts/imports.js';
 import type { GoPackageBindingFact } from '../facts/packageBindings.js';
 import type { QuerySiteCandidatesFact, QuerySiteFact, QuerySiteHandle, Dialect, WarehouseDialect } from '../facts/sql.js';
 import type { ReceiverActivityFact, WithinFileProvenanceFact } from '../facts/provenance.js';
-import type { ProvenanceEvidence, R3Site } from '../languages/provenance/provenance.js';
-import { barePackageName, type Binding, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../core/provenance/rootClassification.js';
+import type { ProvenanceEvidence } from '../languages/provenance/provenance.js';
+import { barePackageName, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../core/provenance/rootClassification.js';
 import type { FileScopedProvenanceExtract } from '../core/provenance/fileScopedProvenance.js';
 import { evidenceFromFact, fileScopedProjection, fileScopedExtract, packageScopedExtract, groupPackageBindingsByScope } from './receiverProvenance.js';
 import { scopeSurfaceByFile, settledBySiblingConstants, type ScopeSurface } from '../core/scopeSurface.js';
@@ -39,7 +39,7 @@ import type { UnresolvedQuery } from '../languages/readers/tableReferences.js';
 import { SQL_READER } from '../languages/index.js';
 import { opensWithWriteVerb } from '../core/sqlWriteVerbs.js';
 import { describeUnprovenReceiver, inRepoFileSet, type UnprovenQueryReceiver } from '../languages/receiverResolution.js';
-import { SpecifierResolver, FileReceiverEnv, rehydrateReceiverActivity, NonDbProof, HandleIdentity, dialectForEvidence, resolveSiteDialectFromReceiver, classifyCallType, nextSymbol, ReceiverModel, classifyBuildProvenance, FoldResult } from '../languages/provenance/receiverModel.js';
+import { SpecifierResolver, FileReceiverEnv, NonDbProof, HandleIdentity, dialectForEvidence, resolveSiteDialectFromReceiver, classifyCallType, nextSymbol, FoldResult } from '../languages/provenance/receiverModel.js';
 
 /** The SQL questions this module asks, from the shared SQL reader. */
 const { parseSql, isSqlEvidence, DEFAULT_SQL_DIALECT, extractTableNames, maxJoinedTables, selectedColumns, whereFacts, isWriteStatement, isMassWriteStatement, isUpsertStatement, whereColumnRefs, whereKeyPlaceholders, whereBindsCallerValue, insertTargetTable, isDdlStatementKind, rawInsertColumnsFromAst } = SQL_READER;

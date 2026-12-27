@@ -3,7 +3,6 @@
  */
 
 import { walkASTNodes } from '../astWalk.js';
-import { receiverIsThisRooted } from './dataAccessSyntax.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { opensFunctionScope } from '../functionIdentity.js';
 import type { AST, LanguageAdapter, ASTNode, ResolvedConstant } from '../types.js';

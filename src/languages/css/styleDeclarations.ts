@@ -106,8 +106,6 @@ function extractRuleSets(
   mechanism: StyleMechanism = 'scss',
 ): void {
   // Track current context (selector, at-rule)
-  const lines = css.split('\n');
-
   // Regex approach: find rule blocks with their selectors
   let i = 0;
   let atRuleStack: string[] = [];
@@ -141,7 +139,6 @@ function extractRuleSets(
         ? semiIdx : braceIdx;
 
       if (endIdx !== -1) {
-        const atRule = css.slice(i + 1, endIdx).trim().split(/\s+/)[0];
         const afterAt = css.slice(i + 1, endIdx).trim();
 
         if (braceIdx !== -1 && braceIdx === endIdx) {
@@ -424,8 +421,6 @@ function extractFromTypeScript(
 
   // Walk the AST to find style-related nodes
   walkASTNodes(ast.root, (node) => {
-    const nodeType = node.type;
-
     // 1. className/class attributes → Tailwind
     if (extractFromClassName(node, sourceCode, filePath, tailwindTokens, declarations)) return;
 

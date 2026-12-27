@@ -26,24 +26,7 @@ import { parseWithRecovery } from '../tree-sitter/parser.js';
 import { toASTNode } from '../tree-sitter/converter.js';
 import { parseSyncWithGrammar } from '../tree-sitter/astFromParse.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
-import type {
-  AST,
-  ASTNode,
-  ClassInfo,
-  ParameterInfo,
-  ExportInfo,
-  FunctionInfo,
-  ImportInfo,
-  LanguageAdapter,
-  NodePattern,
-  NodePredicates,
-  LoopShape,
-  CallTarget,
-  MemberAccess,
-  DeclaredValue,
-  ForEachParts,
-  DeclaredBinding,
-} from '../types.js';
+import type { AST, ASTNode, ClassInfo, ParameterInfo, ExportInfo, FunctionInfo, ImportInfo, LanguageAdapter, NodePattern, LoopShape, DeclaredBinding } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 import { functionDeclarationBindings } from '../tree-sitter/functionDeclarationBindings.js';
 import {

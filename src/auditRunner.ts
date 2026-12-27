@@ -9,32 +9,8 @@ import path from 'path';
 import { runGit, withGitMemo } from './git.js';
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
-import {
-  AuditResult,
-  AuditRunnerOptions,
-  AnalyzerResult,
-  Violation,
-  AuditProgress,
-  FunctionMetadata,
-  AuditResultScope,
-  AuditScope,
-  AuditAbortedError,
-  type RuleCoverage,
-  type InputPresence,
-  type FileAccountingSummary,
-  type PipelineConfig,
-  type PipelineResult,
-  type IndexHandle,
-  type Stage2Visitor,
-  type Stage3Reducer,
-  type Stage4Reducer,
-  type TestCoverageReport,
-  type DeadCluster,
-  type SizeDistribution,
-  type CoverageDiagnostic,
-  type ConventionMiningConfig,
-} from './types.js';
-import { discoverFiles, discoverFilesDetailed, getSourceExtensions, sourceExtensionOf, getLanguageFromPath } from './utils/fileDiscovery.js';
+import { AuditResult, AuditRunnerOptions, AnalyzerResult, Violation, AuditProgress, FunctionMetadata, AuditResultScope, AuditScope, AuditAbortedError, type RuleCoverage, type InputPresence, type FileAccountingSummary, type PipelineConfig, type IndexHandle, type Stage2Visitor, type Stage3Reducer, type Stage4Reducer, type TestCoverageReport, type DeadCluster, type SizeDistribution, type CoverageDiagnostic, type ConventionMiningConfig } from './types.js';
+import { discoverFiles, discoverFilesDetailed, getSourceExtensions, sourceExtensionOf } from './utils/fileDiscovery.js';
 import { compileGlobList } from './utils/globLists.js';
 import { FileAccounting } from './services/fileAccounting.js';
 import { findLikelyBuildOutput } from './utils/likelyBuildOutput.js';
@@ -2438,7 +2414,7 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
       analyzers, provenanceTiming,
     });
     const {
-      analyzerResults, phaseFindings, phaseIncompleteFacts, phaseReachability, phaseCandidates, receiverResolutions, pipelineCoverage,
+      analyzerResults, phaseReachability, phaseCandidates, receiverResolutions, pipelineCoverage,
       pipelineTableCatalog, pipelineStageTiming, pipelineSkippedFiles,
       pipelineUnparsedFiles, pipelineInputPresence, pipelineRuleTiming,
       pipelineFileAccounting, pipelineDiagnostics, pipelineTestCoverage,

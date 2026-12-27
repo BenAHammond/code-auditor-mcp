@@ -11,7 +11,6 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fingerprint, buildFingerprintInput, fingerprintCandidates, recordedPaths } from './fingerprint.js';
-import { PACKAGE_VERSION } from './constants.js';
 import { getUserConfigRoot, projectHash } from './dataPaths.js';
 import type { Violation } from './types.js';
 

@@ -16,27 +16,10 @@
  */
 
 import type { FunctionBlock } from '../../facts/symbols.js';
-import { getParser, parseWithRecovery } from './parser.js';
-import { toSourceLocation } from './converter.js';
+import { parseWithRecovery } from './parser.js';
 import { getRawNode } from './rawNode.js';
 import { type ShapeGrammar, withShapes } from '../syntaxShape.js';
-import type {
-  AST,
-  ASTNode,
-  ClassInfo,
-  ExportInfo,
-  FunctionInfo,
-  ImportInfo,
-  InterfaceInfo,
-  LanguageAdapter,
-  NodePattern,
-  ParameterInfo,
-  ParseError,
-  PropertyInfo,
-  SourceLocation,
-  LoopShape,
-  DeclaredBinding,
-} from '../types.js';
+import type { AST, ASTNode, ClassInfo, ExportInfo, FunctionInfo, ImportInfo, InterfaceInfo, LanguageAdapter, NodePattern, ParameterInfo, LoopShape, DeclaredBinding } from '../types.js';
 import { NOT_A_LOOP } from '../types.js';
 import { astFromParse, parseSyncWithGrammar } from './astFromParse.js';
 import { findMatchingNodes } from '../nodeIndex.js';
@@ -143,16 +126,6 @@ class CssAstSupport extends CssParserCore {
         return null;
     }
   }
-
-  private walk(node: ASTNode, visitor: (node: ASTNode) => void): void {
-    visitor(node);
-    if (node.children) {
-      for (const child of node.children) {
-        this.walk(child, visitor);
-      }
-    }
-  }
-
 }
 
 /** CSS/SCSS has none of the code shapes (calls, members, strings, declarations, records, control flow): every shape reader answers null, false or empty. */

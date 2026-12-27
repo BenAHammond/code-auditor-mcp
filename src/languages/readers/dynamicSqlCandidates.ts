@@ -74,7 +74,7 @@ export interface InjectionCheckContext {
  * taint-safe dynamic strings, else produce a dynamic-sql-construction candidate.
  */
 function collectInjectionMatch(ctx: InjectionCheckContext, match: RegExpExecArray): DynamicSqlCandidate | null {
-  const { ast, adapter, sourceCode, symbolOrdinals } = ctx;
+  const { ast, adapter, sourceCode } = ctx;
 
   const location = offsetToLocation(sourceCode, match.index, { line: 1, column: 1 });
 

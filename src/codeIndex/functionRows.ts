@@ -13,7 +13,7 @@
 
 import path from 'node:path';
 import type { AuditOptions, EnhancedFunctionMetadata, FunctionMetadata } from '../types.js';
-import type { AST, ComponentDetail, ImportInfo, LanguageAdapter } from '../languages/types.js';
+import type { ComponentDetail, ImportInfo, LanguageAdapter } from '../languages/types.js';
 import type { ReaderFile } from '../languages/readerFile.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
 import { extractFunctionIndex } from '../languages/readers/functionIndex.js';

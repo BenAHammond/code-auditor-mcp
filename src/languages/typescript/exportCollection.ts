@@ -5,7 +5,6 @@
 
 import { walkASTNodes } from '../astWalk.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
-import { getNodeText } from '../adapterBridge.js';
 
 /** Declaration node types an `export` statement may wrap. */
 const EXPORT_DECLARATION_TYPES = new Set([

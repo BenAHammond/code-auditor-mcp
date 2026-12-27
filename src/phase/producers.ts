@@ -1162,7 +1162,7 @@ export function fileProducerFor<K extends FileFactKind>(
  */
 export function noOracleProcessors(): readonly { processor: string; reason: string }[] {
   const out: { processor: string; reason: string }[] = [];
-  for (const [kind, formats] of Object.entries(PRODUCERS)) {
+  for (const formats of Object.values(PRODUCERS)) {
     for (const p of Object.values(formats as Record<string, FileProcessor<FileFactKind, any>>)) {
       if (p.oracle.status === 'none') out.push({ processor: p.id, reason: p.oracle.reason });
     }

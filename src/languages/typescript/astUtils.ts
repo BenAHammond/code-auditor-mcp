@@ -10,7 +10,7 @@
  */
 
 import { calculateComplexity as bridgeCalculateComplexity } from './complexitySyntax.js';
-import type { ASTNode, AST, ImportInfo, ImportSpecifier } from '../types.js';
+import type { ASTNode, ImportInfo, ImportSpecifier } from '../types.js';
 import { ExportInfo } from '../../types.js';
 import {
   findNodes,

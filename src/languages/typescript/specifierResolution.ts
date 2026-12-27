@@ -16,13 +16,11 @@
 import { vocabularyOf } from '../vocabulary.js';
 import { findInstalledPackage } from '../../utils/installedPackage.js';
 import type { AST, LanguageAdapter } from '../types.js';
-import type { ProvenanceEvidence } from '../provenance/provenance.js';
 import { buildBindingEnv } from '../provenance/receiverRoot.js';
 import { classifyRootIdentifier, type RootResolutionEnv, type SpecifierResolution, type HeritageFieldResolver } from '../../core/provenance/rootClassification.js';
 import { readClassFieldTypes, type HeritageClassDecl, type HeritageTypeParam } from './dtsClassFields.js';
 import path from 'node:path';
 import type { ImportAliases } from '../languageSupportTypes.js';
-import { inRepoFileSet } from '../receiverResolution.js';
 
 /** tsconfig `paths` mapping (pattern → target patterns) plus `baseUrl`. */
 export type TsconfigPathMap = ImportAliases;

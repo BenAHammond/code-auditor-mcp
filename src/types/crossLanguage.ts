@@ -3,9 +3,9 @@
  * Extends the existing types to support polyglot projects
  */
 
-import { FunctionMetadata, ComponentMetadata, EnhancedFunctionMetadata } from '../types.js';
+import { FunctionMetadata, ComponentMetadata } from '../types.js';
 
-import type { CrossLanguageEntity, ParameterInfo, CrossReference, APIContract, TypeSchema, ErrorSchema, AuthenticationSpec, RateLimitSpec, JSDocInfo, DependencyGraph, DependencyNode, DependencyEdge, DependencyCycle, DependencyMetrics } from '../facts/crossLanguage.js';
+import type { CrossLanguageEntity, CrossReference, APIContract } from '../facts/crossLanguage.js';
 
 
 

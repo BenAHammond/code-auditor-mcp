@@ -81,12 +81,6 @@ export function parseFileImports(
     );
     if (defaultMatch) {
       const namedPart = line.match(/\{([^}]+)\}/);
-      const namedNames = namedPart
-        ? namedPart[1]
-            .split(',')
-            .map((n) => n.trim().replace(/\s+as\s+\w+\s*$/, '').trim())
-            .filter(Boolean)
-        : [];
       const localNames = [defaultMatch[1]];
       // Strip "as" aliases (keep local name = what comes after "as", else the imported name)
       if (namedPart) {

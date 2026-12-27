@@ -38,17 +38,12 @@
 import type { WireSchemaFact } from '../facts/wireSchema.js';
 import type { DeclarationDocFact, ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
 import type { FileSymbols } from '../facts/symbols.js';
-import type { CallDischarge } from '../facts/calls.js';
-import type { LoopPass } from '../languages/dataAccess/loopRepetition.js';
 import type { AST, LanguageAdapter } from '../languages/types.js';
 import type { IndexHandle } from '../types.js';
 import type { DdlForeignKey } from '../analyzers/universal/schema/migrations.js';
-import type { ProvenanceReason } from '../languages/provenance/provenance.js';
-import type { ExpressionDescriptor, PropagationRule, ClassCall } from '../core/provenance/fileScopedProvenance.js';
-import type { BindingKind, ImportKind, ValueDescriptor } from '../core/provenance/rootClassification.js';
 import type { HandleVerdict } from '../languages/provenance/handleIdentification.js';
-import type { Dialect, GoSqlWrapperFact, LuaSqlCallFact, LuaUnreadQueryFact, LuaQueryCallFact, LuaSqlWrapperFact, LuaSqlWrapperCallFact, DynamicSqlFact, QuerySiteCandidatesFact, QuerySiteFact } from '../facts/sql.js';
-import type { UnresolvedQuery, SqlArgReading, DbCallCandidate, FunctionSpanFact, SchemaUsageCandidatesFact, SchemaUsageFact, StringFragmentFact, TaggedTemplateCandidate } from '../facts/schema.js';
+import type { Dialect, GoSqlWrapperFact, LuaSqlCallFact, DynamicSqlFact, QuerySiteCandidatesFact, QuerySiteFact } from '../facts/sql.js';
+import type { SchemaUsageCandidatesFact, SchemaUsageFact } from '../facts/schema.js';
 import type { VendorSurfaces } from '../languages/dataAccess/vendorSets.js';
 
 
@@ -625,7 +620,7 @@ export type ShortCircuitFact = import('../languages/readers/shortCircuits.js').S
 
 
 export type { JsonValue, JsonDocumentFact } from '../facts/jsonDocument.js';
-import type { JsonValue, JsonDocumentFact } from '../facts/jsonDocument.js';
+import type { JsonDocumentFact } from '../facts/jsonDocument.js';
 
 /**
  * One JSON-schema validation outcome, as the `schema-validations` corpus
@@ -1187,37 +1182,37 @@ import type { SecretCandidate, SecurityCandidate } from '../facts/security.js';
 
 import type { StringLiteralFact, BatchFunctionFact } from '../facts/literals.js';
 
-import type { FunctionIndexFact, GoReceiver, DeferredRelease } from '../facts/functionIndex.js';
+import type { FunctionIndexFact } from '../facts/functionIndex.js';
 
-import type { CodeBlockFact, CodeBlockBlock, CodeBlockFragment } from '../facts/codeBlocks.js';
+import type { CodeBlockFact } from '../facts/codeBlocks.js';
 
 
 import type { Entity } from '../facts/entities.js';
 
-import type { ResolvedPredicateElement, ResolvedWhere } from '../facts/queries.js';
+import type { ResolvedWhere } from '../facts/queries.js';
 
 
 import type { Format } from '../facts/format.js';
 
-import type { GoPackageBindingFact, GoInterfaceMethods, GoPackageBinding, GoDeclarationResults, GoPackageBindingDetail, GoPackageBindingKind, GoPackageValueDescriptor } from '../facts/packageBindings.js';
+import type { GoPackageBindingFact } from '../facts/packageBindings.js';
 
-import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, ReceiverActivityFact, TsBindingFact, FileScopedProvenanceProjection, PackageScopedProvenanceProjection, ReceiverActivityR3Site, InterfaceFieldFact } from '../facts/provenance.js';
-
-
+import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, ReceiverActivityFact } from '../facts/provenance.js';
 
 
 
 
-import type { LoopQueryRawCandidate, GoCallOnResult, DataAccessCallCandidate } from '../facts/dataAccess.js';
 
 
-import type { ImportFormFact, ExportSymbolFact, ImportFact, LoopCallFact, ImportSpecifiersFact, ExportFormFact, FileImportsFact, ImportSpecifierDetail } from '../facts/imports.js';
-
-import type { ReactComponentScan, ReactComponentMetadata, ReactComponentImport, ReactPropDefinition, ReactHookUsage, ReactJsxElementDetail, ReactJsxAttributeDetail } from '../facts/react.js';
+import type { LoopQueryRawCandidate, DataAccessCallCandidate } from '../facts/dataAccess.js';
 
 
+import type { ImportFormFact, ExportSymbolFact, ImportFact, LoopCallFact, ImportSpecifiersFact, ExportFormFact, FileImportsFact } from '../facts/imports.js';
 
-import type { UtilityClassResolution, StyleDeclarationsFile, StylesDeclaration, StylesToken, StylesClassUsage, DefinedClassesFact, UnreadStyleSourceFact, StylesNormalizedValue } from '../facts/styles.js';
+import type { ReactComponentScan } from '../facts/react.js';
+
+
+
+import type { UtilityClassResolution, StyleDeclarationsFile, DefinedClassesFact, UnreadStyleSourceFact } from '../facts/styles.js';
 
 
 

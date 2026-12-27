@@ -8,7 +8,7 @@
  */
 
 import type { SqliteDatabase } from '../sqlite/types.js';
-import type { RiskEntry, GraphStats, BlastRadiusImpact } from '../types.js';
+import type { RiskEntry, GraphStats } from '../types.js';
 
 // ── Types ────────────────────────────────────────────────────────────────
 

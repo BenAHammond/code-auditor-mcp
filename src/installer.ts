@@ -414,9 +414,6 @@ async function offerHookWiring(agent: AgentInfo, scope: 'user' | 'project'): Pro
 function getHookConfig(agent: AgentInfo, scope: 'user' | 'project'): { configFile: string; json: any } | null {
   switch (agent.name) {
     case 'claude': {
-      const configDir = scope === 'user'
-        ? join(homedir(), '.claude')
-        : resolve(process.cwd(), '.claude');
       // Claude Code uses plugin.json, not per-project hooks.json
       // For --agent claude, we tell the user to use the plugin instead
       console.log(chalk.yellow(`  ⊘ Claude Code uses the code-auditor plugin for hooks, not direct hook wiring.`));

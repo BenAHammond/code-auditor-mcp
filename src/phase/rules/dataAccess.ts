@@ -36,7 +36,6 @@ import type {
   ThresholdValues,
   ResolutionFact,
 } from '../types.js';
-import type { Severity, Resolution } from '../../types.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import {
   buildOrgFilterTierSet,

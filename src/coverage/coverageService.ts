@@ -7,8 +7,6 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-
-import type { CoverageEntry } from '../types.js';
 import { CodeIndexDB } from '../codeIndexDB.js';
 import { parseLcov, lcovToLineCoverage } from './lcovParser.js';
 import { parseIstanbul, istanbulToLineCoverage } from './istanbulParser.js';

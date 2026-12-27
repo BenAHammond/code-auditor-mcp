@@ -12,7 +12,7 @@ import type { Server } from 'node:http';
 import cors from 'cors';
 import { randomUUID, randomBytes } from 'crypto';
 import { createUIResource } from '@mcp-ui/server';
-import { tools, uiTools, ToolHandlers } from './mcp-tools-shared.js';
+import { ToolHandlers } from './mcp-tools-shared.js';
 import { formatMcpToolErrorPayload } from './mcpToolErrors.js';
 import chalk from 'chalk';
 

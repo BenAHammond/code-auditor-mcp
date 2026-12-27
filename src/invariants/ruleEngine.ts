@@ -27,7 +27,6 @@ import type {
   RuleViolation,
   RuleCheckResult,
 } from './types.js';
-import { hasRules } from './ruleValidator.js';
 
 /**
  * A finding's message. A rule's configured `message` is the project's remedy,
