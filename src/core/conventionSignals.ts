@@ -26,30 +26,30 @@ export function hasNonLatinChars(name: string): boolean {
   return false;
 }
 
+/**
+ * The casing conventions, as the regex each one's names match, in the order a
+ * name is classified: the first that matches names it (`DEBUG` is UPPER_SNAKE,
+ * not PascalCase; `url` is camelCase). A word after a separator may start with
+ * a digit (`MAX_2X`, `grid-2x`). The one casing table: mining classifies names
+ * by it, and a proposed naming rule enforces the same regex.
+ */
+export const CASING_PATTERNS: ReadonlyArray<readonly [name: string, regex: string]> = [
+  ['UPPER_SNAKE', '^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$'],
+  ['PascalCase', '^[A-Z][a-zA-Z0-9]*$'],
+  ['camelCase', '^[a-z][a-zA-Z0-9]*$'],
+  ['snake_case', '^[a-z][a-z0-9]*(_[a-z0-9]+)*$'],
+  ['kebab-case', '^[a-z][a-z0-9]*(-[a-z0-9]+)*$'],
+];
+
+const CASING_TESTS = CASING_PATTERNS.map(([name, regex]) => [name, new RegExp(regex)] as const);
+
 /** Classify a symbol name into a casing convention. Returns null for
- *  non-Latin, unclassifiable, or ambiguous names.
+ *  non-Latin or unclassifiable names.
  *  @param name The symbol name to classify.
  *  @returns The casing convention name, or null when unclassifiable. */
 export function detectCase(name: string): string | null {
-  if (!name || name.length === 0) return null;
-  if (hasNonLatinChars(name)) return null;
-
-  // UPPER_SNAKE: all-uppercase with underscores (e.g. MAX_BUFFER_SIZE, DEBUG)
-  if (/^[A-Z][A-Z0-9]*(_[A-Z][A-Z0-9]*)*$/.test(name)) return 'UPPER_SNAKE';
-
-  // PascalCase: starts uppercase, no underscores or dashes (e.g. UserService)
-  if (/^[A-Z][a-zA-Z0-9]*$/.test(name)) return 'PascalCase';
-
-  // camelCase: starts lowercase, no underscores or dashes (e.g. useState)
-  if (/^[a-z][a-zA-Z0-9]*$/.test(name)) return 'camelCase';
-
-  // snake_case: all-lowercase with underscores (e.g. handle_click)
-  if (/^[a-z][a-z0-9]*(_[a-z][a-z0-9]*)*$/.test(name)) return 'snake_case';
-
-  // kebab-case: all-lowercase with dashes (e.g. user-service)
-  if (/^[a-z][a-z0-9]*(-[a-z][a-z0-9]*)*$/.test(name)) return 'kebab-case';
-
-  return null;
+  if (!name || hasNonLatinChars(name)) return null;
+  return CASING_TESTS.find(([, re]) => re.test(name))?.[0] ?? null;
 }
 
 /** A name rewritten in a casing convention detectCase names (`loadUser`, `PascalCase` → `LoadUser`).

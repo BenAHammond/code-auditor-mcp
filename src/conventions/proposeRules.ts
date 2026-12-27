@@ -15,6 +15,7 @@ import path from 'node:path';
 import { EXPORT_KINDS, type ExportKind } from '../invariants/types.js';
 import { DEFAULT_BOUNDARY_THRESHOLDS } from './boundaryMiner.js';
 import { DEFAULT_CONVENTIONS_CONFIG } from '../analyzers/universal/UniversalConventionsAnalyzer.js';
+import { CASING_PATTERNS } from '../core/conventionSignals.js';
 
 /** A mined convention row, as stored in the `conventions` table. */
 export interface ConventionRow {
@@ -75,14 +76,8 @@ export interface ProposalResult {
 /** How a message names each export kind's population. */
 const KIND_NOUN: Record<ExportKind, string> = { 'react-component': 'components', hook: 'hooks', function: 'functions' };
 
-/** Regexes for the casings the naming miner reports. */
-const CASING_REGEX: Record<string, string> = {
-  PascalCase: '^[A-Z][a-zA-Z0-9]*$',
-  camelCase: '^[a-z][a-zA-Z0-9]*$',
-  UPPER_SNAKE: '^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$',
-  snake_case: '^[a-z][a-z0-9]*(_[a-z0-9]+)*$',
-  'kebab-case': '^[a-z][a-z0-9]*(-[a-z0-9]+)*$',
-};
+/** The regex each casing the naming miner reports is enforced with: the same table it classified names by. */
+const CASING_REGEX: Readonly<Record<string, string>> = Object.fromEntries(CASING_PATTERNS);
 
 /**
  * Escape picomatch metacharacters so a directory such as `app/[locale]`
