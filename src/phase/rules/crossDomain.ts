@@ -73,6 +73,7 @@ import type { ImportSpecifiersFact } from '../../facts/imports.js';
 import { buildRunCallGraph } from '../runCallGraph.js';
 import { isToolOwnedSource } from '../../core/toolTables.js';
 import { inDescribedCatalog } from '../../core/sqlIdentifiers.js';
+import { SQL_WRITE_TARGET_PHRASE } from '../../core/sqlWriteVerbs.js';
 import { RULE_REGISTRY } from '../../analyzers/ruleRegistry.js';
 import { DEFAULT_VALIDATOR_PACKAGES, DEFAULT_TEST_GLOBS } from '../../config/defaults.js';
 
@@ -366,11 +367,11 @@ function detectWrittenNeverRead(
 
 /** A write whose target table is a value spliced into the statement: kept as
  *  written (`INSERT INTO ${table}`) or read as a placeholder (`INSERT INTO ?`). */
-const TEMPLATED_WRITE_TARGET = /\b(?:insert\s+(?:or\s+\w+\s+)?into|update(?:\s+or\s+\w+)?|delete\s+from|merge\s+into|replace\s+into|upsert\s+into)\s+(?:\?|\$\{[^}]*\})(?=[\s(;]|$)/i;
+const TEMPLATED_WRITE_TARGET = new RegExp(String.raw`\b${SQL_WRITE_TARGET_PHRASE}\s+(?:\?|\$\{[^}]*\})(?=[\s(;]|$)`, 'i');
 
 /** A string literal that is itself a write statement, and its target table
  *  (last part of a qualified name): `INSERT INTO etl.commodity_ref (a) …`. */
-const HELD_WRITE = /^\s*(?:insert\s+(?:or\s+\w+\s+)?into|update(?:\s+or\s+\w+)?|delete\s+from|replace\s+into)\s+(?:"?[A-Za-z_]\w*"?\.)*"?([A-Za-z_]\w*)"?(?=[\s(;]|$)/i;
+const HELD_WRITE = new RegExp(String.raw`^\s*${SQL_WRITE_TARGET_PHRASE}\s+(?:"?[A-Za-z_]\w*"?\.)*"?([A-Za-z_]\w*)"?(?=[\s(;]|$)`, 'i');
 
 /**
  * The tables whose write statement the code holds as text (a spec table's

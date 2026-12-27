@@ -18,6 +18,7 @@
 import type { Finding, SchemaDeclaration } from './types.js';
 import type { UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { CoverageDiagnostic } from '../types.js';
+import { SQL_WRITE_TARGET_PHRASE } from '../core/sqlWriteVerbs.js';
 
 /** The rules whose verdict is an absence across every statement in the corpus. */
 export const LIFECYCLE_RULES: ReadonlySet<string> = new Set([
@@ -33,7 +34,8 @@ export const UNPARSED_DDL_CAUSE = 'unparsed-ddl';
 
 /** A table name, possibly schema-qualified and quoted. */
 const NAME = String.raw`((?:"[^"]+"|[a-z_][a-z0-9_$]*)(?:\s*\.\s*(?:"[^"]+"|[a-z_][a-z0-9_$]*))*)`;
-const WRITE_TARGET = new RegExp(String.raw`\b(?:insert\s+into|delete\s+from|merge\s+into|upsert\s+into|replace\s+into|update(?:\s+only)?|copy)\s+` + NAME, 'g');
+/** A write's target table; `COPY t` (a bulk load) counts here too. */
+const WRITE_TARGET = new RegExp(String.raw`\b(?:${SQL_WRITE_TARGET_PHRASE}|copy)\s+` + NAME, 'g');
 const READ_SOURCE = new RegExp(String.raw`\b(?:from|join|using)\s+(?:only\s+)?` + NAME, 'g');
 
 /** The statement's text, lowercased, without comments or string literals. */

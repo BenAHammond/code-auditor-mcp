@@ -37,6 +37,7 @@ import { identifyHandle, admitsDbCallSite, type HandleVerdict, type PackageScope
 import { parseSqlTables, sqlAtPositions, querySqlTexts, isLearnedSqlParameter, mergeTextReadings, type UnparseableSql } from '../analyzers/universal/schema/codeAnalysis.js';
 import type { UnresolvedQuery } from '../languages/readers/tableReferences.js';
 import { SQL_READER } from '../languages/index.js';
+import { opensWithWriteVerb } from '../core/sqlWriteVerbs.js';
 import { describeUnprovenReceiver, inRepoFileSet, type UnprovenQueryReceiver } from '../languages/receiverResolution.js';
 import { SpecifierResolver, FileReceiverEnv, rehydrateReceiverActivity, NonDbProof, HandleIdentity, dialectForEvidence, resolveSiteDialectFromReceiver, classifyCallType, nextSymbol, ReceiverModel, classifyBuildProvenance, FoldResult } from '../languages/provenance/receiverModel.js';
 
@@ -1393,12 +1394,9 @@ export function classifyLoopQueries(
   return out;
 }
 
-/** The opening verb of a statement that writes rows. */
-const SQL_WRITE_VERB = /^\s*(?:INSERT|UPDATE|DELETE|MERGE|REPLACE|UPSERT)\b/i;
-
 /** Does a static SQL argument open with a verb that writes rows? False for none. */
 function statementWritesRows(sql: string | null): boolean {
-  return sql !== null && SQL_WRITE_VERB.test(sql);
+  return sql !== null && opensWithWriteVerb(sql);
 }
 
 // ── `unproven-query-receivers` reduction (Spec 70 2c) ────────────────────────

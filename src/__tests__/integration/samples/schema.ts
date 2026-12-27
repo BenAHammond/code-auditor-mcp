@@ -115,6 +115,24 @@ export async function loadRefs(row: unknown[]) {
   'migrations/003_refs.sql': 'CREATE TABLE commodity_ref (id integer PRIMARY KEY, name text);\n',
 };
 
+/** A loader holding `statement` as text (the only write to `orders`) and sending a statement built from it. */
+const heldOrdersWriter = (statement: string): Record<string, string> => ({
+  'loader.ts': `import { Pool } from 'pg';
+
+const pool = new Pool();
+
+/** The order table's write statement. */
+const ORDERS = { write: '${statement}' };
+
+/** Writes one order row. */
+export async function saveOrder(row: unknown[]) {
+  const base = ORDERS.write.trim();
+  await pool.query(\`\${base}\`, row);
+}
+`,
+  'migrations/004_orders.sql': 'CREATE TABLE orders (id integer PRIMARY KEY, total numeric);\n',
+});
+
 /** A script loading the reference table with a top-level INSERT. */
 const LOAD_SCRIPT =
   'INSERT INTO means_ref (id, commodity, mean)\n  SELECT min(id), commodity, avg(x) FROM results GROUP BY commodity;\n';
@@ -457,6 +475,22 @@ export async function findUser(email: string) {
         path: 'worker.ts',
         code: pgSelect('commodity_ref'),
         files: HELD_WRITER,
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
+      {
+        name: 'a table whose held MERGE INTO statement is its only write is written',
+        path: 'orders.ts',
+        code: pgSelect('orders'),
+        files: heldOrdersWriter('MERGE INTO orders USING staged s ON orders.id = s.id WHEN MATCHED THEN UPDATE SET total = s.total'),
+        ownProject: true,
+        dependencies: { pg: '^8.11.0' },
+      },
+      {
+        name: 'a table whose held UPSERT INTO statement is its only write is written',
+        path: 'orders.ts',
+        code: pgSelect('orders'),
+        files: heldOrdersWriter('UPSERT INTO orders (id, total) VALUES ($1, $2)'),
         ownProject: true,
         dependencies: { pg: '^8.11.0' },
       },
