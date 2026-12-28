@@ -22,37 +22,59 @@ const FUNCTION_TYPES = new Set(['function_declaration', 'method_declaration']);
  * is proven.
  */
 function* nodes(
-  n: ASTNode, source: string, locals: Record<string, GoLocalType> | null = null, parent: ASTNode | null = null, declared: ReadonlySet<string> = NONE,
-): Generator<[ASTNode, Record<string, GoLocalType> | null, ASTNode | null, ReadonlySet<string>]> {
+  n: ASTNode, locals: Record<string, GoLocalType> | null = null, parent: ASTNode | null = null,
+): Generator<[ASTNode, Record<string, GoLocalType> | null, ASTNode | null]> {
   const scope = FUNCTION_TYPES.has(n.type) ? goLocals(n) : n.type === 'func_literal' ? null : locals;
-  const names = FUNCTION_TYPES.has(n.type) || n.type === 'func_literal' ? new Set([...declared, ...declaredNames(n, source)]) : declared;
-  yield [n, scope, parent, names];
-  for (const c of n.children ?? []) yield* nodes(c, source, scope, n, names);
+  yield [n, scope, parent];
+  for (const c of n.children ?? []) yield* nodes(c, scope, n);
 }
 
-const NONE: ReadonlySet<string> = new Set();
-/** The nodes whose leading identifiers a Go function declares: parameters, `:=`, `var`/`const` specs, `range` variables. */
+/** A local name, with the bytes it is in scope over: from the end of its declaration to the end of its block. */
+interface LocalName { name: string; from: number; to: number }
+
+/** The nodes whose leading identifiers declare locals: parameters, `:=`, `var`/`const` specs, `range` variables. */
 const DECLARING = new Set(['parameter_declaration', 'variadic_parameter_declaration', 'short_var_declaration', 'range_clause', 'var_spec', 'const_spec']);
+/** The nodes that bound a local's scope: a block, and the statements whose header declares (`for`, `if`, `switch`). */
+const SCOPES = new Set(['block', 'for_statement', 'if_statement', 'expression_switch_statement', 'type_switch_statement', 'select_statement']);
+const FUNCTION_SCOPES = new Set([...FUNCTION_TYPES, 'func_literal']);
+
+/** The innermost ancestor of one of `types`, or undefined. */
+function innermost(ancestors: readonly ASTNode[], types: ReadonlySet<string>): ASTNode | undefined {
+  for (let i = ancestors.length - 1; i >= 0; i--) if (types.has(ancestors[i].type)) return ancestors[i];
+  return undefined;
+}
 
 /**
- * Every name a Go function declares anywhere in its body (a closure's
- * included): a local named like an imported package (`for _, user := range
- * users`) shadows it, so `user.Name` there is a field, not the package's name.
+ * Every local a Go file declares, with where it is in scope. Go's rule: a
+ * local is in scope from the end of its declaration to the end of the
+ * innermost block (or `for`/`if`/`switch` header) holding it, and a parameter
+ * or named result over its function's body only, so `func get(url *url.URL)`
+ * still names the package in its signature. Inside that span a local named
+ * like an imported package (`for _, url := range urls`) shadows it.
  */
-function declaredNames(fn: ASTNode, source: string): Set<string> {
-  const out = new Set<string>();
+function localNames(root: ASTNode, source: string): LocalName[] {
+  const out: LocalName[] = [];
+  const ancestors: ASTNode[] = [];
   const walk = (n: ASTNode): void => {
     if (DECLARING.has(n.type)) {
       const left = n.type === 'short_var_declaration' || n.type === 'range_clause' ? n.children?.[0] : n;
       const ids = left?.type === 'expression_list' ? left.children ?? [] : left === n ? (n.children ?? []).filter((c) => c.type === 'identifier') : left ? [left] : [];
-      for (const id of ids) if (id.type === 'identifier') out.add(nodeText(source, id));
+      const isParameter = n.type === 'parameter_declaration' || n.type === 'variadic_parameter_declaration';
+      const fn = isParameter ? innermost(ancestors, FUNCTION_SCOPES) : undefined;
+      const body = fn?.children?.find((c) => c.type === 'block');
+      const block = isParameter ? body : innermost(ancestors, SCOPES);
+      if (block) {
+        const from = isParameter ? block.range[0] : n.range[1];
+        for (const id of ids) if (id.type === 'identifier') out.push({ name: nodeText(source, id), from, to: block.range[1] });
+      }
     }
+    ancestors.push(n);
     for (const c of n.children ?? []) walk(c);
+    ancestors.pop();
   };
-  walk(fn);
+  walk(root);
   return out;
 }
-
 /** `pkg.Name` split into the package and an exported name, or null. */
 const qualified = (text: string): [string, string] | null => {
   const m = /^(\w+)\.([A-Z]\w*)$/.exec(text);
@@ -87,9 +109,12 @@ export function goImportedCalls(root: ASTNode, source: string): ImportedCall[] {
   const out: ImportedCall[] = [];
   // Package name in scope (an alias, else goimports' default name) → import path.
   const pkgs = rawImportMap(getRawNode(root));
-  for (const [n, locals, parent, declared] of nodes(root, source)) {
-    // A package name only where no local of that name shadows it.
-    const pkgOf = (name: string): string | undefined => (declared.has(name) ? undefined : pkgs.get(name));
+  const shadows = localNames(root, source);
+  for (const [n, locals, parent] of nodes(root)) {
+    // A package name only where no local of that name is in scope.
+    const at = n.range[0];
+    const pkgOf = (name: string): string | undefined =>
+      (shadows.some((l) => l.name === name && l.from <= at && at < l.to) ? undefined : pkgs.get(name));
     // `pkg.Name` used as a value, not called: a variable, a constant, or a
     // function passed along (staticcheck SA1019 judges every use).
     if (n.type === 'selector_expression' && !(parent?.type === 'call_expression' && parent.children?.[0] === n)) {

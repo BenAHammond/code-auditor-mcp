@@ -87,11 +87,12 @@ function isPolyfill(assign: ASTNode, target: string, parents: ReadonlyMap<ASTNod
 /**
  * What a module reads to learn whether it was launched as the program: the
  * launched script's path (`process.argv[1]`, which an `import.meta.url`
- * comparison is made against), `require.main` or `import.meta.main`. A flag
+ * comparison is made against), `require.main`, `import.meta.main` or Bun's
+ * `Bun.main` (`import.meta.path === Bun.main`). A flag
  * read (`process.argv.includes('--debug')`) says how it was run, not whether
  * it is the program.
  */
-const LAUNCH_CHECK = /process\.argv(?:\[1\]|\.at\(1\))|import\.meta\.main\b|require\.main\b/;
+const LAUNCH_CHECK = /process\.argv(?:\[1\]|\.at\(1\))|import\.meta\.main\b|require\.main\b|\bBun\.main\b/;
 
 /**
  * Whether the module runs as a program: its top level calls a function the file
@@ -161,7 +162,9 @@ function wrapsOriginal(assign: ASTNode, target: string, root: ASTNode, source: s
     }
   }
   if (saved.size === 0) return false;
-  const params = value.children?.find((c) => c.type === 'formal_parameters' || c.type === 'identifier');
+  // A named function expression's own name is an identifier too: only an arrow takes a bare one as its parameter.
+  const params = value.children?.find((c) => c.type === 'formal_parameters')
+    ?? (value.type === 'arrow_function' ? value.children?.find((c) => c.type === 'identifier') : undefined);
   const names = params ? parameterNames(nodeText(source, params)) : [];
   const body = value.children?.[value.children.length - 1];
   if (!body) return false;
@@ -169,7 +172,7 @@ function wrapsOriginal(assign: ASTNode, target: string, root: ASTNode, source: s
   const calls = body.type === 'statement_block'
     ? (body.children ?? []).flatMap((st) => (st.type === 'expression_statement' || st.type === 'return_statement') ? (st.children ?? []) : [])
     : [body];
-  return calls.some((call) => {
+  const passesThrough = (call: ASTNode): boolean => {
     const inner = call.type === 'await_expression' ? call.children?.[call.children.length - 1] : call;
     if (inner?.type !== 'call_expression') return false;
     const callee = compact(nodeText(source, inner.children?.[0] ?? inner));
@@ -180,7 +183,25 @@ function wrapsOriginal(assign: ASTNode, target: string, root: ASTNode, source: s
     const rest = args.slice(args.indexOf(',') + 1);
     if (via[2] === 'call') return args.includes(',') && rest === names.join(',');
     return (names.length === 1 && names[0].startsWith('...') && rest === names[0].slice(3)) || /,arguments$/.test(args);
-  });
+  };
+  // A wrapper that returns anything but the original's own result replaces it (`await orig(...a); return fake;`).
+  const returned = body.type === 'statement_block' ? returnedValues(body) : [];
+  return calls.some((call) => passesThrough(call) && returned.every((v) => v === call));
+}
+
+/** The values a function body's own `return` statements return (not a nested function's, not a bare `return;`). */
+function returnedValues(body: ASTNode): ASTNode[] {
+  const out: ASTNode[] = [];
+  const walk = (n: ASTNode): void => {
+    if (n.type === 'return_statement') {
+      const value = n.children?.find((c) => c.type !== 'return' && c.type !== ';');
+      if (value) out.push(value);
+      return;
+    }
+    for (const c of n.children ?? []) if (!TS_FUNCTION_SCOPES.has(c.type)) walk(c);
+  };
+  walk(body);
+  return out;
 }
 
 /**

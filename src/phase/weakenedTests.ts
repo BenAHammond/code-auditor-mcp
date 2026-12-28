@@ -227,9 +227,12 @@ function removedBlock(diff: FileDiff, line: number): DiffLine[] {
   return diff.removed.filter((r) => r.line >= lo && r.line <= hi);
 }
 
-/** Whether `word` appears as a whole identifier in `text`. */
-const mentions = (text: string | undefined, word: string): boolean =>
-  !!text && new RegExp(`(?<![\\w$])${word.replace(/\$/g, '\\$')}(?![\\w$])`).test(text.replace(STRING_LITERALS, ''));
+/** Whether parameter `word` (a rest parameter's name without its `...`) appears as a whole identifier in `text`; a destructured parameter never does. */
+const mentions = (text: string | undefined, word: string): boolean => {
+  const name = word.replace(/^\.\.\./, '');
+  if (!text || !IDENTIFIER.test(name)) return false;
+  return new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(text.replace(STRING_LITERALS, ''));
+};
 
 /**
  * Whether a helper's body asserts on one of its parameters: an assertion line,

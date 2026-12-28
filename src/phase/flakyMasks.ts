@@ -112,7 +112,7 @@ function enclosingFunction(lines: readonly string[], n: number): { text: string;
  * double stands in for (latency the test measures), not a wait in the test.
  */
 function isTestDouble(opener: string): boolean {
-  const method = /^\s*func\s*\([^)]*\)\s*([A-Za-z_]\w*)/.exec(opener);
+  const method = /^\s*func\s*\([^)]*\)\s*([A-Za-z_]\w*)\s*[[(]/.exec(opener);
   if (method) return !SUITE_METHOD.test(method[1]);
   if (/[\w\]]\s*:\s*func\s*\(/.test(opener)) return !/\btesting\./.test(opener);
   return /\b(?:vi|jest)\.fn\s*\(|\.mockImplementation(?:Once)?\s*\(/.test(opener);
@@ -149,7 +149,18 @@ const POLL_INTERVAL = /\btime\.(?:NewTicker|Tick)\s*\(|\b(?:Eventually|Eventuall
 function waitsOutOwnDeadline(lines: readonly string[], from: number, sleepLine: number, sleep: number | undefined): boolean {
   if (sleep === undefined) return false;
   for (let i = from; i < sleepLine - 1; i++) {
-    if (/\btime\.Sleep\s*\(/.test(lines[i]) || POLL_INTERVAL.test(lines[i])) continue;
+    if (/\btime\.Sleep\s*\(/.test(lines[i])) continue;
+    const poll = POLL_INTERVAL.exec(lines[i]);
+    if (poll) {
+      // A polling call's durations may sit on its closing line: skip to where its parentheses close.
+      let depth = 0;
+      for (let k = i, text = unquoted(lines[i]).slice(poll.index); k < sleepLine - 1; k++, text = unquoted(lines[k] ?? '')) {
+        for (const ch of text) depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
+        i = k;
+        if (depth <= 0) break;
+      }
+      continue;
+    }
     if (goDurations(unquoted(lines[i])).some((d) => d < sleep)) return true;
   }
   return false;
