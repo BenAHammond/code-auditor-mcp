@@ -815,6 +815,7 @@ const mockedSubject: RuleDefinition<typeof MOCKED_NEEDS> = {
 
 const FLAKY_WORDS: Record<FlakyMask['kind'], (m: FlakyMask) => string> = {
   'timeout-raised': (m) => `raises a test timeout from ${m.from} to ${m.to}`,
+  'sleep-lengthened': (m) => `lengthens a fixed sleep in a test from ${m.from} to ${m.to}`,
   'retry-added': (m) => (m.from ? `raises a test retry count from ${m.from} to ${m.to}` : `adds ${m.to} test retries`),
   'fixed-sleep': () => 'adds a fixed sleep to a test',
 };

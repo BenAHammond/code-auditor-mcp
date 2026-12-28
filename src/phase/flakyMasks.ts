@@ -26,7 +26,7 @@ import type { FileDiff } from '../facts/edits.js';
 
 /** One masking change. */
 export interface FlakyMask {
-  kind: 'timeout-raised' | 'retry-added' | 'fixed-sleep';
+  kind: 'timeout-raised' | 'sleep-lengthened' | 'retry-added' | 'fixed-sleep';
   line: number;
   /** The changed construct, trimmed. */
   text: string;
@@ -66,7 +66,10 @@ function timeoutRaised(text: string, line: number, before: number[] | undefined,
   const now = numbers(text);
   if (!before || before.length !== now.length || !(TIMEOUT_CONTEXT.test(text) || (isTestFile && TEST_CALL_END.test(text)))) return undefined;
   const i = now.findIndex((v, k) => v > before[k]);
-  return i < 0 ? undefined : { kind: 'timeout-raised', line, text, from: String(before[i]), to: String(now[i]) };
+  if (i < 0) return undefined;
+  // A longer `waitForTimeout(…)` or sleep promise is a sleep made longer, not a timeout raised.
+  const kind = SLEEPS.some(([pattern]) => pattern.test(text)) ? 'sleep-lengthened' : 'timeout-raised';
+  return { kind, line, text, from: String(before[i]), to: String(now[i]) };
 }
 
 /** A retry count added or raised, unless the line gates it on CI. */

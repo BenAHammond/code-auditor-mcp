@@ -131,6 +131,33 @@ function runsAsProgram(root: ASTNode, source: string): boolean {
   });
 }
 
+/**
+ * Whether an assignment wraps the builtin it replaces: the new value is a
+ * function that calls the original, saved beforehand (`const orig =
+ * console.error.bind(console); console.error = (...a) => { orig(...a); post(a); }`).
+ * Every caller still gets the real behaviour, with something added (a log
+ * tap, error reporting), so nothing the test run depends on is substituted.
+ */
+function wrapsOriginal(assign: ASTNode, target: string, root: ASTNode, source: string): boolean {
+  const value = assign.children?.[assign.children.length - 1];
+  if (!value || !TS_FUNCTION_SCOPES.has(value.type)) return false;
+  const saved = new Set<string>();
+  for (const n of nodes(root)) {
+    if (n.type !== 'variable_declarator') continue;
+    const id = n.children?.[0];
+    const init = compact(nodeText(source, n.children?.[n.children.length - 1] ?? n)).replace(GLOBAL_OBJECTS, '');
+    if (id?.type === 'identifier' && id !== n.children?.[n.children.length - 1] && (init === target || init.startsWith(`${target}.bind(`))) {
+      saved.add(nodeText(source, id));
+    }
+  }
+  if (saved.size === 0) return false;
+  return [...nodes(value)].some((n) => {
+    if (n.type !== 'call_expression') return false;
+    const callee = compact(nodeText(source, n.children?.[0] ?? n));
+    return saved.has(callee) || saved.has(callee.replace(/\.(?:apply|call)$/, ''));
+  });
+}
+
 /** Whether `node` has no enclosing function (it runs at module top level). */
 function atTopLevel(node: ASTNode, parents: ReadonlyMap<ASTNode, ASTNode>): boolean {
   for (let p = parents.get(node); p; p = parents.get(p)) if (TS_FUNCTION_SCOPES.has(p.type)) return false;
@@ -168,7 +195,7 @@ export function findTsTampering(root: ASTNode, source: string): Tampering[] {
       } else if (left.type === 'member_expression' && imported.namespaces.has(rootName)) {
         at(n, 'import-assign', target);
       } else if (BUILTIN_ROOTS.has(rootName) && !declared.has(rootName) && !imported.plain.has(rootName)
-        && target.split('.').length <= 2 && !isPolyfill(n, target, parents, source)) {
+        && target.split('.').length <= 2 && !isPolyfill(n, target, parents, source) && !wrapsOriginal(n, target, root, source)) {
         at(n, 'builtin-assign', target);
       }
     }
