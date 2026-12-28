@@ -655,7 +655,7 @@ function collectCssInJsBody(node: ASTNode, sourceCode: string): string | null {
   const nodeText = sourceCode.slice(node.range[0], node.range[1]);
 
   // Check for styled.xxx or css tag
-  const tagMatch = nodeText.match(/^(styled\.[a-zA-Z]+|css|keyframes|createGlobalStyle)\s*(?:\()?\s*`/);
+  const tagMatch = nodeText.match(/^(styled\.[a-zA-Z]+|css|keyframes|createGlobalStyle|injectGlobal)\s*(?:\()?\s*`/);
   if (!tagMatch) return null;
 
   // Extract the template literal content
@@ -695,6 +695,9 @@ export function collectCssInJsBlocks(ast: AST, sourceCode: string): string[] {
   return bodies;
 }
 
+/** A tagged template whose body is a whole stylesheet, not one element's declarations. */
+const GLOBAL_STYLE_TAG = /^(?:createGlobalStyle|injectGlobal)\s*(?:\()?\s*`/;
+
 function extractFromCSSinJS(
   node: ASTNode,
   sourceCode: string,
@@ -704,6 +707,13 @@ function extractFromCSSinJS(
   const body = collectCssInJsBody(node, sourceCode);
   if (body === null) return false;
   const line = getLine(sourceCode, node.range[0]);
+
+  // A global style is a stylesheet: its rule sets (`:root { --ink: … }`,
+  // `body { … }`) carry their own selectors, read like a markup `<style>` block.
+  if (GLOBAL_STYLE_TAG.test(sourceCode.slice(node.range[0], node.range[1]))) {
+    extractRuleSets('\n'.repeat(line - 1) + body, filePath, declarations, 'css-in-js');
+    return true;
+  }
 
   // Parse the CSS template content
   if (body.includes(':')) {

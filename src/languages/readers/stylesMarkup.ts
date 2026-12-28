@@ -24,6 +24,7 @@
 import type { ReaderFile } from '../readerFile.js';
 import type { StyleDeclarationsFile, UnreadStyleSourceFact, TailwindThemeTokens } from '../../facts/styles.js';
 import { extractDeclarations } from '../css/styleDeclarations.js';
+import { tokensFromDeclarations } from '../css/cssAstExtractor.js';
 import { extractClassUsage } from '../css/classUsage.js';
 import { harvestMarkupStyleClasses } from '../css/markupStyleHarvest.js';
 
@@ -32,7 +33,7 @@ import { harvestMarkupStyleClasses } from '../css/markupStyleHarvest.js';
  *
  * @param file - The markup file's path and text.
  * @param tailwindTokens - The project's Tailwind theme tokens, when it has a config.
- * @returns A single-element fact with the file's declarations and class usage.
+ * @returns A single-element fact with the file's declarations, custom-property tokens and class usage.
  */
 export function readMarkupStyles(
   file: Pick<ReaderFile, 'file' | 'source'>,
@@ -43,9 +44,11 @@ export function readMarkupStyles(
   // the `unread-style-sources` producer flattens them, so it no longer re-parses
   // markup files through the `style_unread_sources` index table.
   const unreadSources: UnreadStyleSourceFact[] = [];
+  const declarations = extractDeclarations(file.file, file.source, undefined, tailwindTokens, unreadSources);
   return [{
-    declarations: extractDeclarations(file.file, file.source, undefined, tailwindTokens, unreadSources),
-    tokens: [],
+    declarations,
+    // `:root { --ink: … }` in a `<style>` block is a token like one in a stylesheet.
+    tokens: tokensFromDeclarations(declarations),
     classUsage: extractClassUsage(file.file, file.source),
     // Defined classes come from the CSS parser (not the regex selector scan),
     // so keyframe percentages and other non-class dots never enter the catalog.

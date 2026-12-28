@@ -14,7 +14,7 @@
 
 import type { AST, ASTNode, LanguageAdapter } from '../types.js';
 import { normalizeValue, expandShorthand } from '../../core/cssValues.js';
-import type { NormalizedDeclaration, StyleToken, StyleClassUsage } from '../../facts/styles.js';
+import type { NormalizedDeclaration, StyleToken, StyleClassUsage, StylesDeclaration } from '../../facts/styles.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -678,6 +678,33 @@ function isThemeOverride(decl: ASTNode, adapter: LanguageAdapter, sourceCode: st
     }
   }
   return false;
+}
+
+/** At-rules a custom property passes through as a base value: `@layer` groups it, `@theme` (Tailwind v4) defines it. */
+const BASE_AT_RULE = /^(?:layer|theme)\b/;
+
+/**
+ * The custom-property tokens among declarations read without an AST: a markup
+ * component's `<style>` block, a CSS-in-JS template (`createGlobalStyle`). The
+ * same tokens extractTokensFromCSSAst finds in a stylesheet, judged the same
+ * way: an override when its rule's selectors are not all base selectors
+ * (`.dark`), or when an at-rule other than `@layer` / `@theme` holds it.
+ *
+ * @param declarations - The file's declarations, each with its selector and at-rule context.
+ * @returns One token per custom property with a value.
+ */
+export function tokensFromDeclarations(declarations: readonly StylesDeclaration[]): StyleToken[] {
+  const tokens: StyleToken[] = [];
+  for (const d of declarations) {
+    const name = d.property.trim();
+    const value = d.rawValue.trim();
+    if (!name.startsWith('--') || !value) continue;
+    const selectors = (d.context ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+    const atRules = (d.variantContext ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+    const override = selectors.length === 0 || selectors.some((s) => !BASE_SELECTORS.has(s)) || atRules.some((a) => !BASE_AT_RULE.test(a));
+    tokens.push({ name, value, filePath: d.filePath, mechanism: 'css-custom-property', ...(override ? { themeOverride: true } : {}) });
+  }
+  return tokens;
 }
 
 /**

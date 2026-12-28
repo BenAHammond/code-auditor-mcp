@@ -43,6 +43,10 @@ const ROOT_BRAND = { 'package.json': APP_MANIFEST, 'tokens.css': BRAND_TOKENS, '
 /** A token whose dark theme overrides its base value. */
 const THEMED_INK = { 'tokens.css': ':root {\n  --ink: #354150;\n}\n\n.dark {\n  --ink: white;\n}\n' };
 
+/** A page repeating the ink token's value, and what token-bypass tells it. */
+const INK_PAGE = '.y {\n  color: #eef4f9;\n}\n';
+const OFFERS_INK = { count: 1, mentions: ['var(--ink)'] };
+
 /** Token cases by rule ID. */
 export const TOKEN_CASES: CaseSamples = {
   'styles/token-bypass': {
@@ -79,8 +83,21 @@ export const TOKEN_CASES: CaseSamples = {
         { count: 1, mentions: ['--ink'] }),
       bypass('a token defined only under a theme selector still matches', 'page.css', '.y {\n  color: #0a0b0c;\n}\n',
         { 'tokens.css': '.dark {\n  --night: #0a0b0c;\n}\n' }, { count: 1, mentions: ['--night'] }),
+      bypass('a token declared in an SCSS stylesheet is offered', 'page.css', INK_PAGE,
+        { 'tokens.scss': ':root {\n  --ink: #eef4f9;\n}\n' }, OFFERS_INK),
+      bypass('an SCSS rule repeating a token its theme.scss declares', 'card.scss', INK_PAGE,
+        { 'theme.scss': ':root {\n  --ink: #eef4f9;\n}\n' }, OFFERS_INK),
+      bypass('a Vue style block repeating a token it declares on its own selector', 'Card.vue',
+        '<template><div class="uses" /></template>\n<style>\n.tokens {\n  --ink: #eef4f9;\n}\n.uses {\n  color: #eef4f9;\n}\n</style>\n', {}, OFFERS_INK),
+      bypass('a token declared in a Vue component\'s style block is offered', 'page.css', INK_PAGE,
+        { 'App.vue': '<template><div /></template>\n<style>\n:root {\n  --ink: #eef4f9;\n}\n</style>\n' }, OFFERS_INK),
+      bypass('a token declared in a global style component is offered', 'page.css', INK_PAGE,
+        { 'Global.tsx': "import { createGlobalStyle } from 'styled-components';\nexport const Global = createGlobalStyle`\n  :root {\n    --ink: #eef4f9;\n  }\n`;\n" },
+        OFFERS_INK),
     ],
     valid: [
+      bypass('a raw value equal only to a .dark override in a Vue style block is not that token', 'page.css', '.x {\n  color: white;\n}\n',
+        { 'App.vue': '<template><div /></template>\n<style>\n:root {\n  --ink: #354150;\n}\n.dark {\n  --ink: white;\n}\n</style>\n' }),
       bypass('a separate Jekyll site (its own Gemfile) is not told the app\'s spacing token', 'site/memo.css', '.m {\n  inset: 3px;\n}\n', GAP_APP),
       bypass('a raw value equal only to a token\'s .dark override is not that token', 'page.css', '.x {\n  background-color: white;\n}\n', THEMED_INK),
       bypass('nor one equal only to its prefers-color-scheme override', 'page.css', '.x {\n  background-color: white;\n}\n',

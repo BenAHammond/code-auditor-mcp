@@ -17,6 +17,7 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 - **Every MCP audit path indexes and maps the same way.** `audit run`, `audit health`, `audit start` jobs, the UI's audit and `--auto-index` each carried their own copy of the function sync and code-map step. They now share one: the sync writes every file in one transaction (only jobs did before), and `audit health`'s code map goes to depth 10 like the others (it used 8).
 
 ### Fixed
+- **Design tokens declared outside a stylesheet.** A `:root { --ink: … }` in a Vue/Svelte/Astro `<style>` block, or in a styled-components `createGlobalStyle` (or `injectGlobal`), is now a token: token-bypass offers `var(--ink)` for a raw value that repeats it. A `.dark` or `@media` override there is not the token's base value, the same as in a stylesheet. A global style body is also read as the stylesheet it is: its rule sets keep their own selectors, instead of being flattened into one element's declarations. SCSS stylesheets already had their tokens.
 - **The new edit-rule excuses, tightened after review.** An independent review of the excuses above found eight shapes they wrongly cleared or missed, now fixed:
   - weakened-test reads a multi-line `import {…} from`, and counts `vi.mock`/`require`/`import()` and tsconfig-aliased modules, when deciding that every module a deleted test reaches is gone.
   - The removed-test fallback reads only the assertion's own test, and only when the assertion calls no kept project import.
