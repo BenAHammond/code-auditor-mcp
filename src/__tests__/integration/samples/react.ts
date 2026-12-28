@@ -65,6 +65,9 @@ const INPUT_KIT = {
   'ui/input.tsx': '/** A text field. */\nfunction Input(props: { value?: string }) {\n  return <input className="field" {...props} />;\n}\n\nexport { Input };\n',
   'Search.tsx': "import { Input } from './ui/input';\n\n/** Search box. */\nexport function Search() {\n  return <Input value=\"q\" />;\n}\n",
   'Login.tsx': "import { Input } from './ui/input';\n\n/** Login form. */\nexport function Login() {\n  return <Input value=\"name\" />;\n}\n",
+  // Re-exports the kit's Input beside a private helper of the same name: the
+  // re-export names the other module's Input, so the helper stays private.
+  'forms.tsx': "/** A read-only value. */\nfunction Input(props: { value?: string }) {\n  return <span>{props.value}</span>;\n}\n\nexport { Input } from './ui/input';\nexport const shown = Input;\n",
 };
 
 /** React cases by rule ID. */
