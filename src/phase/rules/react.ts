@@ -246,9 +246,10 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
     if (name === 'default' || declares.get(file)?.has(name)) return file;
     if (depth >= 4) return undefined;
     for (const e of reexports.get(file) ?? []) {
-      if (e.name !== name && e.name !== '*') continue;
+      // Importers ask for the exported name; the source module knows it by its local one.
+      if ((e.exported ?? e.name) !== name && e.name !== '*') continue;
       const target = resolve(e.source as string, file);
-      const found = target === undefined ? undefined : declaring(target, name, depth + 1);
+      const found = target === undefined ? undefined : declaring(target, e.name === '*' ? name : e.name, depth + 1);
       if (found !== undefined) return found;
     }
     return undefined;

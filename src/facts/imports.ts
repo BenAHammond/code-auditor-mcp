@@ -166,6 +166,9 @@ export type ExportSymbolFact = {
   /** The re-export source (`export … from '…'`); absent for a local export. */
   source?: string;
   isDefault: boolean;
+  /** The name importers use when the clause renames it (`{ Button as LegacyButton }` →
+   *  LegacyButton, `{ default as Button }` → Button); absent when it is `name`. */
+  exported?: string;
   /** For a function the file declares and exports under its own name: the
    *  argument positions it throws for unless they are identifier text
    *  (`validatedPositions`). A SQL site in another file that passes a value

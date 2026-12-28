@@ -107,12 +107,14 @@ function clauseExports(node: SyntaxNode): Map<string, string[]> {
   for (const stmt of root.namedChildren) {
     if (stmt.type !== 'export_statement' || stmt.childForFieldName?.('source')) continue;
     // `export type { T }` exports a type, never a same-named value.
-    if (/^export\s+type\b/.test(stmt.text)) continue;
+    if (stmt.children.some((c) => c.type === 'type')) continue;
     const clause = stmt.namedChildren.find((c) => c.type === 'export_clause');
     for (const spec of clause?.namedChildren ?? []) {
       if (spec.type !== 'export_specifier' || /^type\s/.test(spec.text)) continue;
       const local = spec.childForFieldName?.('name')?.text;
-      if (local) add(local, spec.childForFieldName?.('alias')?.text ?? local);
+      // `export { a as "b-c" }`: the exported name is the string's text.
+      const alias = spec.childForFieldName?.('alias');
+      if (local) add(local, alias ? (alias.type === 'string' ? alias.text.slice(1, -1) : alias.text) : local);
     }
     const value = stmt.childForFieldName?.('value');
     if (value?.type === 'identifier') add(value.text, 'default');

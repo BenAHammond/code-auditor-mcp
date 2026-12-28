@@ -45,6 +45,9 @@ const readsN = (n: number): string =>
 /** A pages folder whose every page is its file's default export. */
 const DEFAULT_PAGES = conventionCorpus((n, N) => `/** The ${n} page. */\nexport default function ${N}Page(): string {\n  return '${n}';\n}\n`);
 
+/** A pages folder whose pages are consts exported as the default (`const XPage = …; export default XPage`). */
+const DEFAULT_CONST_PAGES = conventionCorpus((n, N) => `/** The ${n} page. */\nconst ${N}Page = (): string => '${n}';\n\nexport default ${N}Page;\n`);
+
 /** A folder whose every exported function is camelCase. */
 const CAMEL_LOADERS = conventionCorpus((n, N) => `/** Loads one ${n}. */\nexport function load${N}(id: string): string {\n  return id;\n}\n`);
 
@@ -59,6 +62,8 @@ export const RULE_CASES: CaseSamples = {
   },
   'conventions/export-shape': {
     invalid: [
+      { name: 'a named export alone in a folder of default-exported consts', path: 'about.ts', count: 1, mentions: ['use default export'], files: DEFAULT_CONST_PAGES,
+        code: "/** The about page. */\nexport function AboutPage(): string {\n  return 'about';\n}\n" },
       { name: 'a named export alone in a default-export folder', path: 'about.ts', count: 1, mentions: ['use default export'], files: DEFAULT_PAGES,
         code: "/** The about page. */\nexport function AboutPage(): string {\n  return 'about';\n}\n" },
     ],

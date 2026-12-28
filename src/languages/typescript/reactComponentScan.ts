@@ -343,6 +343,9 @@ function valueTags(value: RawNode): string[] {
       return /^[a-z][a-z0-9]*$/.test(text) ? [text] : [];
     }
     case 'parenthesized_expression':
+    case 'as_expression':
+    case 'satisfies_expression':
+      // `("button" as const)`, `"button" satisfies Tag`: the value is the first part.
       return value.namedChildren[0] ? valueTags(value.namedChildren[0]) : [];
     case 'ternary_expression':
       return [value.childForFieldName?.('consequence'), value.childForFieldName?.('alternative')]

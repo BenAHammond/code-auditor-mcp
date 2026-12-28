@@ -3,6 +3,7 @@
  * export lists, re-exports), with the default flag and the re-export source.
  */
 
+import { getRawNode } from '../tree-sitter/rawNode.js';
 import { walkASTNodes } from '../astWalk.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { unquote } from '../../core/quotes.js';
@@ -54,8 +55,8 @@ export function collectExports(
   ast: AST,
   adapter: LanguageAdapter,
   sourceCode: string,
-): Array<{ name: string; source?: string; isDefault: boolean }> {
-  const out: Array<{ name: string; source?: string; isDefault: boolean }> = [];
+): Array<{ name: string; source?: string; isDefault: boolean; exported?: string }> {
+  const out: Array<{ name: string; source?: string; isDefault: boolean; exported?: string }> = [];
   const stmts = adapter.findNodes(ast, { type: 'export_statement' });
 
   for (const stmt of stmts) {
@@ -72,7 +73,11 @@ export function collectExports(
     const specifiers = collectNodes(stmt, (n) => n.type === 'export_specifier');
     for (const spec of specifiers) {
       const name = firstIdentifierText(spec, adapter, sourceCode);
-      if (name) out.push({ name, source, isDefault: false });
+      // `{ Button as LegacyButton }`: `name` stays the local binding; the
+      // module's importers see `exported`.
+      const alias = getRawNode(spec)?.childForFieldName?.('alias')?.text;
+      const exported = alias === undefined ? undefined : unquote(alias);
+      if (name) out.push({ name, source, isDefault: false, ...(exported !== undefined && exported !== name ? { exported } : {}) });
     }
 
     // A declaration wrapped by export.

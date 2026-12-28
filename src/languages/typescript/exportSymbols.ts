@@ -33,6 +33,7 @@ export function extractExportSymbols(file: ReaderFile): ExportSymbolFact[] {
       name: ex.name,
       source: ex.source,
       isDefault: ex.isDefault,
+      ...(ex.exported !== undefined ? { exported: ex.exported } : {}),
       ...(validates.length > 0 ? { validates } : {}),
     };
   });

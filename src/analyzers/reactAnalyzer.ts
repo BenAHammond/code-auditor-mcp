@@ -647,8 +647,10 @@ function attributedRenders(scanResults: ComponentScanResult[]): Map<string, Set<
         let key: string | undefined;
         if (!imp) key = own.has(tag) ? `${result.filePath}::${tag}` : undefined;
         else if (imp.imported === 'default') {
-          const file = imp.candidates?.find((f) => soleExport.has(f));
-          key = file === undefined ? undefined : `${file}::${soleExport.get(file)}`;
+          // The file's one exported component, or else the one the importer names.
+          const sole = imp.candidates?.find((f) => soleExport.has(f));
+          const named = imp.candidates?.find((f) => declared.has(`${f}::${tag}`));
+          key = sole !== undefined ? `${sole}::${soleExport.get(sole)}` : named !== undefined ? `${named}::${tag}` : undefined;
         } else {
           const name = imp.imported ?? tag;
           const file = imp.candidates?.find((f) => declared.has(`${f}::${name}`));

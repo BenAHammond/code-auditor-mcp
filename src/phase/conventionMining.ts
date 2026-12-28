@@ -140,6 +140,8 @@ export function mineConventionsFromFunctionIndex(
     // `WHERE is_exported = 1`. The export-shape row projection is the same
     // `SELECT id, name, file_path, line_number` the DB miner reads; the form
     // comes from the export-form fact at reduction time.
+    // naming judges the name callers see (none for a default-only export);
+    // export-shape counts every exported function's form.
     const shown = publicName(f);
     if (f.isExported && shown !== undefined) {
       namingFuncs.push({
@@ -150,8 +152,8 @@ export function mineConventionsFromFunctionIndex(
         entity_type: f.entityType,
         component_type: f.componentType,
       });
-      exportShapeFuncs.push({ id: i, name: f.name, file_path: f.file, line_number: f.line });
     }
+    if (f.isExported) exportShapeFuncs.push({ id: i, name: f.name, file_path: f.file, line_number: f.line });
 
     for (const callee of f.functionCalls) {
       calls.push({ caller_id: i, callee_name: callee });
