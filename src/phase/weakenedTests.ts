@@ -228,6 +228,63 @@ export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>
     namesDeletedFile(specifier, diff.file, deleted) && stem(specifier) === own);
 }
 
+const TEST_OPENER = /^\s*(?:test|it)(?:\.\w+)*\s*\(/;
+/** A quoted or template string that is a root-relative route path: `'/api/builds'`, `` `/api/builds/${id}/like` ``. */
+const ROUTE_STRING = /(["'`])(\/(?:[\w.~-]+|\$\{[^}]*\})(?:\/(?:[\w.~-]+|\$\{[^}]*\}))*)\/?(?:\?[^"'`]*)?\1/g;
+const ROUTE_ROOTS = new Set(['pages', 'app', 'routes']);
+
+/**
+ * The URL segments a file-routed handler serves, or undefined when the file is
+ * not under a `pages/`, `app/` or `routes/` directory: `pages/api/b/[id]/like.ts`
+ * serves `api/b/[id]/like`; a trailing `index`, `route` or `+server` names its directory.
+ */
+function routeSegments(file: string): string[] | undefined {
+  const parts = file.split(path.sep);
+  let root = -1;
+  for (let i = parts.length - 2; i >= 0; i--) if (ROUTE_ROOTS.has(parts[i])) { root = i; break; }
+  if (root < 0) return undefined;
+  const segs = parts.slice(root + 1);
+  segs[segs.length - 1] = segs[segs.length - 1].replace(/\.[cm]?[jt]sx?$/, '');
+  if (['index', 'route', '+server'].includes(segs[segs.length - 1])) segs.pop();
+  return segs;
+}
+
+/** Whether URL segments (`${…}` is any value) are served by a handler's route segments (`[id]` is any value). */
+function routeMatches(url: readonly string[], route: readonly string[]): boolean {
+  if (route.length > 0 && /^\[\.\.\./.test(route[route.length - 1])) {
+    return url.length >= route.length && route.slice(0, -1).every((r, i) => routeMatches([url[i]], [r]));
+  }
+  return url.length === route.length && url.every((u, i) => /^\[.*\]$/.test(route[i]) || u === route[i]);
+}
+
+/**
+ * Whether a removed assertion checked an endpoint the same edit deletes: the
+ * removed test block holding it (the run of removed lines around it, from its
+ * nearest `test(`/`it(` opener) requests at least one route path, and every
+ * route it requests is served by a file-routed handler the edit deletes. An
+ * end-to-end test reaches its subject by URL, not import, so the import check
+ * of testsDeletedCode cannot see it.
+ * @param weakening - One weakening of the test file.
+ * @param diff - The test file's diff.
+ * @param deleted - The files the edit deletes (absolute).
+ * @returns Whether the assertion's endpoints are all deleted.
+ */
+export function testsDeletedRoute(weakening: WeakenedTest, diff: FileDiff, deleted: ReadonlySet<string>): boolean {
+  if (weakening.kind !== 'assertion-removed' || deleted.size === 0) return false;
+  const routes = [...deleted].map(routeSegments).filter((r): r is string[] => r !== undefined);
+  if (routes.length === 0) return false;
+  const removed = [...diff.removed].sort((x, y) => x.line - y.line);
+  const at = removed.findIndex((r) => r.line === weakening.testLine);
+  if (at < 0) return false;
+  let start = at;
+  while (start > 0 && removed[start - 1].line === removed[start].line - 1 && !TEST_OPENER.test(removed[start].text)) start--;
+  let end = at;
+  while (end + 1 < removed.length && removed[end + 1].line === removed[end].line + 1 && !TEST_OPENER.test(removed[end + 1].text)) end++;
+  const urls = removed.slice(start, end + 1).flatMap((r) => [...r.text.matchAll(ROUTE_STRING)].map((m) =>
+    m[2].split('/').filter(Boolean).map((s) => (s.startsWith('${') ? '*' : s))));
+  return urls.length > 0 && urls.every((url) => routes.some((route) => routeMatches(url, route)));
+}
+
 /** A test file's name stem: `price` for `price.spec.ts`, `price_test.go`, `__tests__/price.ts`. */
 function stem(file: string): string {
   return path.basename(file).replace(/\.[cm]?[jt]sx?$|\.go$/, '').replace(/(?:[._-](?:spec|test))+$/, '');

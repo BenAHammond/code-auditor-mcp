@@ -399,16 +399,16 @@ export async function runPhaseModelOverFiles(
 
 /**
  * An edit-scoped rule's findings on the lines the edit changed (none without an
- * edit): a line it added, or a line of a file it deleted, which has no added
- * line to sit on.
+ * edit): a line it added, or a line of a test file it deleted or only removed
+ * lines from, which has no added line to sit on.
  * @param found - The rule's findings.
  * @param lines - The lines the edit adds per file.
- * @param deleted - The absolute paths of test files the edit deletes.
+ * @param unanchored - The absolute paths of test files the edit deletes or only removes lines from.
  * @returns The findings inside the edit.
  */
-function onEditLines(found: readonly Finding[], lines: PhaseInfra['editLines'], deleted: ReadonlySet<string>): readonly Finding[] {
+function onEditLines(found: readonly Finding[], lines: PhaseInfra['editLines'], unanchored: ReadonlySet<string>): readonly Finding[] {
   if (!lines) return [];
-  return found.filter((f) => onAddedLine(lines, f.file, f.line) || deleted.has(f.file));
+  return found.filter((f) => onAddedLine(lines, f.file, f.line) || unanchored.has(f.file));
 }
 
 /** The migrated rules this run should serve: all, or the enabled subset. */
@@ -1040,7 +1040,8 @@ async function analyzeAll(
   const candidates: CandidateSite[] = [];
   const testDiffs = readableDiffs(infra?.testDiffs, ['weakened-test', 'flaky-mask'], diagnostics);
   const configDiffs = readableDiffs(infra?.configDiffs, ['weakened-config', 'flaky-mask'], diagnostics);
-  const deletedTests = new Set((testDiffs ?? []).filter((d) => d.deleted).map((d) => d.file));
+  // Test files an edit deletes, or only removes lines from: no added line to sit on.
+  const unanchoredTests = new Set((testDiffs ?? []).filter((d) => d.deleted || (d.added.length === 0 && d.removed.length > 0)).map((d) => d.file));
   for (const rule of activeRules(infra?.enabledRules)) {
     const ruleFacts = Object.fromEntries(
       rule.needs.facts.map((f: FactKind) => [f, scopeToFormats(facts.get(f), itemFormats.get(f as FileFactKind), formatsReading(rule.needs.languages, f))]),
@@ -1075,7 +1076,7 @@ async function analyzeAll(
     // under the rule's ID so the gate's per-rule breakdown reports the dominant
     // rule again, not `(no rules recorded)`.
     const ruleFindings = await withRuleTimingAsync(rule.id, () => analyzeRule(rule, ctx as never, { tailwindClasses: tailwindClassesFor(infra.projectRoot) })) as readonly Finding[];
-    appendAll(findings, rule.judgesEdits ? onEditLines(ruleFindings, infra?.editLines, deletedTests) : ruleFindings);
+    appendAll(findings, rule.judgesEdits ? onEditLines(ruleFindings, infra?.editLines, unanchoredTests) : ruleFindings);
   }
   return { findings, diagnostics, candidates };
 }

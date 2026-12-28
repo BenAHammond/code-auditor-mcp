@@ -11,7 +11,7 @@ import path from 'node:path';
 import { compileGlobList } from '../../utils/globLists.js';
 import type { AddedLines, FileDiff } from '../../facts/edits.js';
 import type { ExportSymbolFact } from '../../facts/imports.js';
-import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, testsDeletedSubject, type WeakenedTest, type ExportsAfterEdit } from '../weakenedTests.js';
+import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, testsDeletedRoute, testsDeletedSubject, type WeakenedTest, type ExportsAfterEdit } from '../weakenedTests.js';
 import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js';
 import { findFlakyMasks, type FlakyMask } from '../flakyMasks.js';
 import { DISMISS_WITH_REASON } from '../../core/remedies.js';
@@ -370,14 +370,19 @@ export function detectWeakenedTests(
       addedElsewhere.set(w.text, (addedElsewhere.get(w.text) ?? 0) - 1);
       return true;
     };
-    const excused = (w: WeakenedTest): boolean => testsDeletedCode(w, diff, deleted, exportsAfter) || moved(w);
+    const excused = (w: WeakenedTest): boolean => testsDeletedCode(w, diff, deleted, exportsAfter) || testsDeletedRoute(w, diff, deleted) || moved(w);
     if (diff.deleted) return testsDeletedSubject(diff, deleted) ? [] : deletedTestFindings(diff, projectRoot, excused);
     const matched = codeUnderTest(diff.file, sources);
     const testLine = firstAdded(Object.hasOwn(editLines, diff.file) ? editLines[diff.file] : []);
+    // An edit that only removes lines from the test leaves no added line in it:
+    // the finding sits where the first removed line was, before an unrelated source.
+    const removalOnly = diff.added.length === 0 && diff.removed.length > 0;
     const site = matched ? { file: matched, linked: true }
-      : testLine !== undefined ? { file: diff.file, linked: false }
+      : testLine !== undefined || removalOnly ? { file: diff.file, linked: false }
       : sources[0] ? { file: sources[0], linked: false } : undefined;
-    const line = site ? firstAdded(Object.hasOwn(editLines, site.file) ? editLines[site.file] : []) : undefined;
+    const line = site?.file === diff.file && removalOnly
+      ? Math.max(1, Math.min(...diff.removed.map((r) => r.line), (diff.after ?? '').split('\n').length))
+      : site ? firstAdded(Object.hasOwn(editLines, site.file) ? editLines[site.file] : []) : undefined;
     if (!site || line === undefined) return [];
     const test = path.relative(projectRoot, diff.file);
     return findWeakenings(diff).filter((w) => !excused(w)).map((w): Finding => ({

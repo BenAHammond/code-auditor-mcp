@@ -8,7 +8,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fakeGit, resetGit } from '../../../test/hermetic/git.js';
 import { runAudit } from '../../auditRunner.js';
 import type { AuditResult } from '../../types.js';
@@ -35,6 +35,48 @@ const LINE_2_HUNK = '@@ -2 +2 @@';
 /** The edit's change to src/price.ts (line 3). */
 const PRICE_HUNK = ['diff --git a/src/price.ts b/src/price.ts', '--- a/src/price.ts', '+++ b/src/price.ts', '@@ -3 +3 @@', '-  return n + n;', '+  return n * 2;'];
 const dirs: string[] = [];
+
+/** A fresh workspace holding `files` (path → text; an undefined text is left out), registered for cleanup, by its real path. */
+function workspace(prefix: string, files: Readonly<Record<string, string | undefined>> = {}): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  dirs.push(dir);
+  for (const [file, text] of Object.entries(files)) {
+    if (text === undefined) continue;
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), text);
+  }
+  return dir;
+}
+
+/** One file of an edit: its path and its lines. */
+interface EditFile { path: string; lines: readonly string[] }
+
+/**
+ * The weakened-test findings of an edit that changes `changed` (by `changedHunk`)
+ * and deletes the test `test`; with `subjectDeleted`, it also deletes `subject`,
+ * which otherwise stays in the workspace with `files`.
+ */
+async function deletedTestAndSubject(prefix: string, opts: {
+  files: Readonly<Record<string, string>>; changed: string; changedHunk: readonly string[];
+  test: EditFile; subject: EditFile; subjectDeleted: boolean;
+}): Promise<Violation[]> {
+  const { files, changed, changedHunk, test, subject, subjectDeleted } = opts;
+  const dir = workspace(prefix, { ...files, [subject.path]: subjectDeleted ? undefined : `${subject.lines.join('\n')}\n` });
+  const diff = [
+    ...changedHunk,
+    ...deletionHunk(test.path, test.lines),
+    ...(subjectDeleted ? deletionHunk(subject.path, subject.lines) : []),
+    '',
+  ].join('\n');
+  stubEdit(dir, diff, subjectDeleted ? [test.path, subject.path] : [test.path]);
+  return weakenedFindings(dir, changed);
+}
+
+/** The weakened-test findings of an audit of `scope` (paths relative to `dir`), with their paths relative to `dir`. */
+async function weakenedFindings(dir: string, ...scope: string[]): Promise<Violation[]> {
+  const result = await runAudit({ projectRoot: dir, scope: scope.map((f) => join(dir, f)) } as never);
+  return violationsOf(result).filter((v) => v.rule === 'weakened-test').map((v) => ({ ...v, file: v.file.replace(`${dir}/`, '') }));
+}
 
 /** The unified-diff lines of an edit that deletes `file`, whose text was `lines`. */
 const deletionHunk = (file: string, lines: readonly string[]): string[] => [
@@ -71,16 +113,13 @@ afterAll(() => {
 async function weakenedRun(
   { moveTo, source = 'src/price.ts', specAdds = false, unreadable }: { moveTo?: string; source?: string; specAdds?: boolean; unreadable?: string } = {},
 ): Promise<{ found: Violation[]; diagnostics: NonNullable<AuditResult['metadata']['diagnostics']> }> {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-weak-move-')));
-  dirs.push(dir);
-  mkdirSync(join(dir, 'src'), { recursive: true });
-  writeFileSync(join(dir, 'package.json'), '{"name":"wm","type":"module"}\n');
-  writeFileSync(join(dir, 'src/price.ts'), PRICE_SOURCE);
-  writeFileSync(join(dir, 'src/price.spec.ts'), specAdds
-    ? "import { it } from 'vitest';\nit('p', () => {\n  const unused = 1;\n});\n"
-    : EMPTY_SPEC);
-  if (source !== 'src/price.ts') writeFileSync(join(dir, source), '/** d */\nexport const LIMIT = 3;\n');
-  if (moveTo) writeFileSync(join(dir, moveTo), `import { it, expect } from 'vitest';\nimport { price } from './price.js';\nit('p', () => {\n${ASSERTION}\n});\n`);
+  const dir = workspace('ca-weak-move-', {
+    'package.json': '{"name":"wm","type":"module"}\n',
+    'src/price.ts': PRICE_SOURCE,
+    'src/price.spec.ts': specAdds ? "import { it } from 'vitest';\nit('p', () => {\n  const unused = 1;\n});\n" : EMPTY_SPEC,
+    ...(source !== 'src/price.ts' ? { [source]: '/** d */\nexport const LIMIT = 3;\n' } : {}),
+    ...(moveTo ? { [moveTo]: `import { it, expect } from 'vitest';\nimport { price } from './price.js';\nit('p', () => {\n${ASSERTION}\n});\n` } : {}),
+  });
   if (unreadable) mkdirSync(join(dir, unreadable), { recursive: true });
   const unreadableHunk = unreadable
     ? [`diff --git a/${unreadable} b/${unreadable}`, `--- a/${unreadable}`, `+++ b/${unreadable}`, LINE_2_HUNK, '-  expect(a).toBe(1);', '+  expect(a).toBe(2);']
@@ -135,11 +174,7 @@ describe('an edited test file that cannot be read', () => {
     ]);
   });
   it('outside a git work tree the edit is empty and the audit still runs', async () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-weak-nogit-')));
-    dirs.push(dir);
-    mkdirSync(join(dir, 'src'), { recursive: true });
-    writeFileSync(join(dir, 'src/price.ts'), PRICE_SOURCE);
-    writeFileSync(join(dir, 'src/price.spec.ts'), EMPTY_SPEC);
+    const dir = workspace('ca-weak-nogit-', { 'src/price.ts': PRICE_SOURCE, 'src/price.spec.ts': EMPTY_SPEC });
     // No fakeGit: every git call answers "not a git repository".
     const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/price.ts')] } as never);
     expect(findingsOf(result, dir, 'weakened-test')).toEqual([]);
@@ -158,9 +193,9 @@ describe('where a dropped assertion is reported', () => {
     expect(found.map((v) => [v.file, v.line])).toEqual([['src/price.spec.ts', 3]]);
   });
 
-  it('without claiming an unrelated changed file\'s edit weakened it', async () => {
+  it('on the test file where the assertion was, not on an unrelated changed file, when the edit only removes lines from the test', async () => {
     const found = await weakened({ source: 'src/limits.ts' });
-    expect(found.map((v) => [v.file, v.line])).toEqual([['src/limits.ts', 2]]);
+    expect(found.map((v) => [v.file, v.line])).toEqual([['src/price.spec.ts', 3]]);
     expect(found[0].message).toBe('Weakened test: this edit removes the assertion `expect(price(2)).toBe(4);` in src/price.spec.ts:3, so the test no longer checks what it did.');
   });
 });
@@ -178,11 +213,11 @@ describe('a test file the edit deletes', () => {
    * the spec's text, before and after the move alike.
    */
   async function deletedSpec(renamedTo?: string, body: readonly string[] = SHAPE_SPEC): Promise<Violation[]> {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-weak-del-')));
-    dirs.push(dir);
-    mkdirSync(join(dir, 'src'), { recursive: true });
-    writeFileSync(join(dir, 'package.json'), '{"name":"wd","type":"module"}\n');
-    writeFileSync(join(dir, 'src/limits.ts'), '/** d */\nexport const LIMIT = 3;\n');
+    const dir = workspace('ca-weak-del-', {
+      'package.json': '{"name":"wd","type":"module"}\n',
+      'src/limits.ts': '/** d */\nexport const LIMIT = 3;\n',
+      ...(renamedTo ? { [renamedTo]: `${body.join('\n')}\n` } : {}),
+    });
     const diff = [
       'diff --git a/src/limits.ts b/src/limits.ts', '--- a/src/limits.ts', '+++ b/src/limits.ts', LINE_2_HUNK, '-export const LIMIT = 2;', '+export const LIMIT = 3;',
       ...deletionHunk('src/foo-shapes.spec.ts', body),
@@ -192,13 +227,8 @@ describe('a test file the edit deletes', () => {
       ] : []),
       '',
     ].join('\n');
-    if (renamedTo) {
-      mkdirSync(join(dir, renamedTo, '..'), { recursive: true });
-      writeFileSync(join(dir, renamedTo), `${body.join('\n')}\n`);
-    }
     stubEdit(dir, diff);
-    const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/limits.ts')] } as never);
-    return violationsOf(result).filter((v) => v.rule === 'weakened-test').map((v) => ({ ...v, file: v.file.replace(`${dir}/`, '') }));
+    return weakenedFindings(dir, 'src/limits.ts');
   }
 
   it('reports each assertion on the deleted file at its old line, never on another edited file', async () => {
@@ -227,13 +257,12 @@ describe('an assertion of code the edit deletes', () => {
    * exists and still exports the function.
    */
   async function removedLegacyAssertion(legacyDeleted: boolean): Promise<Violation[]> {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-weak-gone-')));
-    dirs.push(dir);
-    mkdirSync(join(dir, 'src'), { recursive: true });
-    writeFileSync(join(dir, 'package.json'), '{"name":"wg","type":"module"}\n');
-    writeFileSync(join(dir, 'src/price.ts'), PRICE_SOURCE);
-    writeFileSync(join(dir, 'src/price.spec.ts'), EMPTY_SPEC);
-    if (!legacyDeleted) writeFileSync(join(dir, 'src/legacy.ts'), '/** l */\nexport function legacyCheck(n: number): boolean {\n  return n > 1;\n}\n');
+    const dir = workspace('ca-weak-gone-', {
+      'package.json': '{"name":"wg","type":"module"}\n',
+      'src/price.ts': PRICE_SOURCE,
+      'src/price.spec.ts': EMPTY_SPEC,
+      'src/legacy.ts': legacyDeleted ? undefined : '/** l */\nexport function legacyCheck(n: number): boolean {\n  return n > 1;\n}\n',
+    });
     const diff = [
       ...PRICE_HUNK,
       ...SPEC_HEADER,
@@ -242,8 +271,7 @@ describe('an assertion of code the edit deletes', () => {
       '',
     ].join('\n');
     stubEdit(dir, diff, legacyDeleted ? ['src/legacy.ts'] : []);
-    const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/price.ts')] } as never);
-    return violationsOf(result).filter((v) => v.rule === 'weakened-test').map((v) => ({ ...v, file: v.file.replace(`${dir}/`, '') }));
+    return weakenedFindings(dir, 'src/price.ts');
   }
 
   it('does not report it when the same edit deletes the module the function came from', async () => {
@@ -267,16 +295,15 @@ describe('an assertion of a function the edit removes from a module that stays',
    * `legacyCheck` is still exported. `changed` audits both edited sources.
    */
   async function editedLegacyModule(exportRemoved: boolean): Promise<Violation[]> {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-weak-export-')));
-    dirs.push(dir);
-    mkdirSync(join(dir, 'src'), { recursive: true });
-    writeFileSync(join(dir, 'package.json'), '{"name":"we","type":"module"}\n');
-    writeFileSync(join(dir, 'src/price.ts'), PRICE_SOURCE);
-    writeFileSync(join(dir, 'src/price.spec.ts'), EMPTY_SPEC);
     const after = exportRemoved
       ? ['/** c */', 'export function current(n: number): boolean {', '  return n > 2;', '}']
       : ['/** l */', 'export function legacyCheck(value: number): boolean {', '  return value > 1;', '}'];
-    writeFileSync(join(dir, 'src/legacy.ts'), `${after.join('\n')}\n`);
+    const dir = workspace('ca-weak-export-', {
+      'package.json': '{"name":"we","type":"module"}\n',
+      'src/price.ts': PRICE_SOURCE,
+      'src/price.spec.ts': EMPTY_SPEC,
+      'src/legacy.ts': `${after.join('\n')}\n`,
+    });
     const diff = [
       ...PRICE_HUNK,
       ...SPEC_HEADER,
@@ -286,8 +313,7 @@ describe('an assertion of a function the edit removes from a module that stays',
       '',
     ].join('\n');
     stubEdit(dir, diff);
-    const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/price.ts'), join(dir, 'src/legacy.ts')] } as never);
-    return violationsOf(result).filter((v) => v.rule === 'weakened-test').map((v) => ({ ...v, file: v.file.replace(`${dir}/`, '') }));
+    return weakenedFindings(dir, 'src/price.ts', 'src/legacy.ts');
   }
 
   it('does not report it: the module no longer exports what the assertion called', async () => {
@@ -316,22 +342,14 @@ describe('a deleted test file whose subject the edit also deletes', () => {
    * assertion calls the imported name. With `legacyDeleted`, the same edit
    * deletes src/legacy.ts, the file the spec is named after and imports.
    */
-  async function deletedClassSpec(legacyDeleted: boolean): Promise<Violation[]> {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-weak-subject-')));
-    dirs.push(dir);
-    mkdirSync(join(dir, 'src'), { recursive: true });
-    writeFileSync(join(dir, 'package.json'), '{"name":"ws","type":"module"}\n');
-    writeFileSync(join(dir, 'src/price.ts'), PRICE_SOURCE);
-    if (!legacyDeleted) writeFileSync(join(dir, 'src/legacy.ts'), `${LEGACY_CLASS.join('\n')}\n`);
-    const diff = [
-      ...PRICE_HUNK,
-      ...deletionHunk('src/legacy.spec.ts', SPEC_LINES),
-      ...(legacyDeleted ? deletionHunk('src/legacy.ts', LEGACY_CLASS) : []),
-      '',
-    ].join('\n');
-    stubEdit(dir, diff, legacyDeleted ? ['src/legacy.spec.ts', 'src/legacy.ts'] : ['src/legacy.spec.ts']);
-    const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/price.ts')] } as never);
-    return violationsOf(result).filter((v) => v.rule === 'weakened-test').map((v) => ({ ...v, file: v.file.replace(`${dir}/`, '') }));
+  function deletedClassSpec(legacyDeleted: boolean): Promise<Violation[]> {
+    return deletedTestAndSubject('ca-weak-subject-', {
+      files: { 'package.json': '{"name":"ws","type":"module"}\n', 'src/price.ts': PRICE_SOURCE },
+      changed: 'src/price.ts', changedHunk: PRICE_HUNK,
+      test: { path: 'src/legacy.spec.ts', lines: SPEC_LINES },
+      subject: { path: 'src/legacy.ts', lines: LEGACY_CLASS },
+      subjectDeleted: legacyDeleted,
+    });
   }
 
   it('does not report its assertions when the same edit deletes the file it is named after', async () => {
@@ -364,24 +382,14 @@ describe('a deleted Go test file whose subject beside it the edit also deletes',
     '@@ -4 +4 @@', '-func Ping() string { return "pong!" }', '+func Ping() string { return "pong" }'];
 
   /** An edit that changes ping.go and deletes crypto_test.go; with `subjectDeleted`, also crypto.go beside it. */
-  async function deletedGoTest(subjectDeleted: boolean): Promise<Violation[]> {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-weak-go-subject-')));
-    dirs.push(dir);
-    mkdirSync(join(dir, 'internal/handler'), { recursive: true });
-    writeFileSync(join(dir, 'go.mod'), 'module example.com/svc\n\ngo 1.22\n');
-    writeFileSync(join(dir, 'internal/handler/ping.go'), OTHER);
-    if (!subjectDeleted) writeFileSync(join(dir, 'internal/handler/crypto.go'), `${SUBJECT.join('\n')}\n`);
-    const diff = [
-      ...OTHER_HUNK,
-      ...deletionHunk('internal/handler/crypto_test.go', TEST_LINES),
-      ...(subjectDeleted ? deletionHunk('internal/handler/crypto.go', SUBJECT) : []),
-      '',
-    ].join('\n');
-    stubEdit(dir, diff, subjectDeleted
-      ? ['internal/handler/crypto_test.go', 'internal/handler/crypto.go']
-      : ['internal/handler/crypto_test.go']);
-    const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'internal/handler/ping.go')] } as never);
-    return violationsOf(result).filter((v) => v.rule === 'weakened-test').map((v) => ({ ...v, file: v.file.replace(`${dir}/`, '') }));
+  function deletedGoTest(subjectDeleted: boolean): Promise<Violation[]> {
+    return deletedTestAndSubject('ca-weak-go-subject-', {
+      files: { 'go.mod': 'module example.com/svc\n\ngo 1.22\n', 'internal/handler/ping.go': OTHER },
+      changed: 'internal/handler/ping.go', changedHunk: OTHER_HUNK,
+      test: { path: 'internal/handler/crypto_test.go', lines: TEST_LINES },
+      subject: { path: 'internal/handler/crypto.go', lines: SUBJECT },
+      subjectDeleted,
+    });
   }
 
   it('does not report its assertions when the same edit deletes the file beside it of its name', async () => {
@@ -391,5 +399,68 @@ describe('a deleted Go test file whose subject beside it the edit also deletes',
   it('still reports them when that file stays', async () => {
     const found = await deletedGoTest(false);
     expect(found.map((v) => v.message.includes('t.Fatalf("status = %q, want idle", got)'))).toEqual([true]);
+  });
+});
+
+describe('an end-to-end test block removed with the endpoint it requests', () => {
+  // An end-to-end test reaches its subject by URL, not import: the handler a
+  // file router serves at that URL is its subject.
+  const ROUTE = 'src/pages/api/builds/[id]/like.ts';
+  const HANDLER = ['/** Likes a build. */', 'export async function POST(): Promise<Response> {', '  return new Response(\'{"likes":1}\');', '}'];
+  /** The spec before the edit; the `likes a build` block (lines 3-7) is removed, requesting `extra` too when given. */
+  const specBefore = (extra?: string): string[] => [
+    "import { expect, test } from '@playwright/test';",
+    "const ID = 'b1';",
+    "test('likes a build', async ({ page }) => {",
+    `  const res = await page.request.post(\`/api/builds/\${ID}/like\`)${extra ? `; await page.request.get('${extra}')` : ''};`,
+    '  expect((await res.json()).likes).toBe(1);',
+    '  expect((await res.json()).liked).toBe(true);',
+    '});',
+    "test('lists builds', async ({ page }) => {",
+    "  const res = await page.request.get('/api/builds');",
+    '  expect(res.ok()).toBe(true);',
+    '});',
+  ];
+
+  /**
+   * An edit that removes the spec's `likes a build` block and, unless `testOnly`,
+   * changes a page; with `routeDeleted`, also deletes the handler it posts to.
+   */
+  async function removedBlock(routeDeleted: boolean, extra?: string, testOnly = false): Promise<Violation[]> {
+    const before = specBefore(extra);
+    const dir = workspace('ca-weak-route-', {
+      'tests/e2e/builds.spec.ts': `${[...before.slice(0, 2), ...before.slice(7)].join('\n')}\n`,
+      [ROUTE]: routeDeleted ? undefined : `${HANDLER.join('\n')}\n`,
+      // Unless only the test changes, the edit also changes the page that showed likes, as the real one did.
+      'src/components/build.ts': '/** The build card title. */\nexport const title = (name: string): string => name;\n',
+    });
+    const diff = [
+      ...(testOnly ? [] : ['diff --git a/src/components/build.ts b/src/components/build.ts', '--- a/src/components/build.ts', '+++ b/src/components/build.ts',
+        '@@ -2 +2 @@', '-export const title = (name: string): string => `${name} (likes)`;', '+export const title = (name: string): string => name;']),
+      'diff --git a/tests/e2e/builds.spec.ts b/tests/e2e/builds.spec.ts', '--- a/tests/e2e/builds.spec.ts', '+++ b/tests/e2e/builds.spec.ts',
+      '@@ -3,5 +2,0 @@', ...before.slice(2, 7).map((l) => `-${l}`),
+      ...(routeDeleted ? deletionHunk(ROUTE, HANDLER) : []),
+      '',
+    ].join('\n');
+    stubEdit(dir, diff, routeDeleted ? [ROUTE] : []);
+    return weakenedFindings(dir, testOnly ? 'tests/e2e/builds.spec.ts' : 'src/components/build.ts');
+  }
+
+  it('does not report its assertions when the edit deletes the handler served at the URL it requests', async () => {
+    expect(await removedBlock(true)).toEqual([]);
+  });
+
+  it('still reports them when the handler stays', async () => {
+    const found = await removedBlock(false);
+    expect(found.map((v) => v.message.includes('.likes).toBe(1)') || v.message.includes('.liked).toBe(true)'))).toEqual([true, true]);
+  });
+
+  it('still reports them when the block also requests an endpoint that stays', async () => {
+    expect(await removedBlock(true, '/api/builds')).toHaveLength(2);
+  });
+
+  it('reports them on the test file, where they were, when the edit only removes lines from it', async () => {
+    const found = await removedBlock(false, undefined, true);
+    expect(found.map((v) => [v.file, v.line])).toEqual([['tests/e2e/builds.spec.ts', 3], ['tests/e2e/builds.spec.ts', 3]]);
   });
 });
