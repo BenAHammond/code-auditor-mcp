@@ -42,8 +42,22 @@ const readsN = (n: number): string =>
   "import Database from 'better-sqlite3';\n\nconst db = new Database('app.db');\n\n/** Reads every table once. */\nexport function readAll(id: number) {\n" +
   Array.from({ length: n }, (_, i) => `  db.prepare('SELECT 1 FROM t${i} WHERE id = ?').get(id);\n`).join('') + '}\n';
 
+/** A pages folder whose every page is its file's default export. */
+const DEFAULT_PAGES = conventionCorpus((n, N) => `/** The ${n} page. */\nexport default function ${N}Page(): string {\n  return '${n}';\n}\n`);
+
 /** Rule cases by rule ID. */
 export const RULE_CASES: CaseSamples = {
+  'conventions/export-shape': {
+    invalid: [
+      { name: 'a named export alone in a default-export folder', path: 'about.ts', count: 1, mentions: ['use default export'], files: DEFAULT_PAGES,
+        code: "/** The about page. */\nexport function AboutPage(): string {\n  return 'about';\n}\n" },
+    ],
+    valid: [
+      // A file has one default slot, and the page holds it.
+      { name: 'a named data loader beside the page that holds the default', path: 'home.ts', files: DEFAULT_PAGES,
+        code: "/** Props for the home page. */\nexport function getServerSideProps(): { props: object } {\n  return { props: {} };\n}\n\n/** The home page. */\nexport default function HomePage(): string {\n  return 'home';\n}\n" },
+    ],
+  },
   'parameter-documentation': {
     valid: [
       { name: 'a @param tag with no type, a plain type, a dash description, nested-brace types and the optional forms', path: 'tags.ts',

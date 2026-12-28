@@ -3,7 +3,8 @@
  * component type over `any`) validates nothing, so it is reported like an
  * untyped one. no-error-boundary: the finding is anchored at the app's root,
  * the unrendered component that renders the most of the project's components,
- * not at a leaf page that merely holds the most `<div>`s.
+ * not at a leaf page that merely holds the most `<div>`s. raw-element: a
+ * wrapper exported through a clause counts, and stands in for text inputs only.
  */
 import type { CaseSamples } from './types.js';
 
@@ -59,8 +60,23 @@ export function Kiosk() {
 }
 `;
 
+/** A text-field wrapper exported through a clause (`export { Input }`), as shadcn writes it, used in two files. */
+const INPUT_KIT = {
+  'ui/input.tsx': '/** A text field. */\nfunction Input(props: { value?: string }) {\n  return <input className="field" {...props} />;\n}\n\nexport { Input };\n',
+  'Search.tsx': "import { Input } from './ui/input';\n\n/** Search box. */\nexport function Search() {\n  return <Input value=\"q\" />;\n}\n",
+  'Login.tsx': "import { Input } from './ui/input';\n\n/** Login form. */\nexport function Login() {\n  return <Input value=\"name\" />;\n}\n",
+};
+
 /** React cases by rule ID. */
 export const REACT_CASES: CaseSamples = {
+  'raw-element': {
+    invalid: [
+      // Five raw text inputs (the rule's floor) and a checkbox: the checkbox is no text field's to stand in for.
+      { name: 'raw text inputs where the project has a clause-exported Input, not the checkbox', path: 'Fields.tsx', count: 5, mentions: ['`Input`'], files: INPUT_KIT,
+        code: [1, 2, 3, 4, 5].map((i) => `/** Field ${i}. */\nexport function Field${i}() {\n  return <input type="text" />;\n}\n`).join('\n')
+          + '\n/** Terms box. */\nexport function Agree() {\n  return <input type="checkbox" />;\n}\n' },
+    ],
+  },
   'missing-props': {
     invalid: [
       { name: 'props typed any validate nothing', path: 'Price.tsx', count: 1,

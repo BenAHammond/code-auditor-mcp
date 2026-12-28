@@ -708,6 +708,9 @@ function autoDetectWrapperMap(
   return wrapperMap;
 }
 
+/** `<input type>`s that make a control of their own, which a text-field wrapper does not stand in for. */
+const OTHER_CONTROL_TYPES = new Set(['checkbox', 'radio', 'range', 'file', 'color', 'hidden', 'submit', 'reset', 'button', 'image']);
+
 /** The string value of an element's `type` attribute, if it has one. */
 function typeAttribute(detail: { attributes: { name: string; valueKind: string; value?: string }[] }): string | undefined {
   const type = detail.attributes.find((a) => a.name === 'type');
@@ -791,10 +794,13 @@ function collectRawElementUsages(
 
         // Anchor to the raw element's own line (first occurrence in the
         // component), not the component declaration. A wrapper that pins a
-        // `type` stands in only for raw elements of that type, and an element
-        // whose `role` makes it another control is not one the wrapper stands in for.
+        // `type` stands in only for raw elements of that type; one that pins
+        // none is a text field, not a checkbox, slider or file picker; and an
+        // element whose `role` makes it another control is not one the wrapper stands in for.
         const uses = component.jsxElementDetails?.filter((d) => d.tagName === jsxEl) ?? [];
-        const plain = uses.filter((d) => !changesRole(d, jsxEl) && (!wrapper.pinnedType || typeAttribute(d) === wrapper.pinnedType));
+        const plain = uses.filter((d) => !changesRole(d, jsxEl) && (wrapper.pinnedType
+          ? typeAttribute(d) === wrapper.pinnedType
+          : !(jsxEl === 'input' && OTHER_CONTROL_TYPES.has(typeAttribute(d) ?? ''))));
         if (uses.length > 0 && plain.length === 0) continue;
         const detail = plain[0];
         if (wrapper.pinnedType && !detail) continue;

@@ -399,6 +399,9 @@ function detectExportShape(
     if (!match) continue;
     const form: 'default' | 'named' = match.isDefault ? 'default' : 'named';
     if (form === conv.pattern) continue;
+    // A file has one default slot: when another export holds it (a page's
+    // component beside its `getServerSideProps`), this one cannot take it.
+    if (conv.pattern === 'default' && fileExports.some((e) => e.isDefault && e.name !== fact.name)) continue;
 
     const pct = Math.round(conv.confidence * 100);
     findings.push({
