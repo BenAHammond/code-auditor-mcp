@@ -407,6 +407,9 @@ export const SHORTCUT_CASES: CaseSamples = {
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_METHOD } },
     ],
     valid: [
+      { name: 'Go: a local that shadows an imported package name reads its own field, not the package\'s deprecated name', path: 'cmd/report.go',
+        code: 'package main\n\nimport "example.com/svc/store"\n\n// Shard is one store shard.\ntype Shard struct{ MaxRows int }\n\n// Total sums the shards\' limits.\nfunc Total(shards []Shard) int {\n\tn := store.PageSize\n\tfor _, store := range shards {\n\t\tn += store.MaxRows\n\t}\n\treturn n\n}\n',
+        files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_VALUES } },
       { name: 'Go: a Deprecated: variable or constant used inside its own package, and its current neighbours used from outside, are not judged', path: 'cmd/main.go',
         code: 'package main\n\nimport "example.com/svc/store"\n\nfunc main() {\n\t_ = store.ErrUnauthorized\n\t_ = store.PageSize\n}\n',
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_VALUES,

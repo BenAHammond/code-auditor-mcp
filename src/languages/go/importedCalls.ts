@@ -22,11 +22,35 @@ const FUNCTION_TYPES = new Set(['function_declaration', 'method_declaration']);
  * is proven.
  */
 function* nodes(
-  n: ASTNode, locals: Record<string, GoLocalType> | null = null, parent: ASTNode | null = null,
-): Generator<[ASTNode, Record<string, GoLocalType> | null, ASTNode | null]> {
+  n: ASTNode, source: string, locals: Record<string, GoLocalType> | null = null, parent: ASTNode | null = null, declared: ReadonlySet<string> = NONE,
+): Generator<[ASTNode, Record<string, GoLocalType> | null, ASTNode | null, ReadonlySet<string>]> {
   const scope = FUNCTION_TYPES.has(n.type) ? goLocals(n) : n.type === 'func_literal' ? null : locals;
-  yield [n, scope, parent];
-  for (const c of n.children ?? []) yield* nodes(c, scope, n);
+  const names = FUNCTION_TYPES.has(n.type) || n.type === 'func_literal' ? new Set([...declared, ...declaredNames(n, source)]) : declared;
+  yield [n, scope, parent, names];
+  for (const c of n.children ?? []) yield* nodes(c, source, scope, n, names);
+}
+
+const NONE: ReadonlySet<string> = new Set();
+/** The nodes whose leading identifiers a Go function declares: parameters, `:=`, `var`/`const` specs, `range` variables. */
+const DECLARING = new Set(['parameter_declaration', 'variadic_parameter_declaration', 'short_var_declaration', 'range_clause', 'var_spec', 'const_spec']);
+
+/**
+ * Every name a Go function declares anywhere in its body (a closure's
+ * included): a local named like an imported package (`for _, user := range
+ * users`) shadows it, so `user.Name` there is a field, not the package's name.
+ */
+function declaredNames(fn: ASTNode, source: string): Set<string> {
+  const out = new Set<string>();
+  const walk = (n: ASTNode): void => {
+    if (DECLARING.has(n.type)) {
+      const left = n.type === 'short_var_declaration' || n.type === 'range_clause' ? n.children?.[0] : n;
+      const ids = left?.type === 'expression_list' ? left.children ?? [] : left === n ? (n.children ?? []).filter((c) => c.type === 'identifier') : left ? [left] : [];
+      for (const id of ids) if (id.type === 'identifier') out.add(nodeText(source, id));
+    }
+    for (const c of n.children ?? []) walk(c);
+  };
+  walk(fn);
+  return out;
 }
 
 /** `pkg.Name` split into the package and an exported name, or null. */
@@ -63,12 +87,14 @@ export function goImportedCalls(root: ASTNode, source: string): ImportedCall[] {
   const out: ImportedCall[] = [];
   // Package name in scope (an alias, else goimports' default name) → import path.
   const pkgs = rawImportMap(getRawNode(root));
-  for (const [n, locals, parent] of nodes(root)) {
+  for (const [n, locals, parent, declared] of nodes(root, source)) {
+    // A package name only where no local of that name shadows it.
+    const pkgOf = (name: string): string | undefined => (declared.has(name) ? undefined : pkgs.get(name));
     // `pkg.Name` used as a value, not called: a variable, a constant, or a
     // function passed along (staticcheck SA1019 judges every use).
     if (n.type === 'selector_expression' && !(parent?.type === 'call_expression' && parent.children?.[0] === n)) {
       const [operand, , field] = n.children ?? [];
-      const importPath = operand?.type === 'identifier' && field ? pkgs.get(nodeText(source, operand)) : undefined;
+      const importPath = operand?.type === 'identifier' && field ? pkgOf(nodeText(source, operand)) : undefined;
       if (importPath && field) {
         out.push({ imported: nodeText(source, field), specifier: importPath, construct: nodeText(source, n), line: n.location.start.line, column: n.location.start.column + 1 });
       }
@@ -77,7 +103,7 @@ export function goImportedCalls(root: ASTNode, source: string): ImportedCall[] {
     // `pkg.T` in a type position: a declaration, parameter, composite literal or assertion.
     if (n.type === 'qualified_type') {
       const [pkg, , type] = n.children ?? [];
-      const importPath = pkg && type ? pkgs.get(nodeText(source, pkg)) : undefined;
+      const importPath = pkg && type ? pkgOf(nodeText(source, pkg)) : undefined;
       if (importPath && type) {
         out.push({ imported: nodeText(source, type), specifier: importPath, construct: nodeText(source, n), line: n.location.start.line, column: n.location.start.column + 1 });
       }
@@ -89,7 +115,7 @@ export function goImportedCalls(root: ASTNode, source: string): ImportedCall[] {
     const [operand, , field] = callee.children ?? [];
     if (operand?.type !== 'identifier' || !field) continue;
     const name = nodeText(source, operand);
-    const importPath = pkgs.get(name);
+    const importPath = pkgOf(name);
     const target = importPath
       ? { imported: nodeText(source, field), specifier: importPath }
       : methodOfImportedType(locals?.[name], nodeText(source, field), pkgs);
