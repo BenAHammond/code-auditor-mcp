@@ -113,6 +113,12 @@ export const TS_READER_CASES: CaseSamples = {
         + 'export async function b() { return Promise.all([link().catch(() => undefined), other()]); }\n'
         + 'export async function c() { const old = load().catch(() => undefined); await old; return old; }\n',
         { count: 3 }),
+      ts('a default read through a function that returns it, or through a race whose callback takes the value',
+        'declare function notify(): Promise<unknown>;\ndeclare function clear(): Promise<unknown>;\ndeclare function use(v: unknown): void;\ndeclare const timeout: Promise<void>;\n'
+        + 'const send = () => notify().catch(() => undefined);\n'
+        + 'export async function a() { const sent = await send(); return sent; }\n'
+        + 'export function b() { const cleared = clear().catch(() => null); void Promise.race([cleared, timeout]).then((v) => use(v)); }\n',
+        { count: 2 }),
       ts('a .catch default handed to any other call is still read',
         'declare function schedule(p: Promise<unknown>): void;\ndeclare function bump(id: string): Promise<unknown>;\n'
         + 'export function a(id: string): void { schedule(bump(id).catch(() => [])); }\n',
@@ -129,6 +135,11 @@ export const TS_READER_CASES: CaseSamples = {
         + 'export async function e(): Promise<boolean> { try { await q(); return true } catch { return false } }\n'
         + "export async function m(): Promise<string> { try { return await q() } catch { return 'Invite the bot first, then retry.' } }\n"
         + 'export async function f(): Promise<unknown> { try { return run(async () => await q()) } catch { return [] } }\n'),
+      ts('a default whose promise is only raced before a callback that takes no value, or returned by a function whose every call is a discarded await',
+        'declare function clear(): Promise<unknown>;\ndeclare function leave(): void;\ndeclare const timeout: Promise<void>;\ndeclare const url: string;\n'
+        + 'export function signOut() { const cleared = clear().catch(() => undefined); void Promise.race([cleared, timeout]).then(() => leave()); }\n'
+        + "const report = (step: string) => fetch(url, { method: 'POST', body: step }).catch(() => undefined);\n"
+        + "export async function walk() { await report('one'); await report('two'); }\n"),
       ts('a .catch that uses the error, yields a non-default, falls back from a body parse, or whose result is discarded',
         'declare function load(): Promise<unknown>;\ndeclare function fallback(e: unknown): unknown;\ndeclare function log(e: unknown): void;\ndeclare const cached: unknown;\n'
         + 'declare function handle(e: unknown): unknown;\ndeclare const db: { delete(t: unknown): Promise<unknown> };\ndeclare const t: unknown;\ndeclare function notify(u: unknown): Promise<unknown>;\n'

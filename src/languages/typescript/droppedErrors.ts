@@ -182,6 +182,46 @@ function waitUntilArguments(call: ASTNode, source: string): ASTNode[] {
   return out;
 }
 
+/** `n` under any `await` and parentheses. */
+function unwrapped(n: ASTNode | undefined): ASTNode | undefined {
+  while (n && (n.type === 'await_expression' || n.type === 'parenthesized_expression')) {
+    n = n.children?.find((c) => !['await', '(', ')'].includes(c.type));
+  }
+  return n;
+}
+
+/**
+ * The promise whose value a `.then(callback)` call never reads, or undefined:
+ * the receiver of `.then(() => …)`, a fulfilment callback that takes no
+ * parameter (`Promise.race([cleared, timeout]).then(() => leave())`).
+ */
+function thenIgnoringValue(call: ASTNode, source: string): ASTNode | undefined {
+  const callee = call.children?.[0];
+  if (callee?.type !== 'member_expression' || nodeText(source, callee.children?.[callee.children.length - 1] as ASTNode) !== 'then') return undefined;
+  const callback = call.children?.find((c) => c.type === 'arguments')?.children?.find((c) => !['(', ')', ','].includes(c.type));
+  if (!callback || !TS_FUNCTION_SCOPES.has(callback.type)) return undefined;
+  const params = callback.children?.find((c) => c.type === 'formal_parameters');
+  const takesNone = params ? !(params.children ?? []).some((c) => !['(', ')', ','].includes(c.type)) : false;
+  return takesNone ? unwrapped(callee.children?.[0]) : undefined;
+}
+
+/** The elements of a `Promise.race|all|allSettled|any([…])` call's array, unwrapped; empty for any other call. */
+function combinedPromises(call: ASTNode, source: string): ASTNode[] {
+  const callee = call.children?.[0];
+  if (!callee || !/^Promise\.(?:race|all|allSettled|any)$/.test(nodeText(source, callee).replace(/\s+/g, ''))) return [];
+  const array = call.children?.find((c) => c.type === 'arguments')?.children?.find((c) => c.type === 'array');
+  return (array?.children ?? []).map(unwrapped).filter((e): e is ASTNode => e?.type === 'call_expression' || e?.type === 'identifier');
+}
+
+/** The promise call a `const f = (…) => call(…)` declarator's arrow returns as its expression body, with the bound name. */
+function boundPromiseFunction(declarator: ASTNode): { name: ASTNode; call: ASTNode } | undefined {
+  const name = declarator.children?.[0];
+  const value = declarator.children?.[declarator.children.length - 1];
+  if (name?.type !== 'identifier' || value?.type !== 'arrow_function') return undefined;
+  const result = unwrapped(value.children?.[value.children.length - 1]);
+  return result?.type === 'call_expression' ? { name, call: result } : undefined;
+}
+
 /** The call a `const x = [await] call(…)` declarator binds, with the bound name. */
 function boundCall(declarator: ASTNode): { name: ASTNode; call: ASTNode } | undefined {
   const name = declarator.children?.[0];
@@ -208,6 +248,9 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
   const promiseCalls = new Map<DroppedError, ASTNode>();
   const discarded = new Set<ASTNode>();
   const bindings: { name: ASTNode; call: ASTNode }[] = [];
+  const functions: { name: ASTNode; call: ASTNode }[] = [];
+  // Each identifier that is the whole callee of a call, mapped to that call.
+  const calledAs = new Map<ASTNode, ASTNode>();
   const names = new Map<string, ASTNode[]>();
   const visit = (__n: ASTNode): void => {
     // Iterative: a deep tree must not overflow the stack. Each node's queued
@@ -226,6 +269,8 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
         if (n.type === 'variable_declarator') {
           const b = boundCall(n);
           if (b) bindings.push(b);
+          const f = boundPromiseFunction(n);
+          if (f) functions.push(f);
         }
         if (n.type === 'identifier') {
           const key = nodeText(source, n);
@@ -233,6 +278,13 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
         }
         if (n.type === 'call_expression') {
           for (const arg of waitUntilArguments(n, source)) discarded.add(arg);
+          // Outer calls are visited first, so whether this call's own value is
+          // discarded is already known when its parts are reached.
+          const ignored = thenIgnoringValue(n, source);
+          if (ignored) discarded.add(ignored);
+          if (discarded.has(n)) for (const p of combinedPromises(n, source)) discarded.add(p);
+          const callee = n.children?.[0];
+          if (callee?.type === 'identifier') calledAs.set(callee, n);
           const dropped = promiseCatch(n, source);
           if (dropped) {
             const entry = { line: dropped.value.location.start.line, column: dropped.value.location.start.column + 1, value: nodeText(source, dropped.value), io: dropped.io };
@@ -268,6 +320,12 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
   for (const { name, call } of bindings) {
     const uses = (names.get(nodeText(source, name)) ?? []).filter((id) => id !== name);
     if (uses.length > 0 && uses.every((id) => discarded.has(id))) discarded.add(call);
+  }
+  // A function that only returns the promise, every call of which is discarded
+  // (`await report(…)` as a statement): its value is never read either.
+  for (const { name, call } of functions) {
+    const uses = (names.get(nodeText(source, name)) ?? []).filter((id) => id !== name);
+    if (uses.length > 0 && uses.every((id) => discarded.has(calledAs.get(id) as ASTNode))) discarded.add(call);
   }
   return out.filter((entry) => {
     const call = promiseCalls.get(entry);
