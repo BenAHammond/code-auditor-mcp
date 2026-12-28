@@ -154,8 +154,8 @@ function isTestDouble(opener: string): boolean {
 /** A test suite's own method (testify, gocheck): a test or its setup, not a fake's work. */
 const SUITE_METHOD = /^(?:Test|Benchmark|Fuzz|Example|Setup|SetUp|TearDown|BeforeTest|AfterTest|HandleStats)/;
 
-/** A check that a call never happened: `.not.toHaveBeenCalled()`, `.not.toBeCalled*(`, `.not.toHaveReturned()`, `.toHaveBeenCalledTimes(0)`. */
-const NEVER_CALLED = /\.not\.(?:toHaveBeen\w*Called\w*|toBeCalled\w*|toHaveReturned\w*)\s*\(|\.(?:toHaveBeenCalledTimes|toBeCalledTimes)\s*\(\s*0\s*\)/;
+/** A check that a call never happened: `.not.toHaveBeenCalled()`, `.not.toHaveBeenCalledWith(`, `.not.toBeCalled()`, `.toHaveBeenCalledTimes(0)`. Not `.not.toHaveBeenCalledTimes(1)`, which allows two calls. */
+const NEVER_CALLED = /\.not\.(?:toHaveBeenCalled|toBeCalled|toHaveBeenCalledWith|toBeCalledWith|toHaveBeenLastCalledWith|toHaveBeenNthCalledWith|lastCalledWith|nthCalledWith)\s*\(|\.(?:toHaveBeenCalledTimes|toBeCalledTimes)\s*\(\s*0\s*\)/;
 
 /** A test assertion line, the expectation itself without `await` or a trailing `;`. */
 const EXPECTATION = /^\s*(?:await\s+)?(expect\b.*?);?\s*$/;

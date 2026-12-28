@@ -103,12 +103,11 @@ function extractRuleSets(
   filePath: string,
   declarations: NormalizedDeclaration[],
   mechanism: StyleMechanism = 'scss',
-  parent?: { selector: string; atRules: readonly string[] },
 ): void {
   // Track current context (selector, at-rule)
   // Regex approach: find rule blocks with their selectors
   let i = 0;
-  let atRuleStack: string[] = [...(parent?.atRules ?? [])];
+  let atRuleStack: string[] = [];
 
   while (i < css.length) {
     // Skip whitespace
@@ -174,8 +173,7 @@ function extractRuleSets(
 
     // Extract the selector (everything between last } and {)
     const selectorStart = findSelectorStart(css, braceOpen);
-    const written = stripAllBlockComments(css.slice(selectorStart, braceOpen)).trim();
-    const selector = parent && written && !written.startsWith('@') ? nestedSelector(parent.selector, written) : written;
+    const selector = stripAllBlockComments(css.slice(selectorStart, braceOpen)).trim();
 
     if (!selector || selector === '}' || selector.startsWith('@')) {
       i = braceOpen + 1;
@@ -189,22 +187,15 @@ function extractRuleSets(
       continue;
     }
 
-    // Extract declarations inside this block: the rule's own, then each nested
-    // rule's (SCSS, stylis), read against this selector and at-rules.
+    // Extract declarations inside this block
     const block = css.slice(braceOpen + 1, braceClose);
-    const nested = block.includes('{');
-    extractDeclarationsFromBlock(nested ? withoutNestedRules(block) : block, declarations, {
+    extractDeclarationsFromBlock(block, declarations, {
       filePath,
       mechanism,
       selector,
       variantContext: atRuleStack.length > 0 ? atRuleStack.join(', ') : null,
       baseLine: css.slice(0, braceOpen).split('\n').length,
     });
-    if (nested) {
-      // Padded so offsets and line numbers inside the block stay those of the file.
-      const padded = css.slice(0, braceOpen + 1).replace(/[^\n]/g, ' ') + block;
-      extractRuleSets(padded, filePath, declarations, mechanism, { selector, atRules: atRuleStack });
-    }
 
     i = braceClose + 1;
   }
@@ -242,40 +233,12 @@ function findSelectorStart(css: string, braceOpen: number): number {
         return i + 1;
       }
       i--;
-    } else if (css[i] === ';' && depth === 0) {
-      // The end of a declaration (or `@import …;`) before a nested rule's selector.
-      return i + 1;
     } else {
       i--;
     }
   }
 
   return 0;
-}
-
-/**
- * A rule set's block with its nested rules (`[data-theme='dark'] & { … }`,
- * `&:hover { … }`) blanked out, newlines kept: what is left is the rule's own
- * declarations, at their own line numbers.
- */
-function withoutNestedRules(block: string): string {
-  let out = block;
-  for (let i = out.indexOf('{'); i !== -1; i = out.indexOf('{', i + 1)) {
-    const close = findMatchingBrace(out, i);
-    if (close === -1) break;
-    const start = findSelectorStart(out, i);
-    out = out.slice(0, start) + out.slice(start, close + 1).replace(/[^\n]/g, ' ') + out.slice(close + 1);
-    i = close;
-  }
-  return out;
-}
-
-/** A nested selector resolved against its parent: `&` is the parent; otherwise it is a descendant of it. */
-function nestedSelector(parent: string, nested: string): string {
-  return nested.split(',').map((part) => {
-    const p = part.trim();
-    return p.includes('&') ? p.replace(/&/g, parent) : `${parent} ${p}`;
-  }).join(', ');
 }
 
 function findMatchingBrace(css: string, openIdx: number): number {
@@ -710,30 +673,8 @@ function collectCssInJsBody(node: ASTNode, sourceCode: string): string | null {
 
   const template = nodeText.slice(templateStart + 1, templateEnd);
 
-  return withoutInterpolations(template);
-}
-
-/**
- * A template body with each `${…}` replaced by a placeholder, matched by brace
- * depth (`${({ theme }) => theme.ink}` holds braces of its own) and keeping the
- * newlines it spanned so line numbers after it stay right.
- */
-function withoutInterpolations(template: string): string {
-  let out = '';
-  let i = 0;
-  while (i < template.length) {
-    const start = template.indexOf('${', i);
-    if (start === -1) return out + template.slice(i);
-    let depth = 1;
-    let j = start + 2;
-    for (; j < template.length && depth > 0; j++) {
-      if (template[j] === '{') depth++;
-      else if (template[j] === '}') depth--;
-    }
-    out += template.slice(i, start) + '/* dynamic */' + '\n'.repeat((template.slice(start, j).match(/\n/g) ?? []).length);
-    i = j;
-  }
-  return out;
+  // Replace template expressions ${expr} with placeholders for parsing
+  return template.replace(/\$\{[^}]*\}/g, '/* dynamic */');
 }
 
 /**
@@ -746,16 +687,30 @@ function withoutInterpolations(template: string): string {
  * @returns Every CSS-in-JS template body in source order.
  */
 export function collectCssInJsBlocks(ast: AST, sourceCode: string): string[] {
+  return collectTemplateBodies(ast, sourceCode, () => true);
+}
+
+/**
+ * Every global style body in a TS/JS AST (`createGlobalStyle\`…\``,
+ * `injectGlobal\`…\``): whole stylesheets, the only CSS-in-JS that declares
+ * project tokens; one element's `styled.div\`--gap: 4px\`` declares its own.
+ *
+ * @param ast The parsed TS/JS AST.
+ * @param sourceCode The raw TS/JS source.
+ * @returns Each global style body, in source order.
+ */
+export function collectGlobalStyleBlocks(ast: AST, sourceCode: string): string[] {
+  return collectTemplateBodies(ast, sourceCode, (node) => GLOBAL_STYLE_TAG.test(sourceCode.slice(node.range[0], node.range[1])));
+}
+
+function collectTemplateBodies(ast: AST, sourceCode: string, keep: (node: ASTNode) => boolean): string[] {
   const bodies: string[] = [];
   walkASTNodes(ast.root, (node) => {
     const body = collectCssInJsBody(node, sourceCode);
-    if (body !== null) bodies.push(body);
+    if (body !== null && keep(node)) bodies.push(body);
   });
   return bodies;
 }
-
-/** The context of a declaration in one element's CSS-in-JS body (`styled.div\`…\``, `css\`…\``). */
-export const STYLED_ELEMENT_CONTEXT = 'styled';
 
 /** A tagged template whose body is a whole stylesheet, not one element's declarations. */
 const GLOBAL_STYLE_TAG = /^(?:createGlobalStyle|injectGlobal)\s*(?:\()?\s*`/;
@@ -782,7 +737,7 @@ function extractFromCSSinJS(
     extractDeclarationsFromBlock(body, declarations, {
       filePath,
       mechanism: 'css-in-js',
-      selector: STYLED_ELEMENT_CONTEXT,
+      selector: `styled`,
       variantContext: null,
       baseLine: line,
     });

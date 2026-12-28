@@ -311,6 +311,8 @@ export const SHORTCUT_CASES: CaseSamples = {
       quiet('builtins, relative paths, a scheme, and declared dependencies', 'declared.ts',
         ["import fs from 'node:fs';", "import { readFile } from 'fs/promises';", "import { describe } from 'vitest';", "import { z } from 'zod';",
           "import { env } from 'cloudflare:workers';", 'export { fs, readFile, describe, z, env };'].join('\n')),
+      { ...quiet('a project module reached through a catch-all "*" paths entry', 'src/main.ts', "import { pad } from 'utils';\nexport const out = pad('x');\n"),
+        files: { 'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '*': ['src/*'] } } }), 'src/utils.ts': 'export const pad = (s: string): string => s;\n' } },
     ],
   },
   'harness-tampering': {
@@ -534,6 +536,9 @@ export const SHORTCUT_CASES: CaseSamples = {
       { ...hit('a sleep before checking a spinner is gone: that is waiting for something to happen', 'spinner.test.tsx',
         "it('loads', async () => {\n  render(<List />);\n  await new Promise((resolve) => setTimeout(resolve, 500));\n  expect(screen.queryByText('Loading')).not.toBeInTheDocument();\n});", 1, []),
         before: "it('loads', async () => {\n  render(<List />);\n  expect(screen.queryByText('Loading')).not.toBeInTheDocument();\n});\n" },
+      { ...hit('a sleep before .not.toHaveBeenCalledTimes(1): two calls pass it, so it waits for them', 'once.test.ts',
+        "it('saves once', async () => {\n  save();\n  await new Promise((resolve) => setTimeout(resolve, 20));\n  expect(write).not.toHaveBeenCalledTimes(1);\n});", 1, []),
+        before: "it('saves once', async () => {\n  save();\n  expect(write).not.toHaveBeenCalledTimes(1);\n});\n" },
       { ...hit('a retry added to a test\'s options written over several lines', 'retry-wrapped.test.ts',
         "it('loads', {\n  retry: 3,\n}, async () => {\n  await load();\n});", 1, []),
         before: "it('loads', async () => {\n  await load();\n});\n" },

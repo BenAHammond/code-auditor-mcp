@@ -396,13 +396,25 @@ export function nearestTsconfigAliases(fromDir: string): TsconfigAliases {
  *
  * @param specifier - The module specifier as written.
  * @param aliases - The governing tsconfig's aliases.
- * A catch-all `"*"` names no project prefix: tsc tries it for every bare
- * specifier and falls back to node_modules, so it makes no package project code.
+ * A catch-all `"*"` matches every bare specifier, and tsc falls back to
+ * node_modules when its targets hold no file, so under it a specifier is
+ * project code only when a target resolves to a file on disk (`utils` →
+ * `src/utils.ts`), not a package (`react`).
  *
- * @returns Whether any `paths` pattern matches the specifier.
+ * @returns Whether a `paths` pattern maps the specifier to project code.
  */
 export function isTsconfigPathsAlias(specifier: string, aliases: TsconfigAliases): boolean {
-  return aliases.pathPatterns.some((pattern) => pattern !== '*' && matchesPathsPattern(specifier, pattern));
+  return aliases.pathPatterns.some((pattern) => (pattern === '*'
+    ? catchAllResolves(specifier, aliases)
+    : matchesPathsPattern(specifier, pattern)));
+}
+
+/** Whether a `"*"` target holds the specifier as a file on disk. */
+function catchAllResolves(specifier: string, aliases: TsconfigAliases): boolean {
+  if (!aliases.pathsBase) return false;
+  return (aliases.paths['*'] ?? []).some((target) =>
+    probeCandidates(path.resolve(aliases.pathsBase as string, target.replace('*', specifier)))
+      .some((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile()));
 }
 
 function readTsconfigAt(configPath: string, visited: Set<string>): TsconfigAliases {

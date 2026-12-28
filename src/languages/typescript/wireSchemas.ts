@@ -118,5 +118,8 @@ export function readTypeScriptWireSchemas(root: ASTNode, file: string, source: s
       if (name && kind) aliases.push({ name, language: LANGUAGE, kind });
     }
   });
-  return { file, language: LANGUAGE, schemas, aliases, reads: propertyNames(root, source), sends: [], refers: referredTypes(root, source) };
+  // JavaScript names no types, so which types its reads convert is unknown:
+  // leave `refers` unset and its reads count for every type, as they always did.
+  const typed = /\.[mc]?tsx?$/.test(file);
+  return { file, language: LANGUAGE, schemas, aliases, reads: propertyNames(root, source), sends: [], ...(typed ? { refers: referredTypes(root, source) } : {}) };
 }

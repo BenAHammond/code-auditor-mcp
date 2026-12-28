@@ -14,7 +14,7 @@
 
 import type { AST, ASTNode, LanguageAdapter } from '../types.js';
 import { normalizeValue, expandShorthand } from '../../core/cssValues.js';
-import type { NormalizedDeclaration, StyleToken, StyleClassUsage, StylesDeclaration } from '../../facts/styles.js';
+import type { NormalizedDeclaration, StyleToken, StyleClassUsage } from '../../facts/styles.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -679,7 +679,7 @@ const CONDITIONAL_AT_RULE = /^@?(?:media|supports|container|scope|starting-style
  */
 function isThemeOverride(decl: ASTNode, adapter: LanguageAdapter, sourceCode: string): boolean {
   for (let n = adapter.getParent(decl); n; n = adapter.getParent(n)) {
-    if (n.type === 'media_statement' || n.type === 'supports_statement') return true;
+    if (n.type === 'media_statement' || n.type === 'supports_statement' || n.type === 'scope_statement') return true;
     if (n.type === 'at_rule' && CONDITIONAL_AT_RULE.test(sourceCode.slice(n.range[0], n.range[1]).trimStart())) return true;
     if (n.type === 'rule_set') {
       const selectors = n.children?.find((c) => c.type === 'selectors');
@@ -688,29 +688,6 @@ function isThemeOverride(decl: ASTNode, adapter: LanguageAdapter, sourceCode: st
     }
   }
   return false;
-}
-
-/**
- * The custom-property tokens among declarations read without an AST: a markup
- * component's `<style>` block, a CSS-in-JS template (`createGlobalStyle`). The
- * same tokens extractTokensFromCSSAst finds in a stylesheet, judged the same
- * way: an override when its rule's selectors are not all base selectors
- * (`.dark`), or when a conditional at-rule holds it (CONDITIONAL_AT_RULE).
- *
- * @param declarations - The file's declarations, each with its selector and at-rule context.
- * @returns One token per custom property with a value.
- */
-export function tokensFromDeclarations(declarations: readonly StylesDeclaration[]): StyleToken[] {
-  const tokens: StyleToken[] = [];
-  for (const d of declarations) {
-    const name = d.property.trim();
-    const value = d.rawValue.trim();
-    if (!name.startsWith('--') || !value) continue;
-    const atRules = (d.variantContext ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-    const override = !allBaseSelectors(d.context ?? '') || atRules.some((a) => CONDITIONAL_AT_RULE.test(a));
-    tokens.push({ name, value, filePath: d.filePath, mechanism: 'css-custom-property', ...(override ? { themeOverride: true } : {}) });
-  }
-  return tokens;
 }
 
 /**

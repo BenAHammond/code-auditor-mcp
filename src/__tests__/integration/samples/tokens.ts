@@ -47,6 +47,8 @@ const THEMED_INK = { 'tokens.css': ':root {\n  --ink: #354150;\n}\n\n.dark {\n  
 const WHITE_PAGE = '.x {\n  color: white;\n}\n';
 /** A page repeating the ink token's value, and what token-bypass tells it. */
 const INK_PAGE = '.y {\n  color: #eef4f9;\n}\n';
+/** A stylesheet whose base token is the ink colour. */
+const INK_ROOT = ':root {\n  --ink: #eef4f9;\n}\n';
 const OFFERS_INK = { count: 1, mentions: ['var(--ink)'] };
 
 /** Token cases by rule ID. */
@@ -86,9 +88,9 @@ export const TOKEN_CASES: CaseSamples = {
       bypass('a token defined only under a theme selector still matches', 'page.css', '.y {\n  color: #0a0b0c;\n}\n',
         { 'tokens.css': '.dark {\n  --night: #0a0b0c;\n}\n' }, { count: 1, mentions: ['--night'] }),
       bypass('a token declared in an SCSS stylesheet is offered', 'page.css', INK_PAGE,
-        { 'tokens.scss': ':root {\n  --ink: #eef4f9;\n}\n' }, OFFERS_INK),
+        { 'tokens.scss': INK_ROOT }, OFFERS_INK),
       bypass('an SCSS rule repeating a token its theme.scss declares', 'card.scss', INK_PAGE,
-        { 'theme.scss': ':root {\n  --ink: #eef4f9;\n}\n' }, OFFERS_INK),
+        { 'theme.scss': INK_ROOT }, OFFERS_INK),
       bypass('a Vue style block repeating a token it declares on its own selector', 'Card.vue',
         '<template><div class="uses" /></template>\n<style>\n.tokens {\n  --ink: #eef4f9;\n}\n.uses {\n  color: #eef4f9;\n}\n</style>\n', {}, OFFERS_INK),
       bypass('a token declared in a Vue component\'s style block is offered', 'page.css', INK_PAGE,
@@ -97,6 +99,11 @@ export const TOKEN_CASES: CaseSamples = {
         { 'App.svelte': '<div />\n<style>\n:global(:root) {\n  --ink: #eef4f9;\n}\n</style>\n' }, OFFERS_INK),
       bypass('a nested dark override leaves the base token in place', 'page.css', INK_PAGE,
         { 'App.vue': '<template><div /></template>\n<style lang="scss">\n:root {\n  --ink: #eef4f9;\n  [data-theme=\'dark\'] & {\n    --ink: white;\n  }\n}\n</style>\n' }, OFFERS_INK),
+      bypass('a raw value after an interpolation holding braces in a styled body is still read', 'Card.tsx',
+        "import styled from 'styled-components';\nexport const Card = styled.div`\n  &:hover {\n    color: ${({ theme }) => theme.fg};\n    border-color: #eef4f9;\n  }\n`;\n",
+        { 'tokens.css': INK_ROOT }, OFFERS_INK),
+      bypass('a comment holding a semicolon above :root leaves it a base token', 'page.css', INK_PAGE,
+        { 'App.vue': '<template><div /></template>\n<style>\n/* Design tokens; generated */\n:root {\n  --ink: #eef4f9;\n}\n</style>\n' }, OFFERS_INK),
       bypass('a token declared in a global style component is offered', 'page.css', INK_PAGE,
         { 'Global.tsx': "import { createGlobalStyle } from 'styled-components';\nexport const Global = createGlobalStyle`\n  :root {\n    --ink: #eef4f9;\n  }\n`;\n" },
         OFFERS_INK),
@@ -104,6 +111,8 @@ export const TOKEN_CASES: CaseSamples = {
     valid: [
       bypass('a raw value equal only to a nested dark override is not that token', 'page.css', WHITE_PAGE,
         { 'App.vue': '<template><div /></template>\n<style lang="scss">\n:root {\n  --ink: #354150;\n  [data-theme=\'dark\'] & {\n    --bg: black;\n    --ink: white;\n  }\n}\n</style>\n' }),
+      bypass('nor one equal only to a value set under a nested @media', 'page.css', WHITE_PAGE,
+        { 'App.vue': '<template><div /></template>\n<style lang="scss">\n:root {\n  --ink: #354150;\n  @media (prefers-color-scheme: dark) {\n    & {\n      --ink: white;\n    }\n  }\n}\n</style>\n' }),
       bypass('nor one equal only to Svelte\'s :global(.dark) override of a :global(:root) token', 'page.css', WHITE_PAGE,
         { 'App.svelte': '<div />\n<style>\n:global(:root) {\n  --ink: #354150;\n}\n:global(.dark) {\n  --ink: white;\n}\n</style>\n' }),
       bypass('nor one equal only to a dark override in a global style after an interpolation', 'page.css', WHITE_PAGE,

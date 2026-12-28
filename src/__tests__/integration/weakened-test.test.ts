@@ -313,15 +313,18 @@ describe('a removed test block that rendered a component the edit deletes', () =
    * above it built, so the assertion itself calls nothing imported. With
    * `markDeleted`, the same edit deletes src/mark.ts.
    */
-  async function removedMarkTest(markDeleted: boolean, variant?: 'neighbour' | 'kept-call' | 'describe' | 'harness' | 'import-equals'): Promise<Violation[]> {
+  async function removedMarkTest(markDeleted: boolean, variant?: 'neighbour' | 'kept-call' | 'describe' | 'namespace' | 'two-suites' | 'import-equals'): Promise<Violation[]> {
     const kept = variant === 'kept-call' ? [KEPT[0], PRICE_IMPORT, ...KEPT.slice(1)]
-      : variant === 'harness' ? [KEPT[0], "import { render, screen } from './test-utils.js';", ...KEPT.slice(1)] : KEPT;
+      : variant === 'namespace' ? [KEPT[0], "import * as fmt from './price.js';", ...KEPT.slice(1)] : KEPT;
     const removedTest = variant === 'kept-call'
       ? [TILE_OPENER, '  render(<Mark />);', '  expect(price(2)).toBe(4);', '});']
       : variant === 'describe'
         ? ["describe('Mark', () => {", '  beforeEach(() => render(<Mark />));', "  it('tiles', () => {", "    expect(screen.getByRole('img')).toHaveClass('tile');", '  });', '});']
-        : variant === 'harness'
-          ? [TILE_OPENER, '  render(<Mark />);', "  expect(screen.getByText('m')).toBeTruthy();", '});']
+        : variant === 'namespace'
+          ? [TILE_OPENER, '  render(<Mark />);', '  expect(fmt.price(2)).toBe(4);', '});']
+          : variant === 'two-suites'
+            ? ["describe('Mark', () => {", '  beforeEach(() => render(<Mark />));', "  it('tiles', () => {", "    expect(screen.getByRole('img')).toHaveClass('tile');", '  });', '});',
+              "describe('totals', () => {", "  it('adds', () => {", '    expect(total).toBe(4);', '  });', '});']
           : [TILE_OPENER, '  const view = render(<Mark />);', "  expect(view.firstChild).toHaveClass('tile');", '});'];
     // An import-equals line has no `from`; the default import after it must still be read on its own.
     const removedImports = variant === 'import-equals' ? ["import fs = require('fs');", "import Mark from './mark.js';"] : [MARK_IMPORT];
@@ -330,7 +333,6 @@ describe('a removed test block that rendered a component the edit deletes', () =
       'package.json': '{"name":"wb","type":"module"}\n',
       'src/price.ts': PRICE_SOURCE,
       'src/badge.spec.ts': `${kept.join('\n')}\n`,
-      ...(variant === 'harness' ? { 'src/test-utils.ts': 'export const screen = { getByText: (t: string): string => t };\nexport const render = (x: unknown): unknown => x;\n' } : {}),
       ...(markDeleted ? {} : { 'src/mark.ts': `${MARK.join('\n')}\n` }),
     });
     const diff = [
@@ -358,9 +360,14 @@ describe('a removed test block that rendered a component the edit deletes', () =
     expect(await removedMarkTest(false, 'describe')).toHaveLength(1);
   });
 
-  it('does not take a project test-utils re-export used as a receiver for the subject', async () => {
-    expect(await removedMarkTest(true, 'harness')).toEqual([]);
-    expect(await removedMarkTest(false, 'harness')).toHaveLength(1);
+  it('still reports an assertion on a kept namespace import, though its test rendered the component', async () => {
+    const found = await removedMarkTest(true, 'namespace');
+    expect(found.map((v) => v.message.includes('expect(fmt.price(2)).toBe(4);'))).toEqual([true]);
+  });
+
+  it('does not give one describe block\'s setup to the tests of the next', async () => {
+    const found = await removedMarkTest(true, 'two-suites');
+    expect(found.map((v) => v.message.includes('expect(total).toBe(4);'))).toEqual([true]);
   });
 
   it('reads the import after an import-equals line', async () => {

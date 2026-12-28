@@ -144,7 +144,7 @@ function nameEvidence(facts: readonly WireSchemaFact[]): NameEvidence {
   for (const f of facts) {
     const byName = reads.get(f.language) ?? new Map<string, Reader[]>();
     const reader = { file: f.file, refers: f.refers ? new Set(f.refers) : undefined };
-    for (const n of f.reads) byName.set(n, [...(byName.get(n) ?? []), reader]);
+    for (const n of f.reads) pushTo(byName, n, reader);
     reads.set(f.language, byName);
     add(sends, f.language, f.sends);
   }

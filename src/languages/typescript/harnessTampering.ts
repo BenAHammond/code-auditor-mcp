@@ -95,14 +95,23 @@ function isPolyfill(assign: ASTNode, target: string, parents: ReadonlyMap<ASTNod
 const LAUNCH_CHECK = /process\.argv(?:\[1\]|\.at\(1\))|import\.meta\.main\b|require\.main\b|\bBun\.main\b/;
 /** A read of the program's own command-line arguments: `process.argv.slice(2)`, `process.argv[2]`. */
 const ARGUMENTS_READ = /^process\.argv\s*(?:\.slice\(\s*2\s*\)|\[\s*[2-9]\s*\])$/;
-/** node:util, imported or required in any form. */
-const UTIL_MODULE = /(?:from\s*|require\s*\(\s*)['"](?:node:)?util['"]/;
+/** node:util as a module specifier, closing a `from` or a `require(`. */
+const UTIL = String.raw`['"](?:node:)?util['"]`;
+/** `{ parseArgs }` / `{ parseArgs as x }` / `{ parseArgs: x }` destructured from node:util. */
+const UTIL_NAMED = new RegExp(String.raw`\{([^}]*)\}\s*(?:from\s*${UTIL}|=\s*require\s*\(\s*${UTIL}\s*\))`, 'g');
+/** node:util bound whole: `import util from`, `import * as util from`, `const util = require(`. */
+const UTIL_WHOLE = new RegExp(String.raw`(?:import\s+(?:\*\s+as\s+)?([A-Za-z_$][\w$]*)\s+from\s*${UTIL}|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\s*\(\s*${UTIL}\s*\))`, 'g');
 
-/** The callees that are node:util's `parseArgs` in this file: `parseArgs`, an alias (`parseArgs as parse`, `{ parseArgs: parse }`), or `util.parseArgs`. */
+/** The callees that are node:util's `parseArgs` in this file: its bound name (`parseArgs`, an alias), or `<util>.parseArgs` through a whole-module binding. */
 function parseArgsCallees(source: string): Set<string> {
-  if (!UTIL_MODULE.test(source)) return new Set();
-  const out = new Set(['parseArgs']);
-  for (const m of source.matchAll(/\bparseArgs\s*(?:as|:)\s*([A-Za-z_$][\w$]*)/g)) out.add(m[1]);
+  const out = new Set<string>();
+  for (const m of source.matchAll(UTIL_NAMED)) {
+    for (const part of m[1].split(',')) {
+      const [name, alias] = part.trim().split(/\s*(?:\bas\b|:)\s*/);
+      if (name === 'parseArgs') out.add(alias || name);
+    }
+  }
+  for (const m of source.matchAll(UTIL_WHOLE)) out.add(`${m[1] ?? m[2]}.parseArgs`);
   return out;
 }
 
@@ -120,8 +129,7 @@ function readsArgumentsAtLoad(root: ASTNode, source: string): boolean {
     if (n.type !== 'call_expression' && n.type !== 'subscript_expression') return false;
     if (ARGUMENTS_READ.test(compact(nodeText(source, n)))) return true;
     if (n.type !== 'call_expression' || parseArgs.size === 0) return false;
-    const callee = compact(nodeText(source, n.children?.[0] as ASTNode));
-    return parseArgs.has(callee) || /^[A-Za-z_$][\w$]*\.parseArgs$/.test(callee);
+    return parseArgs.has(compact(nodeText(source, n.children?.[0] as ASTNode)));
   }));
 }
 

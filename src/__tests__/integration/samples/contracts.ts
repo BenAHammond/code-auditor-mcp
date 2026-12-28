@@ -113,6 +113,8 @@ export const CONTRACT_CASES: CaseSamples = {
         { tsFile: 'code.ts', files: PANEL }),
       pair('a conversion in another file that imports the type still counts', LABS_GO, LABS_TS, {
         tsFile: 'code.ts', files: { 'web/convert.ts': "import type { Code } from './code';\nexport const toCode = (raw: { id: number; labs: string | null }): Code => ({ id: raw.id, LABS: raw.labs });\n" } }),
+      pair('a JavaScript converter counts, though JavaScript names no types', LABS_GO, LABS_TS, {
+        tsFile: 'code.d.ts', files: { 'web/convert.js': 'export const toCode = (raw) => ({ id: raw.id, LABS: raw.labs });\n' } }),
       pair('a hand-built Go map that writes the reader spelling sends that spelling',
         goStruct('Code', '\tRunID string `json:"run_id"`\n\tLabs *string `json:"labs"`') + '\nfunc codeJSON(c Code) map[string]any {\n\treturn map[string]any{"RUN_ID": c.RunID, "LABS": c.Labs}\n}\n',
         'export interface Code { RUN_ID: string; LABS: string | null }\n', { tsFile: 'code.ts' }),

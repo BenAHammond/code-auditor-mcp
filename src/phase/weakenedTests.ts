@@ -103,8 +103,6 @@ export function findWeakenings(diff: FileDiff): WeakenedTest[] {
 const IMPORT_LINE = /^\s*import\s+(?:type\s+)?(.+?)\s+from\s+['"]([^'"]+)['"]/;
 /** A called name, or the root of a called member chain (`ns` in `ns.fn(`). */
 const CALLED = /([A-Za-z_$][\w$]*)(?:\s*\.\s*[\w$]+)*\s*\(/g;
-/** A name called itself (`formatDate(`), not as the receiver of a member call (`screen.getByText(`). */
-const CALLED_DIRECTLY = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g;
 
 /** The local names an import clause binds. */
 function boundNames(clause: string): string[] {
@@ -246,9 +244,11 @@ export function testsDeletedCode(
   // lines of its own test built: `render(<SpaceMark …/>)` or `const months =
   // count(…)` above it. One that calls a kept import (`formatDate`) tests that.
   const keptImports = importsIn(afterLines(diff));
-  // A kept import counts only when the assertion calls it itself: `screen` from
-  // a project's `test-utils` re-export is the harness, not the subject.
-  const callsKept = [...weakening.text.matchAll(CALLED_DIRECTLY)].some(([, name]) => keptImports.has(name) && !support.isPackageSpecifier(keptImports.get(name) as string));
+  // A kept project import the assertion calls, itself or as a receiver
+  // (`fmt.price(2)`), is what it tests. (A project test-utils re-export such as
+  // `screen` counts too: telling test support from product code needs the import
+  // graph; see the weakened-test-harness-reexport card.)
+  const callsKept = calledNames.some((name) => keptImports.has(name) && !support.isPackageSpecifier(keptImports.get(name) as string));
   const inTest = (): string[] => {
     const test = enclosingRemovedTest(diff, weakening.testLine).map((l) => l.text).join('\n');
     return [...removedImports.keys()].filter((name) => fromProject(name) && mentions(test, name));
@@ -283,14 +283,31 @@ const afterLines = (diff: FileDiff): DiffLine[] => (diff.after ?? '').split('\n'
 function enclosingRemovedTest(diff: FileDiff, line: number): DiffLine[] {
   const block = removedBlock(diff, line);
   const at = block.findIndex((l) => l.line === line);
-  const firstTest = block.findIndex((l) => TEST_OPENER.test(l.text));
-  const firstSetup = block.findIndex((l) => SETUP_OPENER.test(l.text));
   let from = 0;
   for (let i = at; i >= 0; i--) if (TEST_OPENER.test(block[i].text)) { from = i; break; }
   let to = block.length;
   for (let i = at + 1; i < block.length; i++) if (TEST_OPENER.test(block[i].text)) { to = i; break; }
-  const setup = firstSetup !== -1 && firstSetup < firstTest && firstTest <= from ? block.slice(firstSetup, firstTest) : [];
+  // The setup above this test: after the previous test's body closes, from the
+  // first suite or hook opener on. Another describe's setup lies before an
+  // earlier test, so it is never read as this one's.
+  let after = 0;
+  for (let i = from - 1; i >= 0; i--) if (TEST_OPENER.test(block[i].text)) { after = endOfBody(block, i) + 1; break; }
+  const opener = block.slice(after, from).findIndex((l) => SETUP_OPENER.test(l.text));
+  const setup = opener === -1 ? [] : block.slice(after + opener, from);
   return [...setup, ...block.slice(from, to)];
+}
+
+/** The index of the line where the call opened on line `i` closes its braces (the last line when they never close). */
+function endOfBody(lines: readonly DiffLine[], i: number): number {
+  let depth = 0;
+  let opened = false;
+  for (let k = i; k < lines.length; k++) {
+    for (const ch of lines[k].text) {
+      if (ch === '{') { depth++; opened = true; } else if (ch === '}') depth--;
+    }
+    if (opened && depth <= 0) return k;
+  }
+  return lines.length - 1;
 }
 
 /** The run of consecutive removed lines that holds `line`: the check as it was written. */

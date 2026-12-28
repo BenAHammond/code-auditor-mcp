@@ -23,8 +23,8 @@
 
 import type { ReaderFile } from '../readerFile.js';
 import type { StyleDeclarationsFile, UnreadStyleSourceFact, TailwindThemeTokens } from '../../facts/styles.js';
-import { extractDeclarations } from '../css/styleDeclarations.js';
-import { tokensFromDeclarations } from '../css/cssAstExtractor.js';
+import { extractDeclarations, collectStyleBlocks } from '../css/styleDeclarations.js';
+import { tokensFromEmbeddedStyles } from '../css/embeddedTokens.js';
 import { extractClassUsage } from '../css/classUsage.js';
 import { harvestMarkupStyleClasses } from '../css/markupStyleHarvest.js';
 
@@ -44,11 +44,10 @@ export function readMarkupStyles(
   // the `unread-style-sources` producer flattens them, so it no longer re-parses
   // markup files through the `style_unread_sources` index table.
   const unreadSources: UnreadStyleSourceFact[] = [];
-  const declarations = extractDeclarations(file.file, file.source, undefined, tailwindTokens, unreadSources);
   return [{
-    declarations,
+    declarations: extractDeclarations(file.file, file.source, undefined, tailwindTokens, unreadSources),
     // `:root { --ink: … }` in a `<style>` block is a token like one in a stylesheet.
-    tokens: tokensFromDeclarations(declarations),
+    tokens: tokensFromEmbeddedStyles(file.file, collectStyleBlocks(file.source)),
     classUsage: extractClassUsage(file.file, file.source),
     // Defined classes come from the CSS parser (not the regex selector scan),
     // so keyframe percentages and other non-class dots never enter the catalog.
