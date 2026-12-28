@@ -68,4 +68,9 @@ export interface WireSchemaFact {
   readonly reads: readonly string[];
   /** Keys the file's code writes into hand-built objects (`map[string]any{"status": …}`). */
   readonly sends: readonly string[];
+  /** Type names the file's code names: type references and imported or
+   *  exported names. A read counts as converting a type only in a file that
+   *  names it (or declares it). Absent when the language's reader does not
+   *  collect them; then every read in that language counts, as before. */
+  readonly refers?: readonly string[];
 }

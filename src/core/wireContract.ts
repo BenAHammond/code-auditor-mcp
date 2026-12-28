@@ -113,13 +113,27 @@ function resolveAliases(kind: string, table: ReadonlyMap<string, string>): strin
 }
 
 /** Per language, the property names its code reads and the keys it sends. */
+/** A file that reads a name, and the type names it refers to (undefined: not collected). */
+interface Reader { readonly file: string; readonly refers: ReadonlySet<string> | undefined }
+
 interface NameEvidence {
-  readonly reads: ReadonlyMap<string, ReadonlySet<string>>;
+  /** language → name → the files that read it. */
+  readonly reads: ReadonlyMap<string, ReadonlyMap<string, readonly Reader[]>>;
   readonly sends: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
+/**
+ * Whether code that converts `shape` reads `name`: a read in the file that
+ * declares the shape or in a file that names it. A read in a file that never
+ * mentions the type reads some other value of the same spelling.
+ */
+function readFor(evidence: NameEvidence, shape: ContractShape, name: string): boolean {
+  return (evidence.reads.get(shape.language)?.get(name) ?? [])
+    .some((r) => r.file === shape.file || r.refers === undefined || r.refers.has(shape.name));
+}
+
 function nameEvidence(facts: readonly WireSchemaFact[]): NameEvidence {
-  const reads = new Map<string, Set<string>>();
+  const reads = new Map<string, Map<string, Reader[]>>();
   const sends = new Map<string, Set<string>>();
   const add = (table: Map<string, Set<string>>, language: string, names: readonly string[]): void => {
     if (names.length === 0) return;
@@ -128,7 +142,10 @@ function nameEvidence(facts: readonly WireSchemaFact[]): NameEvidence {
     table.set(language, set);
   };
   for (const f of facts) {
-    add(reads, f.language, f.reads);
+    const byName = reads.get(f.language) ?? new Map<string, Reader[]>();
+    const reader = { file: f.file, refers: f.refers ? new Set(f.refers) : undefined };
+    for (const n of f.reads) byName.set(n, [...(byName.get(n) ?? []), reader]);
+    reads.set(f.language, byName);
     add(sends, f.language, f.sends);
   }
   return { reads, sends };
@@ -337,7 +354,8 @@ function checkDirection(
  * Pair fields spelled in different case styles across the two sides, take
  * them out of both maps, and report each pair whose wire spelling the client's
  * code never names: read as sent, the declared spelling is always undefined.
- * A pair whose wire spelling is read somewhere is a converted view.
+ * A pair whose wire spelling is read where the client type is declared or
+ * named is a converted view; a read elsewhere is another value's field.
  */
 function checkSpellingPairs(
   refFields: Map<string, WireField>,
@@ -363,7 +381,7 @@ function checkSpellingPairs(
     // Without names for the client's language there is no evidence of a
     // conversion, so the pair is reported. The server writing the client's
     // spelling as a key means a hand-built response sends it.
-    if (evidence.reads.get(client.language)?.has(wireName)) continue;
+    if (readFor(evidence, client, wireName)) continue;
     if (evidence.sends.get(server.language)?.has(readName)) continue;
     out.push(finding('missing-field', client, wireName,
       `${side(server)} sends '${wireName}', but ${side(client)} declares '${readName}' and no ${client.language} code reads '${wireName}'. Read from the response as sent, '${readName}' is always undefined.`,

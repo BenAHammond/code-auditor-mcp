@@ -86,6 +86,17 @@ function propertyNames(root: ASTNode, source: string): string[] {
   return [...names];
 }
 
+/** Every type name the file names: type annotations and references, and the
+ *  names it imports or re-exports. A conversion of a type is code that names it. */
+function referredTypes(root: ASTNode, source: string): string[] {
+  const names = new Set<string>();
+  walkAST(root, (n) => {
+    if (n.type === 'type_identifier') names.add(getNodeText(n, source));
+    else if ((n.type === 'import_specifier' || n.type === 'export_specifier') && n.children?.[0]) names.add(getNodeText(n.children[0], source));
+  });
+  return [...names];
+}
+
 /**
  * Read one TypeScript or JavaScript file's wire facts.
  * @param root The file's syntax tree.
@@ -107,5 +118,5 @@ export function readTypeScriptWireSchemas(root: ASTNode, file: string, source: s
       if (name && kind) aliases.push({ name, language: LANGUAGE, kind });
     }
   });
-  return { file, language: LANGUAGE, schemas, aliases, reads: propertyNames(root, source), sends: [] };
+  return { file, language: LANGUAGE, schemas, aliases, reads: propertyNames(root, source), sends: [], refers: referredTypes(root, source) };
 }

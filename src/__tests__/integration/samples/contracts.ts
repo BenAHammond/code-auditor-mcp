@@ -93,6 +93,8 @@ export const CONTRACT_CASES: CaseSamples = {
         tsFile: 'notes.ts', count: 1, mentions: ["declares 'signatureUnknown' and no typescript code reads 'signature_unknown'", 'always undefined'] }),
       pair('an unrelated type declaring the wire spelling is not evidence of a conversion', LABS_GO, LABS_TS, {
         tsFile: 'code.ts', files: PANEL, count: 1, mentions: ["'labs'"] }),
+      pair('a wire name read only in a file that never names the type is not a conversion', LABS_GO, LABS_TS, {
+        tsFile: 'code.ts', files: { 'web/rows.ts': 'export const labsOf = (row: { labs: string }): string => row.labs;\n' }, count: 1, mentions: ["'labs'"] }),
     ],
     valid: [
       labelled('a nilable reference field is not required', '\tEmail *string'),
@@ -109,6 +111,8 @@ export const CONTRACT_CASES: CaseSamples = {
       pair('code that reads the wire spelling from the response is a conversion', LABS_GO,
         LABS_TS + 'export function toCode(raw: { id: number; labs: string | null }): Code { return { id: raw.id, LABS: raw.labs }; }\n',
         { tsFile: 'code.ts', files: PANEL }),
+      pair('a conversion in another file that imports the type still counts', LABS_GO, LABS_TS, {
+        tsFile: 'code.ts', files: { 'web/convert.ts': "import type { Code } from './code';\nexport const toCode = (raw: { id: number; labs: string | null }): Code => ({ id: raw.id, LABS: raw.labs });\n" } }),
       pair('a hand-built Go map that writes the reader spelling sends that spelling',
         goStruct('Code', '\tRunID string `json:"run_id"`\n\tLabs *string `json:"labs"`') + '\nfunc codeJSON(c Code) map[string]any {\n\treturn map[string]any{"RUN_ID": c.RunID, "LABS": c.Labs}\n}\n',
         'export interface Code { RUN_ID: string; LABS: string | null }\n', { tsFile: 'code.ts' }),
