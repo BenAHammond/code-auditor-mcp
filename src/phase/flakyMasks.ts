@@ -10,6 +10,9 @@
  *   (`page.waitForTimeout`), extended to a `setTimeout` promise and Go's
  *   `time.Sleep` in a test. A zero delay (a tick flush) is not a sleep; a
  *   comment on the line or just above it is its stated reason.
+ *   A sleep in a test double (a fake's method, a stub's function literal, a
+ *   mock implementation) simulates work, and a Go sleep longer than a
+ *   duration its test set earlier waits out that deadline; neither is reported.
  * - A raised timeout: a test call's timeout argument (`it(name, fn, 60000)`),
  *   `testTimeout`/`hookTimeout`/`timeout` options, `jest.setTimeout`,
  *   `this.timeout`, `test.setTimeout`, made larger than before. Lowered or new
@@ -76,15 +79,68 @@ function retryAdded(text: string, line: number, before: number[] | undefined): F
   return { kind: 'retry-added', line, text, from: was === undefined ? undefined : String(was), to: String(count) };
 }
 
+const GO_UNITS: Record<string, number> = { Nanosecond: 1, Microsecond: 1e3, Millisecond: 1e6, Second: 1e9, Minute: 6e10, Hour: 3.6e12 };
+/** Go duration literals on a line: `time.Millisecond`, `50 * time.Millisecond`, in nanoseconds. */
+const goDurations = (text: string): number[] =>
+  [...text.matchAll(/(?:([\d_.]+)\s*\*\s*)?time\.(Nanosecond|Microsecond|Millisecond|Second|Minute|Hour)\b/g)]
+    .map((m) => Number((m[1] ?? '1').replace(/_/g, '')) * GO_UNITS[m[2]]);
+
+const indentOf = (s: string): number => s.slice(0, s.length - s.trimStart().length).replace(/\t/g, '    ').length;
+const OPENS_FUNCTION = /\bfunc\b|=>\s*\{?\s*$|\bfunction\b/;
+
+/** The line opening the function that encloses line `n` (1-based), found by indentation, with its line number. */
+function enclosingFunction(lines: readonly string[], n: number): { text: string; line: number } | undefined {
+  let depth = indentOf(lines[n - 1] ?? '');
+  for (let i = n - 2; i >= 0 && depth > 0; i--) {
+    const s = lines[i];
+    if (!s.trim() || indentOf(s) >= depth) continue;
+    if (OPENS_FUNCTION.test(s)) return { text: s, line: i + 1 };
+    depth = indentOf(s);
+  }
+  return undefined;
+}
+
+/**
+ * Whether a function is a test double's: a Go method (a fake's, with a
+ * receiver) or a Go function literal that takes no `*testing.T` (a stub's
+ * field), or a JS mock implementation. A sleep there simulates the work the
+ * double stands in for (latency the test measures), not a wait in the test.
+ */
+function isTestDouble(opener: string): boolean {
+  if (/^func\s*\(/.test(opener)) return true;
+  if (/\bfunc\s*\(/.test(opener) && !/^func\b/.test(opener)) return !/\btesting\./.test(opener);
+  return /\b(?:vi|jest)\.fn\s*\(|\.mockImplementation(?:Once)?\s*\(/.test(opener);
+}
+
 /** A fixed sleep added to a test, with a non-zero delay and no comment giving its reason. */
 function fixedSleep(text: string, line: number, file: string, lines: readonly string[]): FlakyMask | undefined {
   for (const [pattern, delay] of SLEEPS) {
     const m = pattern.exec(text);
     if (!m || delay(m) === 0) continue;
-    if (pattern.source.includes('time\\.Sleep') && !/_test\.go$/.test(path.basename(file))) return undefined;
-    return explained(lines, line) ? undefined : { kind: 'fixed-sleep', line, text };
+    const isGo = pattern.source.includes('time\\.Sleep');
+    if (isGo && !/_test\.go$/.test(path.basename(file))) return undefined;
+    if (explained(lines, line)) return undefined;
+    const fn = enclosingFunction(lines, line);
+    if (fn && isTestDouble(fn.text)) return undefined;
+    if (isGo && fn && waitsOutOwnDeadline(lines, fn.line, line, goDurations(text)[0])) return undefined;
+    return { kind: 'fixed-sleep', line, text };
   }
   return undefined;
+}
+
+/**
+ * Whether a Go sleep waits out a deadline its test set: an earlier line of the
+ * same function passes a shorter duration (`Claim(…, time.Millisecond, …)` then
+ * `time.Sleep(50 * time.Millisecond)`), so the sleep lets that expiry pass,
+ * which is what the test is about, rather than hiding a race.
+ */
+function waitsOutOwnDeadline(lines: readonly string[], from: number, sleepLine: number, sleep: number | undefined): boolean {
+  if (sleep === undefined) return false;
+  for (let i = from; i < sleepLine - 1; i++) {
+    if (/\btime\.Sleep\s*\(/.test(lines[i])) continue;
+    if (goDurations(unquoted(lines[i])).some((d) => d < sleep)) return true;
+  }
+  return false;
 }
 
 /**
