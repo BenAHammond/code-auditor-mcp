@@ -17,6 +17,7 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 - **Every MCP audit path indexes and maps the same way.** `audit run`, `audit health`, `audit start` jobs, the UI's audit and `--auto-index` each carried their own copy of the function sync and code-map step. They now share one: the sync writes every file in one transaction (only jobs did before), and `audit health`'s code map goes to depth 10 like the others (it used 8).
 
 ### Fixed
+- **weakened-test reports a deleted test file once.** Deleting a test file while the code under test stays was reported once per assertion it held (35 findings for one file on an evaluation repo's history). It is now one finding on the file, giving the assertion count and the first one. Its remedy is the actual choice: keep the file, or delete the tested code in the same edit.
 - **Tightened excuses in the edit-scoped rules.** A review of this batch's excuses found seven that cleared real problems:
   - Only weakened-test reports on a test file the edit only removes lines from. Every edit-scoped rule had started reporting that file's older findings (`@ts-ignore`, `as any`, `TODO`).
   - weakened-test excuses an assertion moved into a test helper only when the helper asserts on the parameter given the checked value, and, for Go, is declared in the test's own package. A fetch helper that checks only its own error, or a same-named helper elsewhere, no longer clears a dropped value check.

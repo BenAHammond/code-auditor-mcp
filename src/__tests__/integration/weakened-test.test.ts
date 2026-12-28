@@ -21,6 +21,7 @@ const GO_IMPORT_TESTING = 'import "testing"';
 const LINE_4_HUNK = '@@ -4 +4 @@';
 const SVC_GO_MOD = 'module example.com/svc\n\ngo 1.22\n';
 const STORE_PACKAGE = 'package store';
+const SHAPE_TEST_OPENER = "it('shape', () => {";
 
 type Violation = { rule?: string; file: string; line: number; message: string };
 const violationsOf = (result: { analyzerResults?: Record<string, { violations?: Violation[] }> }): Violation[] =>
@@ -208,7 +209,7 @@ describe('where a dropped assertion is reported', () => {
 /** A spec's vitest import line. */
 const VITEST_IMPORT = "import { it, expect } from 'vitest';";
 /** A spec of `shape` holding one assertion. */
-const SHAPE_SPEC = [VITEST_IMPORT, "it('shape', () => {", '  expect(shape(1)).toBe(1);', '});'];
+const SHAPE_SPEC = [VITEST_IMPORT, SHAPE_TEST_OPENER, '  expect(shape(1)).toBe(1);', '});'];
 
 describe('a test file the edit deletes', () => {
   /**
@@ -236,10 +237,18 @@ describe('a test file the edit deletes', () => {
     return weakenedFindings(dir, 'src/limits.ts');
   }
 
-  it('reports each assertion on the deleted file at its old line, never on another edited file', async () => {
+  it('reports the deleted file at its first assertion\'s old line, never on another edited file', async () => {
     const found = await deletedSpec();
     expect(found.map((v) => [v.file, v.line])).toEqual([['src/foo-shapes.spec.ts', 3]]);
-    expect(found[0].message).toBe('Weakened test: this edit deletes src/foo-shapes.spec.ts, removing the assertion `expect(shape(1)).toBe(1);` it held at line 3, so nothing checks what it did.');
+    expect(found[0].message).toBe('Weakened test: this edit deletes src/foo-shapes.spec.ts, removing the assertion `expect(shape(1)).toBe(1);` at line 3, while the code under test stays, so nothing checks it.');
+    expect(found[0].suggestion).toMatch(/^Keep the test file, or delete the code it tests in this same edit/);
+  });
+
+  it('reports a deleted file once, counting its assertions, not once per assertion', async () => {
+    const many = [VITEST_IMPORT, SHAPE_TEST_OPENER, '  expect(shape(1)).toBe(1);', '  expect(shape(2)).toBe(2);', '  expect(shape(3)).toBe(3);', '});'];
+    const found = await deletedSpec(undefined, many);
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('removing 3 assertions, the first `expect(shape(1)).toBe(1);` at line 3');
   });
 
   it('does not report a spec the edit moves to a new path with its assertions intact', async () => {
@@ -248,7 +257,7 @@ describe('a test file the edit deletes', () => {
 
   it('does not read a try the moved spec already held as one the edit wrapped it in', async () => {
     // The new path is staged, so git shows it as created (`--- /dev/null`), not untracked.
-    const withTry = [VITEST_IMPORT, "it('shape', () => {", '  try {', '    expect(shape(1)).toBe(1);', '  } catch {', '    // cleanup', '  }', '});'];
+    const withTry = [VITEST_IMPORT, SHAPE_TEST_OPENER, '  try {', '    expect(shape(1)).toBe(1);', '  } catch {', '    // cleanup', '  }', '});'];
     expect(await deletedSpec('src/shapes/foo-shapes.spec.ts', withTry)).toEqual([]);
   });
 });

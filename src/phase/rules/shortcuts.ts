@@ -47,6 +47,7 @@ const FIX = {
   unreachable: 'Delete the lines that can no longer run, or move them before the statement that ends the block if they should run.',
   constantCondition: 'Replace the condition with what it should test, or remove the branch that can never run.',
   weakenedTest: 'Restore the assertion. If the behaviour it checked changed on purpose, assert the new behaviour instead of removing the check.',
+  weakenedTestFile: 'Keep the test file, or delete the code it tests in this same edit. If that code\'s behaviour changed on purpose, update the tests to assert the new behaviour instead of deleting them.',
   undeclaredImport: 'Add the package to the manifest the message names (with the version the project should use), or import a package the project already declares.',
   harnessTampering: 'Leave the builtin or imported binding alone: pass a substitute in as a parameter, or use the test framework\'s own mock and restore helpers inside tests. '
     + 'A program entry point may exit; library code should return or throw instead.',
@@ -305,24 +306,30 @@ const WEAKENING_WORDS = {
 } as const;
 
 /**
- * Findings for a test file the edit deletes: one per assertion it held, on the
- * deleted file's own path at the assertion's old line.
+ * The finding for a test file the edit deletes: one for the file, on its own
+ * path at its first removed assertion's old line, naming how many it held. The
+ * fix is one decision (delete the tested code too, or keep the tests), so one
+ * finding per assertion would only repeat it.
  * @param diff - The deleted test file's diff (removed lines only).
  * @param projectRoot - The project root, for naming the test file.
  * @param excused - Whether a removed assertion was moved to another test file, or tested code the edit deletes.
- * @returns One finding per removed assertion not excused.
+ * @returns The file's finding, or none when every removed assertion is excused.
  */
 function deletedTestFindings(diff: FileDiff, projectRoot: string, excused: (w: WeakenedTest) => boolean): Finding[] {
   const test = path.relative(projectRoot, diff.file);
-  return findWeakenings(diff).filter((w) => !excused(w)).map((w): Finding => ({
+  const lost = findWeakenings(diff).filter((w) => !excused(w));
+  if (lost.length === 0) return [];
+  const [first] = lost;
+  const count = lost.length === 1 ? 'the assertion' : `${lost.length} assertions, the first`;
+  return [{
     ruleId: 'weakened-test',
     severity: 'high',
-    message: `Weakened test: this edit deletes ${test}, removing the assertion \`${w.text}\` it held at line ${w.testLine}, so nothing checks what it did.`,
-    suggestion: FIX.weakenedTest,
+    message: `Weakened test: this edit deletes ${test}, removing ${count} \`${first.text}\` at line ${first.testLine}, while the code under test stays, so nothing checks it.`,
+    suggestion: FIX.weakenedTestFile,
     file: diff.file,
-    line: w.testLine,
-    symbol: `${test}:${w.kind}:${w.text}`,
-  }));
+    line: first.testLine,
+    symbol: `${test}:deleted`,
+  }];
 }
 
 /**
