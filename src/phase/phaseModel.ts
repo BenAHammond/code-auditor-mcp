@@ -800,15 +800,10 @@ function topoSortCorpusKinds(
 async function readTestRoots(files: readonly InputFile[], infra: PhaseInfra | undefined): Promise<TestFunctionsFact> {
   const edited = (infra?.testDiffs ?? []).map((d) => d.file);
   const beside = await besideEditedTests(edited);
-  const testGlobs = infra?.testGlobs ?? DEFAULT_TEST_GLOBS;
-  const fact = await collectTestFunctions(
-    [...new Set([...(infra?.corpusFiles ?? []), ...beside])],
-    new Set(files.map((f) => f.path)),
-    testGlobs,
-    infra?.projectRoot,
-  );
+  const corpus = [...new Set([...(infra?.corpusFiles ?? []), ...beside])];
+  const fact = await collectTestFunctions(corpus, new Set(files.map((f) => f.path)), infra?.testGlobs ?? DEFAULT_TEST_GLOBS, infra?.projectRoot);
   if (edited.length === 0) return fact;
-  return { ...fact, supportModules: await collectTestSupportModules(edited, beside, infra?.corpusFiles ?? [], testGlobs, infra?.projectRoot) };
+  return { ...fact, supportModules: await collectTestSupportModules(edited, corpus, infra?.projectRoot) };
 }
 
 /**

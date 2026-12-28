@@ -5,7 +5,7 @@
  */
 import { declareNeeds } from '../languageCoverage.js';
 import { idiomFor } from '../idioms.js';
-import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, UndeclaredPackageFact, HarnessTamperingFact, DeprecatedCallFact, DroppedErrorFact, SpecialCaseFact, FixtureMatchFact, ConditionalAssertionFact, MockedSubjectFact, FloatingCallFact } from '../types.js';
+import type { RuleDefinition, Finding, SilencedCheckFact, TypeEscapeFact, LeftoverFact, StubBodyFact, TestEnvironmentFact, ShortCircuitFact, UndeclaredPackageFact, HarnessTamperingFact, DeprecatedCallFact, DroppedErrorFact, SpecialCaseFact, FixtureMatchFact, ConditionalAssertionFact, MockedSubjectFact, FloatingCallFact, TestSupportModule } from '../types.js';
 import { RULE_REGISTRY, registryFields } from '../../analyzers/ruleRegistry.js';
 import path from 'node:path';
 import { compileGlobList } from '../../utils/globLists.js';
@@ -347,16 +347,16 @@ function deletedTestFindings(diff: FileDiff, projectRoot: string, excused: (w: W
  *     call to one that asserts on the parameter given the checked value moved there;
  *   - `sourceEdits`: what the edit changed in each audited source; a whole test
  *     of a module that dropped a dependency the edit removed drove that feature;
- *   - `supportModules`: test-support modules (re-exporting a package); a call
- *     into one is the harness, not the subject.
+ *   - `supportModules`: what project modules the tests import hand on from
+ *     packages; a call of such a name is the harness, not the subject.
  * @returns The findings; none when the edit changes no audited source.
  */
 export function detectWeakenedTests(
   testDiffs: readonly FileDiff[], editLines: Readonly<Record<string, AddedLines>>, isTest: (file: string) => boolean, projectRoot: string,
-  evidence: { deletedFiles?: readonly string[]; exportsAfter?: ExportsAfterEdit; helpers?: HelperBodies; sourceEdits?: SourceEdits; supportModules?: readonly string[] } = {},
+  evidence: { deletedFiles?: readonly string[]; exportsAfter?: ExportsAfterEdit; helpers?: HelperBodies; sourceEdits?: SourceEdits; supportModules?: readonly TestSupportModule[] } = {},
 ): Finding[] {
   const { deletedFiles = [], exportsAfter = new Map(), helpers = new Map(), sourceEdits = {} } = evidence;
-  const supportModules = new Set(evidence.supportModules ?? []);
+  const supportModules = new Map((evidence.supportModules ?? []).map((m) => [m.file, m]));
   const deleted = new Set(deletedFiles);
   // The files the edit leaves in place: a route one of them serves is still served.
   const present = new Set(Object.keys(editLines).filter((file) => !deleted.has(file)));

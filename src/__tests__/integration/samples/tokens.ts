@@ -102,6 +102,8 @@ export const TOKEN_CASES: CaseSamples = {
       bypass('a raw value after an interpolation holding braces in a styled body is still read', 'Card.tsx',
         "import styled from 'styled-components';\nexport const Card = styled.div`\n  &:hover {\n    color: ${({ theme }) => theme.fg};\n    border-color: #eef4f9;\n  }\n`;\n",
         { 'tokens.css': INK_ROOT }, OFFERS_INK),
+      bypass('a global style token after a destructured interpolation in the same rule is offered', 'page.css', INK_PAGE,
+        { 'Global.tsx': "import { createGlobalStyle } from 'styled-components';\nexport const Global = createGlobalStyle`\n  :root {\n    --accent: ${({ theme }) => theme.accent};\n    --ink: #eef4f9;\n  }\n`;\n" }, OFFERS_INK),
       bypass('a comment holding a semicolon above :root leaves it a base token', 'page.css', INK_PAGE,
         { 'App.vue': '<template><div /></template>\n<style>\n/* Design tokens; generated */\n:root {\n  --ink: #eef4f9;\n}\n</style>\n' }, OFFERS_INK),
       bypass('a token declared in a global style component is offered', 'page.css', INK_PAGE,

@@ -225,7 +225,7 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
       const exportedFns = new Map<string, FunctionRow>();
       for (const fn of rows) if (fn.metadata?.isExported && !exportedFns.has(fn.name)) exportedFns.set(fn.name, fn);
       const kindedExports = exportInfos.map((exp) => {
-        const fn = exportedFns.get(exp.name);
+        const fn = exportedFns.get(exp.local ?? exp.name);
         return { ...exp, kind: fn ? classifyExportKind({ name: fn.name, entity_type: fn.metadata?.entityType, component_type: fn.metadata?.componentType }) : null };
       });
 
@@ -291,7 +291,7 @@ export function createInvariantsReducer(): Stage3Reducer {
         // B1: Build fileData from the function-index visitor's AST-extracted
         // imports/exports — replaces regex-based extractImports/extractExportedSymbols
         const functionIndexFacts = _allFacts['function-index'] as
-          Record<string, { imports?: Array<{ moduleSpecifier: string; isStatic: boolean; isDynamic: boolean; isRequire: boolean; line: number; resolvedPath?: string | null }>; exports?: Array<{ name: string; location?: { start: { line: number } }; isDefault: boolean; kind?: string | null }> }> | undefined;
+          Record<string, { imports?: Array<{ moduleSpecifier: string; isStatic: boolean; isDynamic: boolean; isRequire: boolean; line: number; resolvedPath?: string | null }>; exports?: Array<{ name: string; location?: { start: { line: number } }; isDefault: boolean; kind?: string | null; source?: string }> }> | undefined;
 
         let fileData: Map<string, {
           imports: Array<{ moduleSpecifier: string; isStatic: boolean; isDynamic: boolean; isRequire: boolean; line: number; resolvedPath?: string | null }>;
@@ -319,7 +319,8 @@ export function createInvariantsReducer(): Stage3Reducer {
                     resolvedPath: imp.resolvedPath === null ? null : (path.isAbsolute(imp.resolvedPath) ? path.relative(projectRoot, imp.resolvedPath) : imp.resolvedPath).split(path.sep).join('/'),
                   }),
                 })),
-                exports: (data.exports || []).map((exp) => ({
+                // A re-export (`export { x } from './x'`, `export *`) is judged where it is declared.
+                exports: (data.exports || []).filter((exp) => exp.source === undefined && exp.name !== '*').map((exp) => ({
                   name: exp.name,
                   line: exp.location?.start?.line ?? 0,
                   kind: exp.kind,

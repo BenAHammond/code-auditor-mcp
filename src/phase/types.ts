@@ -770,15 +770,26 @@ export type HotspotFact = {
  * reported (see `testFunctions.ts`). `files` lists every file matching the
  * coverage `testGlobs`, in the run or not.
  */
+/** One project module's package re-exports (see TestFunctionsFact.supportModules). */
+export type TestSupportModule = {
+  /** The module (absolute). */
+  file: string;
+  /** Names it exports from a package (`export { screen } from 'x'`, or imported from one and exported). */
+  packageNames: string[];
+  /** Whether it re-exports a package whole (`export * from '@testing-library/react'`). */
+  packageStar: boolean;
+  /** Names it exports of its own making, which a package star does not cover. */
+  ownNames: string[];
+};
+
 export type TestFunctionsFact = {
   testGlobs: string[];
   files: string[];
   functions: FunctionIndexFact[];
-  /** Test support among the project modules the edited tests import or sit
-   *  beside: non-test modules that re-export a package (a `test-utils` handing
-   *  on testing-library's `render`/`screen`). A call into one is the harness,
-   *  not the code under test (weakened-test). Absolute paths. */
-  supportModules?: string[];
+  /** What the project modules the edited tests import hand on from packages
+   *  (a `test-utils` re-exporting testing-library's `render`/`screen`): a call
+   *  of such a name is the harness, not the code under test (weakened-test). */
+  supportModules?: TestSupportModule[];
 };
 
 /**

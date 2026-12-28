@@ -673,8 +673,30 @@ function collectCssInJsBody(node: ASTNode, sourceCode: string): string | null {
 
   const template = nodeText.slice(templateStart + 1, templateEnd);
 
-  // Replace template expressions ${expr} with placeholders for parsing
-  return template.replace(/\$\{[^}]*\}/g, '/* dynamic */');
+  return withoutInterpolations(template);
+}
+
+/**
+ * A template body with each `${…}` replaced by a placeholder, matched by brace
+ * depth (`${({ theme }) => theme.ink}` holds braces of its own; cut at its first
+ * `}`, the rest breaks the CSS around it) and keeping the newlines it spanned.
+ */
+function withoutInterpolations(template: string): string {
+  let out = '';
+  let i = 0;
+  while (i < template.length) {
+    const start = template.indexOf('${', i);
+    if (start === -1) return out + template.slice(i);
+    let depth = 1;
+    let j = start + 2;
+    for (; j < template.length && depth > 0; j++) {
+      if (template[j] === '{') depth++;
+      else if (template[j] === '}') depth--;
+    }
+    out += template.slice(i, start) + '/* dynamic */' + '\n'.repeat((template.slice(start, j).match(/\n/g) ?? []).length);
+    i = j;
+  }
+  return out;
 }
 
 /**

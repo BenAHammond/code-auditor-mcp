@@ -15,6 +15,7 @@
 import path from 'node:path';
 import type { DiffLine, FileDiff, SourceEdit } from '../facts/edits.js';
 import { supportForFile } from './languageSupport.js';
+import type { TestSupportModule } from './types.js';
 
 /** One weakening of a test file. */
 export interface WeakenedTest {
@@ -29,7 +30,9 @@ export interface WeakenedTest {
 
 /** A retrying wrapper an assertion may sit in unchanged: `await vi.waitFor(() => expect(…))`, testing-library's `waitFor(async () => { expect(…`. */
 const WAIT_FOR = /(?:(?:vi|jest)\.)?waitFor\s*\(\s*(?:async\s*)?\(\s*\)\s*=>\s*\{?\s*/.source;
-const ASSERTION = new RegExp(String.raw`^\s*(?:await\s+)?(?:${WAIT_FOR})?(?:expect(?:\.\w+)?\s*\(|assert(?:\.\w+)?\s*\(|t\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|(?:assert|require)\.\w+\s*\()`);
+/** A one-line test whose arrow body is the assertion: `it('adds', () => expect(total).toBe(4));`. */
+const ONE_LINE_TEST = String.raw`(?:test|it)(?:\.\w+)*\s*\(.*?=>\s*`;
+const ASSERTION = new RegExp(String.raw`^\s*(?:${ONE_LINE_TEST})?(?:await\s+)?(?:${WAIT_FOR})?(?:expect(?:\.\w+)?\s*\(|assert(?:\.\w+)?\s*\(|t\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|(?:assert|require)\.\w+\s*\()`);
 const VALUE_MATCHER = /\.(?:not\.)?(?:toEqual|toStrictEqual|toBe|toMatchObject|toHaveLength|toContain|toContainEqual|toHaveProperty|toMatch|toThrow)\s*\(\s*\S/;
 const LOOSE_MATCHER = /\.(?:toBeDefined|toBeTruthy|toBeFalsy|not\.toBeNull|not\.toBeUndefined|toThrow)\s*\(\s*\)/;
 
@@ -212,12 +215,12 @@ export type ExportsAfterEdit = ReadonlyMap<string, ReadonlySet<string>>;
  * @param deleted - The files the edit deletes (absolute).
  * @param exportsAfter - The audited modules' exports after the edit.
  * @param projectRoot - The project root, for resolving the test's tsconfig path aliases.
- * @param supportModules - Test-support modules (re-exporting a package); a call into one is not the subject.
+ * @param supportModules - Project modules' package re-exports, by file; a call of a name one hands on from a package is not the subject.
  * @returns Whether the weakening is the removal of a deleted function's test.
  */
 export function testsDeletedCode(
   weakening: WeakenedTest, diff: FileDiff, deleted: ReadonlySet<string>, exportsAfter: ExportsAfterEdit = new Map(), projectRoot?: string,
-  supportModules: ReadonlySet<string> = new Set(),
+  supportModules: ReadonlyMap<string, TestSupportModule> = new Map(),
 ): boolean {
   if (weakening.kind !== 'assertion-removed' || (deleted.size === 0 && exportsAfter.size === 0)) return false;
   const removedImports = importsIn(diff.removed);
@@ -247,12 +250,19 @@ export function testsDeletedCode(
   // count(…)` above it. One that calls a kept import (`formatDate`) tests that.
   const keptImports = importsIn(afterLines(diff));
   // A kept project import the assertion calls, itself or as a receiver
-  // (`fmt.price(2)`), is what it tests, unless its module is test support that
-  // re-exports a package (`screen` from a project's test-utils).
+  // (`fmt.price(2)`), is what it tests, unless its module hands that name on
+  // from a package (`screen` from a project's test-utils): that is the harness.
+  const keptNamed = namedImportsIn(afterLines(diff));
+  const handedOn = (name: string, specifier: string): boolean => {
+    const module = resolvesTo(specifier, diff.file, new Set(supportModules.keys()), projectRoot);
+    const entry = module ? supportModules.get(module) : undefined;
+    if (!entry) return false;
+    const imported = keptNamed.get(name)?.imported ?? name;
+    return entry.packageNames.includes(imported) || (entry.packageStar && !entry.ownNames.includes(imported));
+  };
   const callsKept = calledNames.some((name) => {
     const specifier = keptImports.get(name);
-    return specifier !== undefined && !support.isPackageSpecifier(specifier)
-      && resolvesTo(specifier, diff.file, supportModules, projectRoot) === undefined;
+    return specifier !== undefined && !support.isPackageSpecifier(specifier) && !handedOn(name, specifier);
   });
   const inTest = (): string[] => {
     const test = enclosingRemovedTest(diff, weakening.testLine).map((l) => l.text).join('\n');
@@ -281,9 +291,8 @@ const afterLines = (diff: FileDiff): DiffLine[] => (diff.after ?? '').split('\n'
 /**
  * The removed lines an assertion's test ran: its own test, cut at the test
  * openers (`it(`, `test(`) before and after it so a neighbouring removed test
- * is not read as its setup, plus the removed setup above the block's first test
- * from its `describe(` / `beforeEach(` / `beforeAll(` on (`beforeEach(() =>
- * render(<Mark />))`), which every test in it ran; not the imports above that.
+ * is not read as its setup, plus the removed setup that runs before it (see
+ * setupBefore); not the imports above that.
  */
 function enclosingRemovedTest(diff: FileDiff, line: number): DiffLine[] {
   const block = removedBlock(diff, line);
@@ -292,27 +301,55 @@ function enclosingRemovedTest(diff: FileDiff, line: number): DiffLine[] {
   for (let i = at; i >= 0; i--) if (TEST_OPENER.test(block[i].text)) { from = i; break; }
   let to = block.length;
   for (let i = at + 1; i < block.length; i++) if (TEST_OPENER.test(block[i].text)) { to = i; break; }
-  // The setup above this test: after the previous test's body closes, from the
-  // first suite or hook opener on. Another describe's setup lies before an
-  // earlier test, so it is never read as this one's.
-  let after = 0;
-  for (let i = from - 1; i >= 0; i--) if (TEST_OPENER.test(block[i].text)) { after = endOfBody(block, i) + 1; break; }
-  const opener = block.slice(after, from).findIndex((l) => SETUP_OPENER.test(l.text));
-  const setup = opener === -1 ? [] : block.slice(after + opener, from);
-  return [...setup, ...block.slice(from, to)];
+  return [...setupBefore(block, from), ...block.slice(from, Math.min(to, statementEnd(block, from)))];
 }
 
-/** The index of the line where the call opened on line `i` closes its braces (the last line when they never close). */
-function endOfBody(lines: readonly DiffLine[], i: number): number {
+/** One past the line where the statement opening on line `from` closes its brackets (string contents ignored); the block's end when it never does. */
+function statementEnd(block: readonly DiffLine[], from: number): number {
   let depth = 0;
-  let opened = false;
-  for (let k = i; k < lines.length; k++) {
-    for (const ch of lines[k].text) {
-      if (ch === '{') { depth++; opened = true; } else if (ch === '}') depth--;
-    }
-    if (opened && depth <= 0) return k;
+  for (let i = from; i < block.length; i++) {
+    depth += bracketBalance(block[i].text);
+    if (depth <= 0) return i + 1;
   }
-  return lines.length - 1;
+  return block.length;
+}
+
+/** Opening minus closing brackets on a line, string contents ignored. */
+function bracketBalance(text: string): number {
+  let n = 0;
+  for (const ch of text.replace(STRING_LITERALS, '""')) {
+    if (ch === '{' || ch === '(') n++;
+    else if (ch === '}' || ch === ')') n--;
+  }
+  return n;
+}
+
+/**
+ * The removed lines that run before the test opening at `from`, read back by
+ * bracket depth (string contents ignored): the openers of the suites enclosing
+ * it, and, in each, the statements before it that are not tests or suites of
+ * their own (`beforeEach(() => render(<Mark />))`, `const user = setup()`).
+ * At module level only hooks count: the imports there are not a test's setup.
+ * Every test in a suite gets its hooks; a sibling suite's hooks are never read.
+ */
+function setupBefore(block: readonly DiffLine[], from: number): DiffLine[] {
+  const kept: Array<{ lines: DiffLine[]; level: number }> = [];
+  let level = 0;
+  let depth = 0;
+  let end = from - 1;
+  for (let i = from - 1; i >= 0; i--) {
+    if (depth === 0) end = i;
+    depth -= bracketBalance(block[i].text);
+    if (depth < 0) {
+      // This line opens a scope the test sits in: keep its opener (`describe('Mark', () => {`).
+      kept.push({ lines: [block[i]], level });
+      level++;
+      depth = 0;
+    } else if (depth === 0 && !TEST_OPENER.test(block[i].text) && !SUITE_OPENER.test(block[i].text)) {
+      kept.push({ lines: block.slice(i, end + 1), level });
+    }
+  }
+  return kept.filter((k) => k.level < level || HOOK_OPENER.test(k.lines[0].text)).reverse().flatMap((k) => k.lines);
 }
 
 /** The run of consecutive removed lines that holds `line`: the check as it was written. */
@@ -400,8 +437,10 @@ export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>
 }
 
 const TEST_OPENER = /^\s*(?:test|it)(?:\.\w+)*\s*\(/;
-/** A suite or its shared setup: `describe(`, `beforeEach(`, `beforeAll(`. */
-const SETUP_OPENER = /^\s*(?:describe(?:\.\w+)*|beforeEach|beforeAll)\s*\(/;
+/** A setup hook: `beforeEach(`, `beforeAll(`. */
+const HOOK_OPENER = /^\s*(?:beforeEach|beforeAll)\s*\(/;
+/** A suite of its own: `describe(`, `describe.each(…)(`. */
+const SUITE_OPENER = /^\s*describe(?:\.\w+)*\s*\(/;
 
 /** What the edit removed from and added to each audited source file, by absolute path. */
 export type SourceEdits = Readonly<Record<string, SourceEdit>>;

@@ -313,30 +313,47 @@ describe('a removed test block that rendered a component the edit deletes', () =
    * above it built, so the assertion itself calls nothing imported. With
    * `markDeleted`, the same edit deletes src/mark.ts.
    */
+  const MARK_SUITE = "describe('Mark', () => {";
+  const MARK_HOOK = '  beforeEach(() => render(<Mark />));';
+  const TILES_TEST = "  it('tiles', () => {";
   const RENDER_MARK = '  render(<Mark />);';
-  /** A project test-utils module: two that hand on testing-library, one that is its own code. */
+  const OWN_UTILS = 'export const screen = { getByText: (t: string): string => t };\nexport const render = (x: unknown): unknown => x;\n';
+  /** Project test-utils modules: some hand on testing-library, some are the project's own code. */
   const TEST_UTILS = {
     'reexport-star': "export * from '@testing-library/react';\n",
     'reexport-named': "import { render, screen } from '@testing-library/react';\nexport { render, screen };\n",
-    'own-utils': 'export const screen = { getByText: (t: string): string => t };\nexport const render = (x: unknown): unknown => x;\n',
+    'own-utils': OWN_UTILS,
+    'reexport-aliased': "import { render as rtlRender, screen as rtlScreen } from '@testing-library/react';\nexport { rtlRender as render, rtlScreen as screen };\n",
+    'under-tests': "export * from '@testing-library/react';\n",
+    // A barrel that hands on one package name beside code of its own: its own `screen` is the subject.
+    'mixed-barrel': `export { z } from 'zod';\n${OWN_UTILS}`,
+    // testing-library whole, with its own `screen` over the package's.
+    'star-own-override': `export * from '@testing-library/react';\n${OWN_UTILS}`,
   } as const;
   type Utils = keyof typeof TEST_UTILS;
+  const utilsPath = (v: Utils): string => (v === 'under-tests' ? 'src/__tests__/test-utils.ts' : 'src/test-utils.ts');
 
-  async function removedMarkTest(markDeleted: boolean, variant?: 'neighbour' | 'kept-call' | 'describe' | 'namespace' | 'two-suites' | 'import-equals' | Utils): Promise<Violation[]> {
+  async function removedMarkTest(markDeleted: boolean, variant?: 'neighbour' | 'kept-call' | 'describe' | 'namespace' | 'two-suites' | 'shared-hook' | 'one-liner-first' | 'import-equals' | Utils): Promise<Violation[]> {
     const utils = variant !== undefined && variant in TEST_UTILS ? TEST_UTILS[variant as Utils] : undefined;
     const kept = variant === 'kept-call' ? [KEPT[0], PRICE_IMPORT, ...KEPT.slice(1)]
       : variant === 'namespace' ? [KEPT[0], "import * as fmt from './price.js';", ...KEPT.slice(1)]
-        : utils ? [KEPT[0], "import { render, screen } from './test-utils.js';", ...KEPT.slice(1)] : KEPT;
+        : utils ? [KEPT[0], `import { render, screen } from './${utilsPath(variant as Utils).replace(/^src\//, '').replace(/\.ts$/, '.js')}';`, ...KEPT.slice(1)] : KEPT;
     const removedTest = variant === 'kept-call'
       ? [TILE_OPENER, RENDER_MARK, '  expect(price(2)).toBe(4);', '});']
       : variant === 'describe'
-        ? ["describe('Mark', () => {", '  beforeEach(() => render(<Mark />));', "  it('tiles', () => {", "    expect(screen.getByRole('img')).toHaveClass('tile');", '  });', '});']
+        ? [MARK_SUITE, MARK_HOOK, TILES_TEST, "    expect(screen.getByRole('img')).toHaveClass('tile');", '  });', '});']
         : variant === 'namespace'
           ? [TILE_OPENER, RENDER_MARK, '  expect(fmt.price(2)).toBe(4);', '});']
           : utils
             ? [TILE_OPENER, RENDER_MARK, "  expect(screen.getByText('m')).toBeTruthy();", '});']
+          : variant === 'shared-hook'
+            ? [MARK_SUITE, MARK_HOOK, TILES_TEST, "    expect(screen.getByRole('img')).toBeTruthy();", '  });',
+              "  it('labels', () => {", "    expect(screen.getByText('m')).toBeTruthy();", '  });', '});']
+          : variant === 'one-liner-first'
+            ? ["it('adds', () => expect(total).toBe(4));", MARK_SUITE, '  beforeEach(() => {', '    render(<Mark />);', '  });',
+              "  it('labels', () => {", "    expect(screen.getByText('m')).toBeTruthy();", '  });', '});']
           : variant === 'two-suites'
-            ? ["describe('Mark', () => {", '  beforeEach(() => render(<Mark />));', "  it('tiles', () => {", "    expect(screen.getByRole('img')).toHaveClass('tile');", '  });', '});',
+            ? [MARK_SUITE, MARK_HOOK, TILES_TEST, "    expect(screen.getByRole('img')).toHaveClass('tile');", '  });', '});',
               "describe('totals', () => {", "  it('adds', () => {", '    expect(total).toBe(4);', '  });', '});']
           : [TILE_OPENER, '  const view = render(<Mark />);', "  expect(view.firstChild).toHaveClass('tile');", '});'];
     // An import-equals line has no `from`; the default import after it must still be read on its own.
@@ -347,7 +364,7 @@ describe('a removed test block that rendered a component the edit deletes', () =
       'src/price.ts': PRICE_SOURCE,
       'src/badge.spec.ts': `${kept.join('\n')}\n`,
       ...(markDeleted ? {} : { 'src/mark.ts': `${MARK.join('\n')}\n` }),
-      ...(utils ? { 'src/test-utils.ts': utils } : {}),
+      ...(utils ? { [utilsPath(variant as Utils)]: utils } : {}),
     });
     const diff = [
       ...PRICE_HUNK,
@@ -385,8 +402,28 @@ describe('a removed test block that rendered a component the edit deletes', () =
     expect(await removedMarkTest(false, 'reexport-star')).toHaveLength(1);
   });
 
+  it('reads an aliased re-export, and a test-utils under __tests__, as the harness', async () => {
+    expect(await removedMarkTest(true, 'reexport-aliased')).toEqual([]);
+    expect(await removedMarkTest(true, 'under-tests')).toEqual([]);
+  });
+
   it('still takes a project helper module of its own making for the subject', async () => {
     expect(await removedMarkTest(true, 'own-utils')).toHaveLength(1);
+  });
+
+  it('still takes a module\'s own names for the subject when it also re-exports a package', async () => {
+    expect(await removedMarkTest(true, 'mixed-barrel')).toHaveLength(1);
+    expect(await removedMarkTest(true, 'star-own-override')).toHaveLength(1);
+  });
+
+  it('gives a describe block\'s beforeEach to every test in it, not only the first', async () => {
+    const found = await removedMarkTest(true, 'shared-hook');
+    expect(found).toEqual([]);
+  });
+
+  it('reads a suite\'s multi-line hook after a one-line test above it', async () => {
+    const found = await removedMarkTest(true, 'one-liner-first');
+    expect(found.map((v) => v.message.includes('expect(total).toBe(4)'))).toEqual([true]);
   });
 
   it('does not give one describe block\'s setup to the tests of the next', async () => {

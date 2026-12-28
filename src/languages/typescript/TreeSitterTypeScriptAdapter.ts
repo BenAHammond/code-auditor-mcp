@@ -804,21 +804,23 @@ class TsExtraction extends TsNameDocumentation {
   /**
    * Every name an export clause or star re-export makes public: each
    * `export { a, b as c }` specifier (under its exported name, with the local
-   * one when aliased; `x as default` is the default export), `export * as ns`
+   * one when aliased; `x as default` is x's default export), `export * as ns`
    * as `ns`, and a bare `export *` as `*`.
    */
   private buildNamedExports(node: SyntaxNode): ExportInfo[] {
     const source = node.childForFieldName?.('source')?.text.slice(1, -1);
     const clause = node.namedChildren.find((c) => c.type === 'export_clause');
     if (clause) {
-      return clause.namedChildren.filter((spec) => spec.type === 'export_specifier').flatMap((spec) => {
+      return clause.namedChildren.filter((spec) => spec.type === 'export_specifier').flatMap<ExportInfo>((spec) => {
         const local = spec.childForFieldName?.('name');
         if (!local) return [];
         const exported = spec.childForFieldName?.('alias')?.text ?? local.text;
+        // `export { foo as default }` is foo's default export, as `export default foo` is.
+        if (exported === 'default') return [{ name: local.text, location: toSourceLocation(local), isDefault: true, source }];
         return [{
           name: exported,
           location: toSourceLocation(local),
-          isDefault: exported === 'default',
+          isDefault: false,
           source,
           ...(exported !== local.text ? { local: local.text } : {}),
         }];

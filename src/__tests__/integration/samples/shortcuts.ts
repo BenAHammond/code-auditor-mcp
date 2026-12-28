@@ -298,6 +298,8 @@ export const SHORTCUT_CASES: CaseSamples = {
   },
   'undeclared-import': {
     invalid: [
+      { ...hit('a package typed through a "*": ["node_modules/*"] paths entry is still a package', 'src/app.ts', "import express from 'express';\nexport const app = express;\n", 1, ['express']),
+        files: { 'tsconfig.json': JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '*': ['node_modules/*', 'src/*'] } } }), 'node_modules/express/index.js': 'module.exports = {};\n' } },
       hit('a package no package.json declares, in every import form', 'imports.ts',
         ["import express from 'express';", "const pad = require('left-pad');", "const chalk = await import('chalk');", "export { thing } from '@acme/ghost/sub';",
           'export { express, pad, chalk };'].join('\n'),

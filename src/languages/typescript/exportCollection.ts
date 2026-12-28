@@ -38,8 +38,9 @@ function firstIdentifierText(node: ASTNode, adapter: LanguageAdapter, sourceCode
 /**
  * Collect a file's full export set — names, default flag, and re-export source.
  *
- * More complete than `adapter.extractExports` (which returns only the first
- * named export per `export { a, b }` statement and misses `export * from`):
+ * Differs from `adapter.extractExports` in two ways its readers rely on: it
+ * also lists exported types (`interface`, `enum`, `type`), and it names a
+ * clause specifier by its local binding (`export { a as b }` → `a`):
  *   1. `export const/class/function X` and `export default X` → name.
  *   2. `export { a, b }` / `export { a, b } from './x'` → each specifier name.
  *   3. `export * from './x'` → the special `*` name with its source.

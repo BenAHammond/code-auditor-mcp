@@ -409,12 +409,27 @@ export function isTsconfigPathsAlias(specifier: string, aliases: TsconfigAliases
     : matchesPathsPattern(specifier, pattern)));
 }
 
-/** Whether a `"*"` target holds the specifier as a file on disk. */
+/** catchAllResolves answers by paths base and specifier, kept briefly: one
+ *  audit asks the same question per file, while a long-lived daemon must see
+ *  a module created or deleted between audits. */
+const catchAllCache = new Map<string, { found: boolean; at: number }>();
+const CATCH_ALL_TTL_MS = 5_000;
+
+/**
+ * Whether a `"*"` target outside node_modules holds the specifier as a file on
+ * disk. A `node_modules/*` target (an old way to type packages) maps packages
+ * to themselves: they stay packages.
+ */
 function catchAllResolves(specifier: string, aliases: TsconfigAliases): boolean {
   if (!aliases.pathsBase) return false;
-  return (aliases.paths['*'] ?? []).some((target) =>
+  const key = `${aliases.pathsBase}\0${specifier}`;
+  const cached = catchAllCache.get(key);
+  if (cached && Date.now() - cached.at < CATCH_ALL_TTL_MS) return cached.found;
+  const found = (aliases.paths['*'] ?? []).filter((target) => !/(^|[\\/])node_modules([\\/]|$)/.test(target)).some((target) =>
     probeCandidates(path.resolve(aliases.pathsBase as string, target.replace('*', specifier)))
       .some((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile()));
+  catchAllCache.set(key, { found, at: Date.now() });
+  return found;
 }
 
 function readTsconfigAt(configPath: string, visited: Set<string>): TsconfigAliases {
