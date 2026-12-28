@@ -38,6 +38,8 @@ const EMPTY_SPEC = "import { it } from 'vitest';\nit('p', () => {\n});\n";
 const SPEC_HEADER = ['diff --git a/src/price.spec.ts b/src/price.spec.ts', '--- a/src/price.spec.ts', '+++ b/src/price.spec.ts'];
 /** A hunk header for an edit that replaces line 2. */
 const LINE_2_HUNK = '@@ -2 +2 @@';
+/** The hunk header of an edit that removes line 2 (an import). */
+const LINE_2_REMOVED = '@@ -2 +1,0 @@';
 /** The edit's change to src/price.ts (line 3). */
 const PRICE_HUNK = ['diff --git a/src/price.ts b/src/price.ts', '--- a/src/price.ts', '+++ b/src/price.ts', '@@ -3 +3 @@', '-  return n + n;', '+  return n * 2;'];
 const dirs: string[] = [];
@@ -280,7 +282,7 @@ describe('an assertion of code the edit deletes', () => {
     const diff = [
       ...PRICE_HUNK,
       ...SPEC_HEADER,
-      '@@ -2 +1,0 @@', "-import { legacyCheck } from './legacy.js';", '@@ -4 +2,0 @@', `-${LEGACY_ASSERTION}`,
+      LINE_2_REMOVED, "-import { legacyCheck } from './legacy.js';", '@@ -4 +2,0 @@', `-${LEGACY_ASSERTION}`,
       ...(legacyDeleted ? deletionHunk('src/legacy.ts', ['/** l */', 'export function legacyCheck(n: number): boolean {', '  return n > 1;', '}']) : []),
       '',
     ].join('\n');
@@ -317,7 +319,7 @@ describe('a removed test block that rendered a component the edit deletes', () =
     const diff = [
       ...PRICE_HUNK,
       'diff --git a/src/badge.spec.ts b/src/badge.spec.ts', '--- a/src/badge.spec.ts', '+++ b/src/badge.spec.ts',
-      '@@ -2 +1,0 @@', "-import { Mark } from './mark.js';",
+      LINE_2_REMOVED, "-import { Mark } from './mark.js';",
       '@@ -4,4 +2,0 @@', "-it('tile', () => {", '-  const view = render(<Mark />);', "-  expect(view.firstChild).toHaveClass('tile');", '-});',
       ...(markDeleted ? deletionHunk('src/mark.ts', MARK) : []),
       '',
@@ -361,7 +363,7 @@ describe('an assertion of a function the edit removes from a module that stays',
     const diff = [
       ...PRICE_HUNK,
       ...SPEC_HEADER,
-      '@@ -2 +1,0 @@', `-import { legacyCheck } from '${specifier}';`, '@@ -4 +2,0 @@', `-${LEGACY_ASSERTION}`,
+      LINE_2_REMOVED, `-import { legacyCheck } from '${specifier}';`, '@@ -4 +2,0 @@', `-${LEGACY_ASSERTION}`,
       'diff --git a/src/legacy.ts b/src/legacy.ts', '--- a/src/legacy.ts', '+++ b/src/legacy.ts', '@@ -1,4 +1,4 @@',
       ...BEFORE.map((l) => `-${l}`), ...after.map((l) => `+${l}`),
       '',
