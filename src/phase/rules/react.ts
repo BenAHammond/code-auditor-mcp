@@ -23,6 +23,7 @@
  */
 
 import { declareNeeds } from '../languageCoverage.js';
+import { supportForFile } from '../languageSupport.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
 import { remedyOf } from '../types.js';
 import type { ReactComponentScan } from '../../facts/react.js';
@@ -213,6 +214,21 @@ const accessibility: RuleDefinition<ReactNeeds> = {
 
 // ── raw-element (gated by rawElementCheck) ───────────────────────────────────
 
+/** Each scan with its alias imports (`@/components/ui/button`) resolved to the
+ *  file they name, as relative ones already are, so a render is counted toward
+ *  the component its file imports. */
+function withResolvedImports(results: ComponentScanResult[], projectRoot: string | undefined): ComponentScanResult[] {
+  const files = new Set(results.map((r) => r.filePath));
+  return results.map((r) => ({
+    ...r,
+    imports: (r.imports ?? []).map((imp) => {
+      if (imp.candidates?.length) return imp;
+      const resolved = supportForFile(r.filePath).resolveImport?.(imp.path, r.filePath, files, projectRoot, undefined);
+      return resolved?.kind === 'in-repo' ? { ...imp, candidates: [resolved.path] } : imp;
+    }),
+  }));
+}
+
 const rawElement: RuleDefinition<ReactNeeds> = {
   id: 'raw-element',
   analyzer: 'react',
@@ -223,7 +239,7 @@ const rawElement: RuleDefinition<ReactNeeds> = {
     const cfg = reactConfig(ctx.thresholds);
     // The legacy finalizer gated this on `rawElementCheck !== false`.
     if (cfg.rawElementCheck === false) return [];
-    return checkRawElements(scans(ctx.facts['react-component']), cfg, ctx.projectRoot).map(toFinding);
+    return checkRawElements(withResolvedImports(scans(ctx.facts['react-component']), ctx.projectRoot), cfg, ctx.projectRoot).map(toFinding);
   },
 };
 

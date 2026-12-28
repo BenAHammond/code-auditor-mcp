@@ -70,6 +70,22 @@ const INPUT_KIT = {
   'forms.tsx': "/** A read-only value. */\nfunction Input(props: { value?: string }) {\n  return <span>{props.value}</span>;\n}\n\nexport { Input } from './ui/input';\nexport const shown = Input;\n",
 };
 
+/** Two exported Buttons: a/Button.tsx nothing renders, and shadcn-style ui/button.tsx, rendered through a relative and an alias import. */
+const TWO_BUTTONS = {
+  'tsconfig.json': '{ "compilerOptions": { "baseUrl": ".", "paths": { "@ui/*": ["./ui/*"] } } }\n',
+  'a/Button.tsx': '/** A legacy button. */\nexport function Button() {\n  return <button className="old" />;\n}\n',
+  // shadcn's form: the tag is held in a local, `button` unless asChild.
+  'ui/button.tsx': '/** A button. */\nfunction Button(props: { label?: string; asChild?: boolean }) {\n  const Comp = props.asChild ? Slot : "button";\n  return <Comp className="btn">{props.label}</Comp>;\n}\n\ndeclare const Slot: (p: object) => null;\nexport { Button };\n',
+  'Toolbar.tsx': "import { Button } from './ui/button';\n\n/** Toolbar. */\nexport function Toolbar() {\n  return <Button label=\"save\" />;\n}\n",
+  'Menu.tsx': "import { Button } from '@ui/button';\n\n/** Menu. */\nexport function Menu() {\n  return <Button label=\"open\" />;\n}\n",
+};
+
+/** Two exported Selects, each imported and rendered by two files: which one a raw `<select>` should be is unknown. */
+const TWO_SELECTS = Object.fromEntries(['x', 'y'].flatMap((k) => [
+  [`${k}/Select.tsx`, `/** A ${k} select. */\nexport function Select() {\n  return <select className="${k}" />;\n}\n`],
+  ...[1, 2].map((i) => [`${k}/Use${i}.tsx`, `import { Select } from './Select';\n\n/** Uses ${k}. */\nexport function Use${k}${i}() {\n  return <Select />;\n}\n`]),
+]));
+
 /** React cases by rule ID. */
 export const REACT_CASES: CaseSamples = {
   'raw-element': {
@@ -78,6 +94,14 @@ export const REACT_CASES: CaseSamples = {
       { name: 'raw text inputs where the project has a clause-exported Input, not the checkbox', path: 'Fields.tsx', count: 5, mentions: ['`Input`'], files: INPUT_KIT,
         code: [1, 2, 3, 4, 5].map((i) => `/** Field ${i}. */\nexport function Field${i}() {\n  return <input type="text" />;\n}\n`).join('\n')
           + '\n/** Terms box. */\nexport function Agree() {\n  return <input type="checkbox" />;\n}\n' },
+      // Renders count toward the Button each file imports, through an alias too: never the one nothing
+      // renders. That unused a/Button's own raw `<button>` is the sixth finding.
+      { name: 'raw buttons name the same-named Button the project imports', path: 'Pads.tsx', count: 6, mentions: ['ui/button.tsx, rendered in 2 files'], files: TWO_BUTTONS,
+        code: [1, 2, 3, 4, 5].map((i) => `/** Pad ${i}. */\nexport function Pad${i}() {\n  return <button type="button">${i}</button>;\n}\n`).join('\n') },
+    ],
+    valid: [
+      { name: 'two same-named selects both in use are a tie', path: 'Picks.tsx', files: TWO_SELECTS,
+        code: [1, 2, 3, 4, 5].map((i) => `/** Pick ${i}. */\nexport function Pick${i}() {\n  return <select />;\n}\n`).join('\n') },
     ],
   },
   'missing-props': {

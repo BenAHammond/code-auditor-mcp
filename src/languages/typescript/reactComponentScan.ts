@@ -73,6 +73,8 @@ interface ComponentImport {
   name: string;
   path: string;
   isDefault: boolean;
+  /** A bare specifier: a package, or a tsconfig alias only a reader with the project can resolve. */
+  bare?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -303,7 +305,33 @@ export function extractJSXElements(node: ASTNode, content: string, nested?: Read
     }
   });
 
+  // A tag held in a local (`const Comp = asChild ? Slot : "button"`, shadcn's
+  // Button) renders the intrinsic elements its string branches name.
+  for (const [name, tags] of localTagBindings(node, content, nested)) {
+    if (elements.has(name)) for (const tag of tags) elements.add(tag);
+  }
+
   return Array.from(elements);
+}
+
+/** Value shapes a tag variable is written as: a string, a conditional, or a fallback (`as ?? "a"`). */
+const TAG_VALUE_TYPES = new Set(['string', 'ternary_expression', 'binary_expression', 'parenthesized_expression']);
+
+/** Capitalised locals bound to intrinsic tag names: `const Comp = asChild ? Slot.Root : "button"` → Comp → [button]. */
+function localTagBindings(node: ASTNode, content: string, nested?: ReadonlySet<ASTNode>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  walkOwn(node, nested, (child) => {
+    if (child.type !== 'variable_declarator') return;
+    const parts = child.children ?? [];
+    const nameNode = parts[0];
+    const value = parts.length > 1 ? parts[parts.length - 1] : undefined;
+    if (nameNode?.type !== 'identifier' || !value || !TAG_VALUE_TYPES.has(value.type)) return;
+    const name = getNodeText(nameNode, content);
+    if (!/^[A-Z]/.test(name)) return;
+    const tags = [...getNodeText(value, content).matchAll(/(['"])([a-z][a-z0-9]*)\1/g)].map((m) => m[2]);
+    if (tags.length > 0) out.set(name, tags);
+  });
+  return out;
 }
 
 /**

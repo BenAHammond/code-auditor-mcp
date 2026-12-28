@@ -1491,6 +1491,8 @@ export interface ComponentImport {
   isDefault: boolean;
   /** For a relative specifier: the files it could name, in the language's resolution order (`./Row.js` → `Row.js`, `Row.ts`, `Row.tsx`, …). */
   candidates?: string[];
+  /** A bare specifier: a package, or a tsconfig alias only a reader with the project can resolve. */
+  bare?: boolean;
 }
 
 /** A single JSX attribute on an element, with its 1-based source line. */

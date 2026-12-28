@@ -462,8 +462,9 @@ export function extractComponentImports(astRoot: ASTNode, sourceCode: string): C
     const rawSpecifier = getNodeText(moduleNode, sourceCode);
     const importPath = rawSpecifier.replace(/^["']|["']$/g, '');
 
-    // Only check local imports (not node_modules)
-    if (!importPath.startsWith('.') && !importPath.startsWith('/')) continue;
+    // A bare specifier is a package or a tsconfig alias (`@/components/ui/button`):
+    // kept, marked, for a reader that can resolve it against the project.
+    const bare = !importPath.startsWith('.') && !importPath.startsWith('/');
 
     const importClause = findChildOfType(imp, 'import_clause');
     if (!importClause) continue;
@@ -473,7 +474,7 @@ export function extractComponentImports(astRoot: ASTNode, sourceCode: string): C
       if (child.type === 'identifier') {
         const name = getNodeText(child, sourceCode);
         if (isComponentName(name)) {
-          imports.push({ name, path: importPath, isDefault: true });
+          imports.push({ name, path: importPath, isDefault: true, ...(bare ? { bare } : {}) });
         }
       }
 
@@ -487,7 +488,7 @@ export function extractComponentImports(astRoot: ASTNode, sourceCode: string): C
           if (localName) {
             const name = getNodeText(localName, sourceCode);
             if (isComponentName(name)) {
-              imports.push({ name, path: importPath, isDefault: false });
+              imports.push({ name, path: importPath, isDefault: false, ...(bare ? { bare } : {}) });
             }
           }
         }

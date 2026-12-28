@@ -623,6 +623,35 @@ function renderCounts(scanResults: ComponentScanResult[]): Map<string, number> {
   return new Map([...renderingFiles(scanResults)].map(([tag, seen]) => [tag, seen.size]));
 }
 
+/**
+ * The files rendering each declaration, as `declaringFile::name`: a tag a file
+ * imports counts toward the file its import resolves to, and a tag it declares
+ * toward itself. A tag reached neither way (an import nothing resolved) is
+ * not attributed.
+ */
+function attributedRenders(scanResults: ComponentScanResult[]): Map<string, Set<string>> {
+  const declared = new Set(scanResults.flatMap((r) => r.components.map((c) => `${r.filePath}::${c.name}`)));
+  const out = new Map<string, Set<string>>();
+  for (const result of scanResults) {
+    const own = new Set(result.components.map((c) => c.name));
+    for (const component of result.components) {
+      for (const tag of new Set(component.jsxElements ?? [])) {
+        if (tag === component.name) continue;
+        const imp = result.imports?.find((i) => i.name === tag);
+        const from = imp
+          ? imp.candidates?.find((f) => declared.has(`${f}::${tag}`))
+          : own.has(tag) ? result.filePath : undefined;
+        if (from === undefined) continue;
+        const key = `${from}::${tag}`;
+        let seen = out.get(key);
+        if (!seen) out.set(key, (seen = new Set()));
+        seen.add(result.filePath);
+      }
+    }
+  }
+  return out;
+}
+
 /** The files in which some component renders each component name. */
 function renderingFiles(scanResults: ComponentScanResult[]): Map<string, Set<string>> {
   const files = new Map<string, Set<string>>();
@@ -669,8 +698,10 @@ function autoDetectWrapperMap(
 ): Map<string, RawElementWrapper> {
   const wrapperMap = new Map<string, RawElementWrapper>();
   const renders = renderCounts(scanResults);
-  // Renders are counted by tag name, so a name two exported components carry
-  // (a UI `Table` and a docs `Table`) cannot say which one a tag means.
+  const attributed = attributedRenders(scanResults);
+  // A name two exported components carry (a UI `Table` and a docs `Table`)
+  // counts only the renders whose import names the declaring file; the one
+  // reaching the floor is the wrapper, and two reaching it are a tie.
   const declaring = new Map<string, Set<string>>();
   for (const result of scanResults) {
     for (const c of result.components) {
@@ -687,8 +718,12 @@ function autoDetectWrapperMap(
       const lowerName = component.name.toLowerCase();
       for (const element of new Set(component.jsxElements)) {
         if (!watchSet.has(element) || !lowerName.endsWith(element)) continue;
-        const count = renders.get(component.name) ?? 0;
-        if (count < minRenders || (declaring.get(component.name)?.size ?? 0) > 1) continue;
+        const rivals = [...(declaring.get(component.name) ?? [])].filter((f) => f !== result.filePath);
+        const count = rivals.length === 0
+          ? renders.get(component.name) ?? 0
+          : attributed.get(`${result.filePath}::${component.name}`)?.size ?? 0;
+        if (count < minRenders) continue;
+        if (rivals.some((f) => (attributed.get(`${f}::${component.name}`)?.size ?? 0) >= minRenders)) continue;
         const existing = wrapperMap.get(element);
         const better = !existing
           || count > (existing.renders ?? 0)

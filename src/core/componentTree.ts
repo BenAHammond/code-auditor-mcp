@@ -7,7 +7,8 @@
 export interface ComponentTreeInput {
   readonly filePath: string;
   readonly components: readonly { readonly name: string; readonly jsxElements?: readonly string[] }[];
-  readonly imports: readonly { readonly name: string }[];
+  /** `bare`: a package or alias specifier, which names no component of the scanned set. */
+  readonly imports: readonly { readonly name: string; readonly bare?: boolean }[];
 }
 
 /**
@@ -24,7 +25,7 @@ export function buildComponentTree(scanResults: readonly ComponentTreeInput[]): 
       for (const element of component.jsxElements ?? []) {
         // An HTML element (lower-case first letter) is not a component.
         if (element[0] === element[0].toLowerCase()) continue;
-        if (result.imports.some((imp) => imp.name === element)) dependencies.add(element);
+        if (result.imports.some((imp) => imp.name === element && !imp.bare)) dependencies.add(element);
       }
       tree.set(component.name, dependencies);
     }
