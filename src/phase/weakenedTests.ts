@@ -314,6 +314,53 @@ export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>
 }
 
 const TEST_OPENER = /^\s*(?:test|it)(?:\.\w+)*\s*\(/;
+
+/** What the edit removed from each audited source file, by absolute path. */
+export type SourceRemovals = Readonly<Record<string, readonly DiffLine[]>>;
+
+/**
+ * Whether a removed test drove a feature the same edit removed from the module
+ * it imports: that module survives, but the edit drops one of its own imports,
+ * either of a file the edit deletes (`TagsSection` dropping `./TagBlurMenu`)
+ * or of a name its module no longer exports (`getTagRuleUsage` from
+ * `@/lib/tag`). Only a whole removed test counts: a deleted test file, or an
+ * assertion whose removed block opens a test (`it(`). Removing a few
+ * assertions from a test that stays is not a removed feature.
+ * @param weakening - The removed assertion; undefined for a deleted test file as a whole.
+ * @param diff - The test file's diff.
+ * @param deleted - The files the edit deletes (absolute).
+ * @param exportsAfter - The audited modules' exports after the edit.
+ * @param removals - What the edit removed from each audited source file.
+ * @param projectRoot - The project root, for resolving tsconfig path aliases.
+ * @returns True when the test's subject dropped a dependency the edit removed.
+ */
+export function testsRemovedFeature(
+  weakening: WeakenedTest | undefined, diff: FileDiff, deleted: ReadonlySet<string>,
+  exportsAfter: ExportsAfterEdit, removals: SourceRemovals, projectRoot?: string,
+): boolean {
+  const changed = new Set(Object.keys(removals));
+  if (changed.size === 0) return false;
+  if (weakening) {
+    if (weakening.kind !== 'assertion-removed') return false;
+    if (!removedBlock(diff, weakening.testLine).some((l) => TEST_OPENER.test(l.text))) return false;
+  } else if (!diff.deleted) {
+    return false;
+  }
+  const testImports = [...diff.removed, ...(diff.after ?? '').split('\n').map((text, i) => ({ line: i + 1, text }))];
+  const subjects = new Set([...importsIn(testImports).values()]
+    .map((specifier) => resolvesTo(specifier, diff.file, changed, projectRoot))
+    .filter((m): m is string => m !== undefined && !deleted.has(m)));
+  const exported = new Set(exportsAfter.keys());
+  return [...subjects].some((module) => {
+    const dropped = removals[module] ?? [];
+    if ([...importsIn(dropped).values()].some((specifier) => resolvesTo(specifier, module, deleted, projectRoot) !== undefined)) return true;
+    return [...namedImportsIn(dropped).values()].some(({ specifier, imported }) => {
+      const from = resolvesTo(specifier, module, exported, projectRoot);
+      const names = from ? exportsAfter.get(from) : undefined;
+      return names !== undefined && !names.has(imported) && !names.has('*');
+    });
+  });
+}
 /** A quoted or template string that is a root-relative route path: `'/api/builds'`, `` `/api/builds/${id}/like` ``. */
 const ROUTE_STRING = /(["'`])(\/(?:[\w.~-]+|\$\{[^}]*\})(?:\/(?:[\w.~-]+|\$\{[^}]*\}))*)\/?(?:\?[^"'`]*)?\1/g;
 const ROUTE_ROOTS = new Set(['pages', 'app', 'routes']);

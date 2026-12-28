@@ -38,10 +38,11 @@ const EMPTY_SPEC = "import { it } from 'vitest';\nit('p', () => {\n});\n";
 const SPEC_HEADER = ['diff --git a/src/price.spec.ts b/src/price.spec.ts', '--- a/src/price.spec.ts', '+++ b/src/price.spec.ts'];
 /** A hunk header for an edit that replaces line 2. */
 const LINE_2_HUNK = '@@ -2 +2 @@';
+const LINE_3_HUNK = '@@ -3 +3 @@';
 /** The hunk header of an edit that removes line 2 (an import). */
 const LINE_2_REMOVED = '@@ -2 +1,0 @@';
 /** The edit's change to src/price.ts (line 3). */
-const PRICE_HUNK = ['diff --git a/src/price.ts b/src/price.ts', '--- a/src/price.ts', '+++ b/src/price.ts', '@@ -3 +3 @@', '-  return n + n;', '+  return n * 2;'];
+const PRICE_HUNK = ['diff --git a/src/price.ts b/src/price.ts', '--- a/src/price.ts', '+++ b/src/price.ts', LINE_3_HUNK, '-  return n + n;', '+  return n * 2;'];
 const dirs: string[] = [];
 
 /** A fresh workspace holding `files` (path → text; an undefined text is left out), registered for cleanup, by its real path. */
@@ -136,7 +137,7 @@ async function weakenedRun(
     ...(source === 'src/price.ts'
       ? PRICE_HUNK
       : [`diff --git a/${source} b/${source}`, `--- a/${source}`, `+++ b/${source}`, LINE_2_HUNK, '-export const LIMIT = 2;', '+export const LIMIT = 3;']),
-    ...SPEC_HEADER, ...(specAdds ? ['@@ -3 +3 @@', `-${ASSERTION}`, '+  const unused = 1;'] : ['@@ -3 +2,0 @@', `-${ASSERTION}`]),
+    ...SPEC_HEADER, ...(specAdds ? [LINE_3_HUNK, `-${ASSERTION}`, '+  const unused = 1;'] : ['@@ -3 +2,0 @@', `-${ASSERTION}`]),
     ...unreadableHunk, '',
   ].join('\n');
   fakeGit(({ args }) => {
@@ -334,6 +335,79 @@ describe('a removed test block that rendered a component the edit deletes', () =
 
   it('still reports it when the component stays', async () => {
     expect(await removedMarkTest(false)).toHaveLength(1);
+  });
+});
+
+describe('a removed test of a feature the edit removes from a component that stays', () => {
+  const SECTION_BEFORE = ["import { menu } from './menu.js';", '/** s */', 'export const section = (): string => `tags ${menu()}`;'];
+  const SECTION_AFTER = ['/** s */', "export const section = (): string => 'tags';"];
+  const SPEC_KEPT = [VITEST_IMPORT, "import { section } from './section.js';", "it('lists', () => {", "  expect(section()).toContain('tags');", '});'];
+  const SPEC_REMOVED = ["it('opens the menu', () => {", "  expect(section()).toContain('menu');", '});'];
+  /**
+   * An edit that removes the `opens the menu` test from src/section.spec.ts,
+   * whose module src/section.ts stays. With `featureRemoved`, the same edit
+   * deletes src/menu.ts and removes section.ts's import of it; without, it only
+   * rewrites section.ts's body and keeps the import. With `wholeTest` false,
+   * only the test's assertion goes; its `it` block stays.
+   */
+  async function removedMenuTest(featureRemoved: boolean, wholeTest = true): Promise<Violation[]> {
+    const after = featureRemoved ? SECTION_AFTER : ["import { menu } from './menu.js';", '/** s */', "export const section = (): string => `tags: ${menu()}`;"];
+    const dir = workspace('ca-weak-feature-', {
+      'package.json': '{"name":"wf","type":"module"}\n',
+      'src/section.ts': `${after.join('\n')}\n`,
+      'src/section.spec.ts': `${[...SPEC_KEPT, ...(wholeTest ? [] : [SPEC_REMOVED[0], SPEC_REMOVED[2]])].join('\n')}\n`,
+      ...(featureRemoved ? {} : { 'src/menu.ts': "/** m */\nexport const menu = (): string => 'menu';\n" }),
+    });
+    const sectionHunk = featureRemoved
+      ? ['@@ -1,3 +1,2 @@', ...SECTION_BEFORE.map((l) => `-${l}`), ...SECTION_AFTER.map((l) => `+${l}`)]
+      : [LINE_3_HUNK, `-${SECTION_BEFORE[2]}`, `+${after[2]}`];
+    const diff = [
+      'diff --git a/src/section.ts b/src/section.ts', '--- a/src/section.ts', '+++ b/src/section.ts', ...sectionHunk,
+      'diff --git a/src/section.spec.ts b/src/section.spec.ts', '--- a/src/section.spec.ts', '+++ b/src/section.spec.ts',
+      ...(wholeTest ? [`@@ -6,${SPEC_REMOVED.length} +5,0 @@`, ...SPEC_REMOVED.map((l) => `-${l}`)] : ['@@ -7 +6,0 @@', `-${SPEC_REMOVED[1]}`]),
+      ...(featureRemoved ? deletionHunk('src/menu.ts', ['/** m */', "export const menu = (): string => 'menu';"]) : []),
+      '',
+    ].join('\n');
+    stubEdit(dir, diff, featureRemoved ? ['src/menu.ts'] : []);
+    return weakenedFindings(dir, 'src/section.ts');
+  }
+
+  it('does not report the removed test when the component drops its import of a file the edit deletes', async () => {
+    expect(await removedMenuTest(true)).toEqual([]);
+  });
+
+  it('still reports it when the component keeps every import', async () => {
+    expect(await removedMenuTest(false)).toHaveLength(1);
+  });
+
+  it('still reports an assertion removed from a test that stays, though the feature goes', async () => {
+    expect(await removedMenuTest(true, false)).toHaveLength(1);
+  });
+
+  /**
+   * An edit that deletes src/rule-count.spec.ts (testing src/section.ts) and
+   * removes `usage` from src/tag.ts and section.ts's import of it.
+   */
+  it('does not report a deleted test file when the component drops its import of an export the edit removes', async () => {
+    const spec = [VITEST_IMPORT, "import { section } from './section.js';", "it('counts', () => {", "  expect(section()).toContain('2');", '});'];
+    const sectionBefore = ["import { usage } from './tag.js';", '/** s */', 'export const section = (): string => `tags ${usage()}`;'];
+    const tagBefore = ['/** u */', "export const usage = (): string => '2';", '/** l */', "export const label = (): string => 'l';"];
+    const tagAfter = ['/** l */', "export const label = (): string => 'l';"];
+    const dir = workspace('ca-weak-feature-export-', {
+      'package.json': '{"name":"we","type":"module"}\n',
+      'src/section.ts': `${SECTION_AFTER.join('\n')}\n`,
+      'src/tag.ts': `${tagAfter.join('\n')}\n`,
+    });
+    const diff = [
+      'diff --git a/src/section.ts b/src/section.ts', '--- a/src/section.ts', '+++ b/src/section.ts', '@@ -1,3 +1,2 @@',
+      ...sectionBefore.map((l) => `-${l}`), ...SECTION_AFTER.map((l) => `+${l}`),
+      'diff --git a/src/tag.ts b/src/tag.ts', '--- a/src/tag.ts', '+++ b/src/tag.ts', '@@ -1,4 +1,2 @@',
+      ...tagBefore.map((l) => `-${l}`), ...tagAfter.map((l) => `+${l}`),
+      ...deletionHunk('src/rule-count.spec.ts', spec),
+      '',
+    ].join('\n');
+    stubEdit(dir, diff, ['src/rule-count.spec.ts']);
+    expect(await weakenedFindings(dir, 'src/section.ts', 'src/tag.ts')).toEqual([]);
   });
 });
 

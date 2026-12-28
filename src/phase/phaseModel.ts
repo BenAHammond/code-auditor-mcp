@@ -198,6 +198,9 @@ export interface PhaseInfra {
   /** Both sides of every test file the audited edit changes (matched by the
    *  coverage `testGlobs`), read whether or not the audit judges the test. */
   testDiffs?: readonly FileDiff[];
+  /** The lines the audited edit removed from each audited source file it
+   *  changes (not tests or configs), by absolute path. */
+  sourceRemovals?: Readonly<Record<string, readonly import('../facts/edits.js').DiffLine[]>>;
   /** Both sides of every checker config file (tsconfig, ESLint, Biome, golangci,
    *  Vitest/Jest/nyc) the audited edit changes. */
   configDiffs?: readonly FileDiff[];
@@ -1059,6 +1062,7 @@ async function analyzeAll(
       editLines: infra?.editLines,
       testDiffs,
       configDiffs,
+      sourceRemovals: infra?.sourceRemovals,
       deletedFiles: infra?.deletedFiles,
       testGlobs: infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
       // §15 — a rule that cannot run pushes its coverage diagnostic onto the

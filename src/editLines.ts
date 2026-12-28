@@ -206,32 +206,54 @@ export function parseDiffSides(diff: string, topLevel: string): Map<string, File
 }
 
 /**
- * Both sides of every file an edit changes that `include` accepts, across the
- * whole work tree, measured against `base`. A file the audit does not judge (a
+ * Both sides of every file an edit changes, sorted into named groups by
+ * predicate, across the whole work tree, measured against `base` with one
+ * `git diff` (the hook's latency budget). A file the audit does not judge (a
  * test excluded by config) is still part of the edit: a rule that reads it as
- * evidence reports on files the audit does judge.
+ * evidence reports on files the audit does judge. A group listed in
+ * `removalsOnly` keeps only what the edit removed: no text after the edit is
+ * read and no new file joins it, since a new file removes nothing.
  *
  * @param projectRoot - Directory the audit runs in.
- * @param include - Which absolute paths to keep.
+ * @param groups - Each group's predicate over absolute paths; a file may join several.
  * @param base - The commit the edit is measured from; `HEAD` when omitted.
- * @returns The kept files' diffs; empty outside a git work tree.
+ * @param removalsOnly - The groups that keep removed lines only.
+ * @returns Each group's diffs; every group empty outside a git work tree.
  * @throws When git cannot diff the work tree against `base`.
  */
-export function editedFileDiffs(projectRoot: string, include: (file: string) => boolean, base?: string): FileDiff[] {
+export function editedFileDiffs<K extends string>(
+  projectRoot: string, groups: Readonly<Record<K, (file: string) => boolean>>, base?: string, removalsOnly: readonly NoInfer<K>[] = [],
+): Record<K, FileDiff[]> {
+  const names = Object.keys(groups) as K[];
+  const out = Object.fromEntries(names.map((k) => [k, [] as FileDiff[]])) as Record<K, FileDiff[]>;
   const cwd = path.resolve(projectRoot);
   let topLevel: string;
   try {
     topLevel = git(['rev-parse', '--show-toplevel'], cwd).trim();
   } catch {
-    return []; // not a git work tree: there is no edit
+    return out; // not a git work tree: there is no edit
   }
   const diff = git(['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', '--end-of-options', base ?? 'HEAD', '--', '.'], cwd);
-  const tracked = [...parseDiffSides(diff, topLevel).values()].filter((d) => include(d.file));
+  const tracked = [...parseDiffSides(diff, topLevel).values()];
+  const withText = new Map<string, FileDiff>();
+  const textOf = (d: FileDiff): FileDiff => {
+    if (!withText.has(d.file)) withText.set(d.file, d.deleted ? { ...d, after: '' } : { ...d, ...textAfterEdit(d.file) });
+    return withText.get(d.file) as FileDiff;
+  };
   // A file the edit creates is not in `git diff`: every line of it is added.
   // (A test moved into a new file lands here; without it the move reads as a removal.)
   const seen = new Set(tracked.map((d) => d.file));
-  const withText = tracked.map((d): FileDiff => (d.deleted ? { ...d, after: '' } : { ...d, ...textAfterEdit(d.file) }));
-  return [...withText, ...untrackedFileDiffs(cwd).filter((d) => !seen.has(d.file) && include(d.file))];
+  const textGroups = names.filter((k) => !removalsOnly.includes(k));
+  const untracked = textGroups.length > 0 ? untrackedFileDiffs(cwd).filter((d) => !seen.has(d.file)) : [];
+  for (const k of names) {
+    const keep = groups[k];
+    if (removalsOnly.includes(k)) {
+      out[k] = tracked.filter((d) => keep(d.file) && d.removed.length > 0).map((d) => ({ file: d.file, removed: d.removed, added: [], deleted: d.deleted }));
+    } else {
+      out[k] = [...tracked.filter((d) => keep(d.file)).map(textOf), ...untracked.filter((d) => keep(d.file))];
+    }
+  }
+  return out;
 }
 
 /**
