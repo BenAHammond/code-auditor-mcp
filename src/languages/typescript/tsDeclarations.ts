@@ -64,29 +64,58 @@ function moduleLevelName(node: SyntaxNode): string | undefined {
   let top = node;
   while (top.parent && top.parent.type !== 'program') top = top.parent;
   if (top.parent?.type !== 'program') return undefined;
-  if (top === node || (top.type === 'class_declaration' && node.type === 'method_definition')) return top.childForFieldName?.('name')?.text;
+  const isClass = top.type === 'class_declaration' || top.type === 'abstract_class_declaration';
+  if (top === node || (isClass && node.type === 'method_definition')) return top.childForFieldName?.('name')?.text;
   return undefined;
 }
 
-/** Per syntax tree: the local names its export clauses list (no `from`) and `export default <name>`. */
-const clauseExportCache = new WeakMap<object, Set<string>>();
+/**
+ * The names a declaration exported only through its file's clause is exported
+ * under (`export { get_user as getUser }` → [getUser], `export default f` →
+ * [default]); undefined when it carries its own `export` or is not in a clause.
+ * @param node - The declaration node.
+ * @returns The exported names, or undefined.
+ */
+export function clauseExportNames(node: ASTNode): string[] | undefined {
+  // A method is exported with its class, under no name of its own.
+  if (hasModifier(node, 'export') || node.type === 'method_definition') return undefined;
+  const raw = getRawNode(node);
+  for (let p = raw?.parent; p; p = p.parent) {
+    if (p.type === 'export_statement') return undefined;
+    if (p.type === 'statement_block') return undefined;
+  }
+  const name = raw ? moduleLevelName(raw) : undefined;
+  return name === undefined ? undefined : clauseExports(raw as SyntaxNode).get(name);
+}
 
-function clauseExports(node: SyntaxNode): Set<string> {
+/** Per syntax tree: each local name its export clauses list (no `from`) or
+ *  `export default <name>` names, with the names it is exported under. */
+const clauseExportCache = new WeakMap<object, Map<string, string[]>>();
+
+function clauseExports(node: SyntaxNode): Map<string, string[]> {
   const tree = node.tree as object;
   const cached = clauseExportCache.get(tree);
   if (cached) return cached;
-  const names = new Set<string>();
+  const names = new Map<string, string[]>();
+  const add = (local: string, exported: string): void => {
+    const list = names.get(local);
+    if (list) list.push(exported);
+    else names.set(local, [exported]);
+  };
   let root: SyntaxNode = node;
   while (root.parent) root = root.parent;
   for (const stmt of root.namedChildren) {
     if (stmt.type !== 'export_statement' || stmt.childForFieldName?.('source')) continue;
+    // `export type { T }` exports a type, never a same-named value.
+    if (/^export\s+type\b/.test(stmt.text)) continue;
     const clause = stmt.namedChildren.find((c) => c.type === 'export_clause');
     for (const spec of clause?.namedChildren ?? []) {
-      const local = spec.type === 'export_specifier' ? spec.childForFieldName?.('name')?.text : undefined;
-      if (local) names.add(local);
+      if (spec.type !== 'export_specifier' || /^type\s/.test(spec.text)) continue;
+      const local = spec.childForFieldName?.('name')?.text;
+      if (local) add(local, spec.childForFieldName?.('alias')?.text ?? local);
     }
     const value = stmt.childForFieldName?.('value');
-    if (value?.type === 'identifier') names.add(value.text);
+    if (value?.type === 'identifier') add(value.text, 'default');
   }
   clauseExportCache.set(tree, names);
   return names;

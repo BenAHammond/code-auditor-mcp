@@ -631,6 +631,12 @@ function renderCounts(scanResults: ComponentScanResult[]): Map<string, number> {
  */
 function attributedRenders(scanResults: ComponentScanResult[]): Map<string, Set<string>> {
   const declared = new Set(scanResults.flatMap((r) => r.components.map((c) => `${r.filePath}::${c.name}`)));
+  // A default import names the file's one exported component, whatever the importer calls it.
+  const soleExport = new Map<string, string>();
+  for (const r of scanResults) {
+    const exported = r.components.filter((c) => c.isExported);
+    if (exported.length === 1) soleExport.set(r.filePath, exported[0].name);
+  }
   const out = new Map<string, Set<string>>();
   for (const result of scanResults) {
     const own = new Set(result.components.map((c) => c.name));
@@ -638,11 +644,17 @@ function attributedRenders(scanResults: ComponentScanResult[]): Map<string, Set<
       for (const tag of new Set(component.jsxElements ?? [])) {
         if (tag === component.name) continue;
         const imp = result.imports?.find((i) => i.name === tag);
-        const from = imp
-          ? imp.candidates?.find((f) => declared.has(`${f}::${tag}`))
-          : own.has(tag) ? result.filePath : undefined;
-        if (from === undefined) continue;
-        const key = `${from}::${tag}`;
+        let key: string | undefined;
+        if (!imp) key = own.has(tag) ? `${result.filePath}::${tag}` : undefined;
+        else if (imp.imported === 'default') {
+          const file = imp.candidates?.find((f) => soleExport.has(f));
+          key = file === undefined ? undefined : `${file}::${soleExport.get(file)}`;
+        } else {
+          const name = imp.imported ?? tag;
+          const file = imp.candidates?.find((f) => declared.has(`${f}::${name}`));
+          key = file === undefined ? undefined : `${file}::${name}`;
+        }
+        if (key === undefined) continue;
         let seen = out.get(key);
         if (!seen) out.set(key, (seen = new Set()));
         seen.add(result.filePath);

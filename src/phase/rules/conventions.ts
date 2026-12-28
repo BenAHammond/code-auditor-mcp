@@ -29,6 +29,7 @@
 
 import { isReceiverPairKey, unansweredReceivers } from '../../conventions/receiverPairs.js';
 import { declareNeeds } from '../languageCoverage.js';
+import { publicName } from '../conventionMining.js';
 import * as path from 'path';
 import type { RuleDefinition, Finding, MinedConvention } from '../types.js';
 import type { FunctionIndexFact } from '../../facts/functionIndex.js';
@@ -325,13 +326,16 @@ function detectNaming(findings: Finding[], facts: readonly FunctionIndexFact[], 
     const kindConvs = dirKindCases.get(directory);
     if (!kindConvs) continue;
 
-    const rowKind = classifyExportKind(fact);
+    // Callers see the clause name (`export { get_user as getUser }`), not the local one.
+    const name = publicName(fact);
+    if (name === undefined) continue;
+    const rowKind = classifyExportKind({ ...fact, name });
     const conv = kindConvs.get(rowKind);
     if (!conv) continue;
 
-    if (hasNonLatinChars(fact.name)) continue;
+    if (hasNonLatinChars(name)) continue;
 
-    const casing = detectCase(fact.name);
+    const casing = detectCase(name);
     if (!casing || casing === conv.pattern) continue;
 
     const pct = Math.round(conv.confidence * 100);
@@ -340,14 +344,14 @@ function detectNaming(findings: Finding[], facts: readonly FunctionIndexFact[], 
       severity: 'high',
       message:
         `${pct}% of ${rowKind} exports in \`${directory}/\` use ${conv.pattern} — ` +
-        `\`${fact.name}\` uses ${casing}${exemplarRef(conv)}`,
+        `\`${name}\` uses ${casing}${exemplarRef(conv)}`,
       suggestion:
-        `Rename \`${fact.name}\` to \`${recase(fact.name, conv.pattern ?? casing)}\` (${conv.pattern}, as the directory names its ${rowKind} exports) and update its callers. ` +
+        `Rename \`${name}\` to \`${recase(name, conv.pattern ?? casing)}\` (${conv.pattern}, as the directory names its ${rowKind} exports) and update its callers. ` +
         `If the name has to differ (a framework or a caller outside this project requires it), keep it and ${DISMISS_WITH_REASON}`,
       file: fact.file,
       line: fact.line,
       column: 1,
-      symbol: fact.name,
+      symbol: name,
     });
   }
 }
@@ -395,10 +399,11 @@ function detectExportShape(
 
     const fileExports = exportsByFile.get(fact.file);
     if (!fileExports) continue;
-    const match = fileExports.find((e) => e.name === fact.name);
-    if (!match) continue;
-    const form: 'default' | 'named' = match.isDefault ? 'default' : 'named';
-    if (form === conv.pattern) continue;
+    // A function exported both by name and as the default (`export function Foo`
+    // + `export default Foo`) already offers the directory's form, either way.
+    const forms = new Set(fileExports.filter((e) => e.name === fact.name).map((e) => (e.isDefault ? 'default' : 'named')));
+    if (forms.size === 0 || forms.has(conv.pattern as 'default' | 'named')) continue;
+    const form: 'default' | 'named' = forms.has('default') ? 'default' : 'named';
     // A file has one default slot: when another export holds it (a page's
     // component beside its `getServerSideProps`), this one cannot take it.
     if (conv.pattern === 'default' && fileExports.some((e) => e.isDefault && e.name !== fact.name)) continue;

@@ -24,6 +24,8 @@
 
 import { declareNeeds } from '../languageCoverage.js';
 import { supportForFile } from '../languageSupport.js';
+import * as path from 'node:path';
+import type { ExportSymbolFact } from '../../facts/imports.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
 import { remedyOf } from '../types.js';
 import type { ReactComponentScan } from '../../facts/react.js';
@@ -40,7 +42,7 @@ import { registryFields } from '../../analyzers/ruleRegistry.js';
 
 /** The shared declaration for every react rule in this slice. */
 const REACT_NEEDS = declareNeeds({
-  typescript: { reads: ['react-component'] },
+  typescript: { reads: ['react-component', 'export-symbols'] },
   go: { inapplicable: 'react-jsx' },
   lua: { inapplicable: 'react-jsx' },
 });
@@ -214,17 +216,49 @@ const accessibility: RuleDefinition<ReactNeeds> = {
 
 // ── raw-element (gated by rawElementCheck) ───────────────────────────────────
 
-/** Each scan with its alias imports (`@/components/ui/button`) resolved to the
- *  file they name, as relative ones already are, so a render is counted toward
- *  the component its file imports. */
-function withResolvedImports(results: ComponentScanResult[], projectRoot: string | undefined): ComponentScanResult[] {
-  const files = new Set(results.map((r) => r.filePath));
+/**
+ * Each scan with every import resolved to the file that declares what it
+ * imports: an alias (`@/components/ui/button`) through the language's
+ * resolver, and a barrel (`export { Button } from './Button'`, `export *`)
+ * followed to its source, so a render counts toward the component its file
+ * actually reaches. An import nothing resolves is left as it was.
+ */
+function withResolvedImports(results: ComponentScanResult[], exportSymbols: readonly ExportSymbolFact[], projectRoot: string | undefined): ComponentScanResult[] {
+  const files = new Set([...results.map((r) => r.filePath), ...exportSymbols.map((e) => e.file)]);
+  const declares = new Map(results.map((r) => [r.filePath, new Set(r.components.filter((c) => c.isExported).map((c) => c.name))]));
+  const reexports = new Map<string, ExportSymbolFact[]>();
+  for (const e of exportSymbols) {
+    if (e.source === undefined) continue;
+    const list = reexports.get(e.file);
+    if (list) list.push(e);
+    else reexports.set(e.file, [e]);
+  }
+  const resolved = new Map<string, string | undefined>();
+  const resolve = (specifier: string, from: string): string | undefined => {
+    const key = `${path.dirname(from)}\0${specifier}`;
+    if (!resolved.has(key)) {
+      const r = supportForFile(from).resolveImport?.(specifier, from, files, projectRoot, undefined);
+      resolved.set(key, r?.kind === 'in-repo' ? r.path : undefined);
+    }
+    return resolved.get(key);
+  };
+  const declaring = (file: string, name: string, depth: number): string | undefined => {
+    if (name === 'default' || declares.get(file)?.has(name)) return file;
+    if (depth >= 4) return undefined;
+    for (const e of reexports.get(file) ?? []) {
+      if (e.name !== name && e.name !== '*') continue;
+      const target = resolve(e.source as string, file);
+      const found = target === undefined ? undefined : declaring(target, name, depth + 1);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
   return results.map((r) => ({
     ...r,
     imports: (r.imports ?? []).map((imp) => {
-      if (imp.candidates?.length) return imp;
-      const resolved = supportForFile(r.filePath).resolveImport?.(imp.path, r.filePath, files, projectRoot, undefined);
-      return resolved?.kind === 'in-repo' ? { ...imp, candidates: [resolved.path] } : imp;
+      const target = imp.candidates?.find((f) => files.has(f)) ?? resolve(imp.path, r.filePath);
+      const file = target === undefined ? undefined : declaring(target, imp.imported ?? imp.name, 0);
+      return file === undefined ? imp : { ...imp, candidates: [file] };
     }),
   }));
 }
@@ -239,7 +273,7 @@ const rawElement: RuleDefinition<ReactNeeds> = {
     const cfg = reactConfig(ctx.thresholds);
     // The legacy finalizer gated this on `rawElementCheck !== false`.
     if (cfg.rawElementCheck === false) return [];
-    return checkRawElements(withResolvedImports(scans(ctx.facts['react-component']), ctx.projectRoot), cfg, ctx.projectRoot).map(toFinding);
+    return checkRawElements(withResolvedImports(scans(ctx.facts['react-component']), ctx.facts['export-symbols'] ?? [], ctx.projectRoot), cfg, ctx.projectRoot).map(toFinding);
   },
 };
 

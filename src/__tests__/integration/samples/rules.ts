@@ -45,8 +45,18 @@ const readsN = (n: number): string =>
 /** A pages folder whose every page is its file's default export. */
 const DEFAULT_PAGES = conventionCorpus((n, N) => `/** The ${n} page. */\nexport default function ${N}Page(): string {\n  return '${n}';\n}\n`);
 
+/** A folder whose every exported function is camelCase. */
+const CAMEL_LOADERS = conventionCorpus((n, N) => `/** Loads one ${n}. */\nexport function load${N}(id: string): string {\n  return id;\n}\n`);
+
 /** Rule cases by rule ID. */
 export const RULE_CASES: CaseSamples = {
+  'conventions/naming': {
+    valid: [
+      // Callers import `getUser`; the local name is the file's own business.
+      { name: 'an aliased clause export is judged by the name it is exported as', path: 'profile.ts', files: CAMEL_LOADERS,
+        code: "/** Loads the profile. */\nfunction get_profile(id: string): string {\n  return id;\n}\n\nexport { get_profile as getProfile };\n" },
+    ],
+  },
   'conventions/export-shape': {
     invalid: [
       { name: 'a named export alone in a default-export folder', path: 'about.ts', count: 1, mentions: ['use default export'], files: DEFAULT_PAGES,
@@ -54,6 +64,11 @@ export const RULE_CASES: CaseSamples = {
     ],
     valid: [
       // A file has one default slot, and the page holds it.
+      // A named-export folder: the extra default does not unmake the named export.
+      { name: 'a loader exported both by name and as the default keeps a named folder\'s form', path: 'quota.ts', files: CAMEL_LOADERS,
+        code: "/** Loads one quota. */\nexport function loadQuota(id: string): string {\n  return id;\n}\n\nexport default loadQuota;\n" },
+      { name: 'a page exported both by name and as the default keeps a default folder\'s form', path: 'settings.ts', files: DEFAULT_PAGES,
+        code: "/** The settings page. */\nfunction SettingsPage(): string {\n  return 'settings';\n}\n\nexport { SettingsPage };\nexport default SettingsPage;\n" },
       { name: 'a named data loader beside the page that holds the default', path: 'home.ts', files: DEFAULT_PAGES,
         code: "/** Props for the home page. */\nexport function getServerSideProps(): { props: object } {\n  return { props: {} };\n}\n\n/** The home page. */\nexport default function HomePage(): string {\n  return 'home';\n}\n" },
     ],

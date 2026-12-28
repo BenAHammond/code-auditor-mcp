@@ -78,6 +78,17 @@ const TWO_BUTTONS = {
   'ui/button.tsx': '/** A button. */\nfunction Button(props: { label?: string; asChild?: boolean }) {\n  const Comp = props.asChild ? Slot : "button";\n  return <Comp className="btn">{props.label}</Comp>;\n}\n\ndeclare const Slot: (p: object) => null;\nexport { Button };\n',
   'Toolbar.tsx': "import { Button } from './ui/button';\n\n/** Toolbar. */\nexport function Toolbar() {\n  return <Button label=\"save\" />;\n}\n",
   'Menu.tsx': "import { Button } from '@ui/button';\n\n/** Menu. */\nexport function Menu() {\n  return <Button label=\"open\" />;\n}\n",
+  // A string in the condition is no tag: Pick renders the wrapper or a link, never a raw button.
+  'Pick.tsx': "import { Button } from './ui/button';\n\ndeclare const Link: (p: object) => null;\n\n/** Picks a control. */\nexport function Pick({ kind }: { kind: string }) {\n  const Comp = kind === \"button\" ? Button : Link;\n  return <Comp />;\n}\n",
+};
+
+/** ui/TextArea.tsx reached only through a barrel (once renamed), beside an unused clause-exported docs/TextArea.tsx. */
+const BARREL_TEXTAREAS = {
+  'ui/TextArea.tsx': '/** A text area. */\nexport function TextArea() {\n  return <textarea className="ta" />;\n}\n',
+  'ui/index.ts': "export { TextArea } from './TextArea';\n",
+  'docs/TextArea.tsx': '/** A docs text area. */\nfunction TextArea() {\n  return <textarea className="doc" />;\n}\n\nexport { TextArea };\n',
+  'Note.tsx': "import { TextArea as Box } from './ui';\n\n/** A note. */\nexport function Note() {\n  return <Box />;\n}\n",
+  'Bio.tsx': "import { TextArea } from './ui';\n\n/** A bio. */\nexport function Bio() {\n  return <TextArea />;\n}\n",
 };
 
 /** Two exported Selects, each imported and rendered by two files: which one a raw `<select>` should be is unknown. */
@@ -98,6 +109,9 @@ export const REACT_CASES: CaseSamples = {
       // renders. That unused a/Button's own raw `<button>` is the sixth finding.
       { name: 'raw buttons name the same-named Button the project imports', path: 'Pads.tsx', count: 6, mentions: ['ui/button.tsx, rendered in 2 files'], files: TWO_BUTTONS,
         code: [1, 2, 3, 4, 5].map((i) => `/** Pad ${i}. */\nexport function Pad${i}() {\n  return <button type="button">${i}</button>;\n}\n`).join('\n') },
+      // Renders through a barrel, one renamed, reach ui/TextArea; the unused docs one's own textarea is the sixth.
+      { name: 'raw textareas name the wrapper reached through a barrel and a renamed import', path: 'Forms.tsx', count: 6, mentions: ['ui/TextArea.tsx, rendered in 2 files'], files: BARREL_TEXTAREAS,
+        code: [1, 2, 3, 4, 5].map((i) => `/** Form ${i}. */\nexport function Form${i}() {\n  return <textarea />;\n}\n`).join('\n') },
     ],
     valid: [
       { name: 'two same-named selects both in use are a tie', path: 'Picks.tsx', files: TWO_SELECTS,

@@ -77,6 +77,19 @@ function toMinedConvention(c: Convention): MinedConvention {
 }
 
 /**
+ * The name callers see a function exported under: its own, or the clause name
+ * it is exported as (`export { get_user as getUser }` -> getUser). Undefined
+ * when it is exported only as `default`, which carries no name to judge.
+ * @param fact - An exported function's fact.
+ * @returns The public name, or undefined.
+ */
+export function publicName(fact: Pick<FunctionIndexFact, 'name' | 'exportedAs'>): string | undefined {
+  if (!fact.exportedAs) return fact.name;
+  const named = fact.exportedAs.filter((n) => n !== 'default');
+  return named.includes(fact.name) ? fact.name : named[0];
+}
+
+/**
  * Mine the function-index-servable domains from the assembled fact and reduce
  * them to the `mined-conventions` fact. The array index is the synthetic `id`
  * (see the header) — the miner's exemplar anchor is `(file, line)`, so the
@@ -127,10 +140,11 @@ export function mineConventionsFromFunctionIndex(
     // `WHERE is_exported = 1`. The export-shape row projection is the same
     // `SELECT id, name, file_path, line_number` the DB miner reads; the form
     // comes from the export-form fact at reduction time.
-    if (f.isExported) {
+    const shown = publicName(f);
+    if (f.isExported && shown !== undefined) {
       namingFuncs.push({
         id: i,
-        name: f.name,
+        name: shown,
         file_path: f.file,
         line_number: f.line,
         entity_type: f.entityType,

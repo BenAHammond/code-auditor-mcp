@@ -5,7 +5,7 @@
 import type { FunctionRowSyntax } from '../readers/functionIndex.js';
 import { tsHeldValueLine } from './tsHeldValue.js';
 import { tsCallReceiverRoot, tsCallResultNames } from './callResults.js';
-import { isExported } from './tsDeclarations.js';
+import { clauseExportNames, isExported } from './tsDeclarations.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import { tsErrorHandlingShape } from './errorHandlingShape.js';
 
@@ -27,4 +27,5 @@ export const TS_FUNCTION_ROW_SYNTAX: FunctionRowSyntax = {
     return body ? tsErrorHandlingShape(body) : null;
   },
   isExported,
+  exportedAs: clauseExportNames,
 };

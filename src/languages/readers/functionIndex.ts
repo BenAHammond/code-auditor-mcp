@@ -64,6 +64,9 @@ export interface FunctionRowSyntax {
   errorHandlingShape(node: ASTNode): string | null;
   /** Whether the declaration is part of the module's exports, when the caller has not said. */
   isExported(node: ASTNode): boolean;
+  /** The names a declaration exported only through its file's export clause is
+   *  exported under (`export { get_user as getUser }`); absent otherwise. */
+  exportedAs?(node: ASTNode): string[] | undefined;
 }
 
 
@@ -114,6 +117,7 @@ function row(
     entityType,
     componentType,
     isExported: exported ?? syntax.isExported(node),
+    ...withExportedAs(syntax.exportedAs?.(node)),
     // The language's own count: the one solid/method-complexity reads.
     complexity: ctx.adapter.getComplexity(node),
     body: body ?? null,
@@ -157,6 +161,11 @@ function usedImportNames(node: ASTNode, adapter: LanguageAdapter, sourceCode: st
 
 /** The per-file context `row` reads: the file's import map and import local
  *  names (which `usedImportNames` keys on), from the language's indexer. */
+/** `exportedAs` only when the declaration is exported under clause names. */
+function withExportedAs(names: string[] | undefined): { exportedAs?: string[] } {
+  return names ? { exportedAs: names } : {};
+}
+
 function scanContext(file: ReaderFile, lang: string, indexer: FunctionIndexer): Parameters<typeof row>[4] {
   return {
     filePath: file.file,

@@ -474,7 +474,7 @@ export function extractComponentImports(astRoot: ASTNode, sourceCode: string): C
       if (child.type === 'identifier') {
         const name = getNodeText(child, sourceCode);
         if (isComponentName(name)) {
-          imports.push({ name, path: importPath, isDefault: true, ...(bare ? { bare } : {}) });
+          imports.push({ name, path: importPath, isDefault: true, imported: 'default', ...(bare ? { bare } : {}) });
         }
       }
 
@@ -487,8 +487,10 @@ export function extractComponentImports(astRoot: ASTNode, sourceCode: string): C
           const localName = identifiers[identifiers.length - 1];
           if (localName) {
             const name = getNodeText(localName, sourceCode);
+            // `{ Button as B }`: the module's name is the first identifier.
+            const imported = getNodeText(identifiers[0], sourceCode);
             if (isComponentName(name)) {
-              imports.push({ name, path: importPath, isDefault: false, ...(bare ? { bare } : {}) });
+              imports.push({ name, path: importPath, isDefault: false, ...(imported !== name ? { imported } : {}), ...(bare ? { bare } : {}) });
             }
           }
         }

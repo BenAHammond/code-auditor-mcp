@@ -55,6 +55,8 @@ export type ReactComponentImport = {
   candidates?: string[];
   /** A bare specifier: a package, or a tsconfig alias only a reader with the project can resolve. */
   bare?: boolean;
+  /** The module's name for it when the file names it otherwise: `default` for a default import, `Button` for `{ Button as B }`. */
+  imported?: string;
 };
 
 /** The serializable projection of `PropDefinition`. */

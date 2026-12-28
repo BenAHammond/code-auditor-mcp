@@ -1493,6 +1493,8 @@ export interface ComponentImport {
   candidates?: string[];
   /** A bare specifier: a package, or a tsconfig alias only a reader with the project can resolve. */
   bare?: boolean;
+  /** The module's name for it when the file names it otherwise: `default` for a default import, `Button` for `{ Button as B }`. */
+  imported?: string;
 }
 
 /** A single JSX attribute on an element, with its 1-based source line. */

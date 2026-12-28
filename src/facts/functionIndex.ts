@@ -64,6 +64,9 @@ export type FunctionIndexFact = {
   entityType: 'function' | 'method' | 'component';
   componentType: string | null;
   isExported: boolean;
+  /** The names a function exported only through its file's export clause is
+   *  exported under (`export { get_user as getUser }` → [getUser]); absent otherwise. */
+  exportedAs?: string[];
   complexity: number;
   body: string | null;
   /** The parameters' names, in order (the adapter's `functionParameters`); absent when not read. */
