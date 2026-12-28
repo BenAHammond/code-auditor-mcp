@@ -11,7 +11,7 @@ import path from 'node:path';
 import { compileGlobList } from '../../utils/globLists.js';
 import type { AddedLines, FileDiff } from '../../facts/edits.js';
 import type { ExportSymbolFact } from '../../facts/imports.js';
-import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, testsDeletedRoute, testsDeletedSubject, type WeakenedTest, type ExportsAfterEdit } from '../weakenedTests.js';
+import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, testsDeletedRoute, testsDeletedSubject, testsMovedIntoHelper, type WeakenedTest, type ExportsAfterEdit, type HelperBodies } from '../weakenedTests.js';
 import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js';
 import { findFlakyMasks, type FlakyMask } from '../flakyMasks.js';
 import { DISMISS_WITH_REASON } from '../../core/remedies.js';
@@ -69,8 +69,8 @@ type ShortcutNeeds = typeof SHORTCUT_NEEDS;
 
 /** weakened-test also reads what each audited module exports after the edit, to tell a test of removed code from a test of code that remains. */
 const WEAKENED_NEEDS = declareNeeds({
-  typescript: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits', 'export-symbols'] },
-  go: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits'] },
+  typescript: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits', 'export-symbols', 'function-index', 'test-functions'] },
+  go: { reads: ['silenced-checks', 'type-escapes', 'leftovers', 'stub-bodies', 'test-environment', 'short-circuits', 'function-index', 'test-functions'] },
 });
 type WeakenedNeeds = typeof WEAKENED_NEEDS;
 
@@ -331,16 +331,20 @@ function deletedTestFindings(diff: FileDiff, projectRoot: string, excused: (w: W
  * @param editLines - The lines the edit adds per audited file.
  * @param isTest - Which files are tests.
  * @param projectRoot - The project root, for naming the test file.
- * @param deletedFiles - The files the edit deletes (absolute): a removed assertion
- *   of a function whose module is among them tested code that no longer exists.
- * @param exportsAfter - Each audited module's exports after the edit: a removed
- *   assertion of a name its module no longer exports tested code that no longer exists.
+ * @param evidence - What excuses a removed assertion:
+ *   - `deletedFiles`: the files the edit deletes (absolute); an assertion of a
+ *     function whose module is among them tested code that no longer exists;
+ *   - `exportsAfter`: each audited module's exports after the edit; an assertion
+ *     of a name its module no longer exports tested code that no longer exists;
+ *   - `helpers`: the test files' functions' bodies by name; an assertion replaced
+ *     by a call to one that asserts on the value it is passed moved there.
  * @returns The findings; none when the edit changes no audited source.
  */
 export function detectWeakenedTests(
   testDiffs: readonly FileDiff[], editLines: Readonly<Record<string, AddedLines>>, isTest: (file: string) => boolean, projectRoot: string,
-  deletedFiles: readonly string[] = [], exportsAfter: ExportsAfterEdit = new Map(),
+  evidence: { deletedFiles?: readonly string[]; exportsAfter?: ExportsAfterEdit; helpers?: HelperBodies } = {},
 ): Finding[] {
+  const { deletedFiles = [], exportsAfter = new Map(), helpers = new Map() } = evidence;
   const deleted = new Set(deletedFiles);
   const sources = Object.entries(editLines).filter(([file, lines]) => !isTest(file) && firstAdded(lines) !== undefined).map(([file]) => file);
   // Assertions the edit adds to each test file: a removed assertion that the
@@ -370,7 +374,7 @@ export function detectWeakenedTests(
       addedElsewhere.set(w.text, (addedElsewhere.get(w.text) ?? 0) - 1);
       return true;
     };
-    const excused = (w: WeakenedTest): boolean => testsDeletedCode(w, diff, deleted, exportsAfter) || testsDeletedRoute(w, diff, deleted) || moved(w);
+    const excused = (w: WeakenedTest): boolean => testsDeletedCode(w, diff, deleted, exportsAfter) || testsDeletedRoute(w, diff, deleted) || testsMovedIntoHelper(w, diff, helpers) || moved(w);
     if (diff.deleted) return testsDeletedSubject(diff, deleted) ? [] : deletedTestFindings(diff, projectRoot, excused);
     const matched = codeUnderTest(diff.file, sources);
     const testLine = firstAdded(Object.hasOwn(editLines, diff.file) ? editLines[diff.file] : []);
@@ -399,6 +403,13 @@ export function detectWeakenedTests(
   });
 }
 
+/** The test files' functions' bodies, by name: where an added helper call is followed. */
+function helperBodies(functions: ReadonlyArray<{ name: string; body: string | null }>): HelperBodies {
+  const out = new Map<string, string[]>();
+  for (const f of functions) if (f.body) out.set(f.name, [...(out.get(f.name) ?? []), f.body]);
+  return out;
+}
+
 /** Each module's exported names, from its export facts. */
 function exportsByModule(facts: readonly ExportSymbolFact[]): ExportsAfterEdit {
   const out = new Map<string, Set<string>>();
@@ -419,8 +430,10 @@ const weakenedTest: RuleDefinition<WeakenedNeeds> = {
   ...registryFields('weakened-test'),
   analyze(ctx): Finding[] {
     if (!ctx.testDiffs || !ctx.editLines) return [];
-    return detectWeakenedTests(ctx.testDiffs, ctx.editLines, compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot), ctx.projectRoot, ctx.deletedFiles,
-      exportsByModule(ctx.facts['export-symbols'] ?? []));
+    const isTest = compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot);
+    const helpers = helperBodies([...(ctx.facts['function-index'] ?? []).filter((f) => isTest(f.file)), ...(ctx.facts['test-functions']?.functions ?? [])]);
+    return detectWeakenedTests(ctx.testDiffs, ctx.editLines, isTest, ctx.projectRoot,
+      { deletedFiles: ctx.deletedFiles, exportsAfter: exportsByModule(ctx.facts['export-symbols'] ?? []), helpers });
   },
 };
 

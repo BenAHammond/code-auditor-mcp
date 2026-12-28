@@ -206,6 +206,45 @@ export function testsDeletedCode(
       && (namesDeletedFile(removedImports.get(name) as string, diff.file, deleted) || goneFromModule(name)));
 }
 
+/** Each test helper's statement bodies, by the name a call reaches it through. */
+export type HelperBodies = ReadonlyMap<string, readonly string[]>;
+
+const CALL_WITH_ARGS = /(?:^|[^\w$.])([A-Za-z_$][\w$]*)\s*(?:\[[^\]]*\])?\s*\(([^()]*)\)/g;
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+const WORDS = /[A-Za-z_$][\w$]*/g;
+
+/** The run of consecutive removed lines that holds `line`: the check as it was written. */
+function removedBlock(diff: FileDiff, line: number): DiffLine[] {
+  const at = new Set(diff.removed.map((r) => r.line));
+  let lo = line;
+  let hi = line;
+  while (at.has(lo - 1)) lo--;
+  while (at.has(hi + 1)) hi++;
+  return diff.removed.filter((r) => r.line >= lo && r.line <= hi);
+}
+
+/**
+ * Whether a removed assertion moved into a test helper: the edit adds a call
+ * to a function declared in a test file whose body asserts, passing it a value
+ * the removed check read (`select { case r := <-done: t.Fatalf(…) }` becomes
+ * `awaitDone(t, done)`). The assertion's own handle (`t`) is no such value, and
+ * a call to a helper that asserts nothing keeps the finding.
+ * @param weakening - One weakening of the test file.
+ * @param diff - The test file's diff.
+ * @param helpers - The test files' functions' bodies, by name.
+ * @returns Whether the check now runs inside the called helper.
+ */
+export function testsMovedIntoHelper(weakening: WeakenedTest, diff: FileDiff, helpers: HelperBodies): boolean {
+  if (weakening.kind !== 'assertion-removed' || helpers.size === 0) return false;
+  const handle = /^\s*(?:await\s+)?([A-Za-z_$][\w$]*)\./.exec(weakening.text)?.[1];
+  const read = new Set(removedBlock(diff, weakening.testLine).flatMap((l) => l.text.match(WORDS) ?? []));
+  if (handle) read.delete(handle);
+  const asserts = (body: string): boolean => body.split('\n').some((l) => ASSERTION.test(l));
+  return diff.added.some((line) => [...line.text.matchAll(CALL_WITH_ARGS)].some(([, callee, args]) =>
+    (helpers.get(callee) ?? []).some(asserts)
+    && args.split(',').map((a) => a.trim()).some((a) => IDENTIFIER.test(a) && read.has(a))));
+}
+
 /**
  * Whether a deleted test file's subject is deleted by the same edit: it is
  * named after a file the edit deletes and either imports that file or sits

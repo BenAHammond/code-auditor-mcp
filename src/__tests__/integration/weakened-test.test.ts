@@ -464,3 +464,53 @@ describe('an end-to-end test block removed with the endpoint it requests', () =>
     expect(found.map((v) => [v.file, v.line])).toEqual([['tests/e2e/builds.spec.ts', 3], ['tests/e2e/builds.spec.ts', 3]]);
   });
 });
+
+describe('an inline assertion replaced by a call to a test helper', () => {
+  // A race check rewritten as a call to a package test helper, as the real edit did.
+  const HELPER_ASSERTS = [
+    '\tt.Helper()',
+    '\tselect {',
+    '\tcase o := <-done:',
+    '\t\tt.Fatalf("finished early (%+v)", o)',
+    '\tcase <-time.After(time.Second):',
+    '\t}',
+  ];
+  const HELPER_WAITS = ['\tt.Helper()', '\t<-time.After(time.Second)', '\t_ = done'];
+  const INLINE = [
+    '\tselect {',
+    '\tcase res := <-done:',
+    '\t\tt.Fatalf("insert finished early (%v)", res)',
+    '\tcase <-time.After(300 * time.Millisecond):',
+    '\t}',
+  ];
+
+  /** An edit that changes the store and swaps the test's inline check for `awaitDone(t, done)`, whose helper body is `helper`. */
+  async function swappedForHelper(helper: readonly string[]): Promise<Violation[]> {
+    const dir = workspace('ca-weak-helper-', {
+      'go.mod': 'module example.com/svc\n\ngo 1.22\n',
+      'store/insert.go': 'package store\n\n// Insert stores a row.\nfunc Insert() error { return nil }\n',
+      'store/helpers_test.go': ['package store', '', 'import (', '\t"testing"', '\t"time"', ')', '',
+        'func awaitDone[T any](t *testing.T, done <-chan T) {', ...helper, '}', ''].join('\n'),
+      'store/race_test.go': ['package store', '', 'import "testing"', '', 'func TestInsertWaits(t *testing.T) {',
+        '\tdone := make(chan error, 1)', '\tgo func() { done <- Insert() }()', '\tawaitDone(t, done)', '}', ''].join('\n'),
+    });
+    const diff = [
+      'diff --git a/store/insert.go b/store/insert.go', '--- a/store/insert.go', '+++ b/store/insert.go',
+      '@@ -4 +4 @@', '-func Insert() error { return Write() }', '+func Insert() error { return nil }',
+      'diff --git a/store/race_test.go b/store/race_test.go', '--- a/store/race_test.go', '+++ b/store/race_test.go',
+      '@@ -8,5 +8 @@', ...INLINE.map((l) => `-${l}`), '+\tawaitDone(t, done)',
+      '',
+    ].join('\n');
+    stubEdit(dir, diff);
+    return weakenedFindings(dir, 'store/insert.go');
+  }
+
+  it('does not report the inline check when the helper it now calls asserts on the value it is passed', async () => {
+    expect(await swappedForHelper(HELPER_ASSERTS)).toEqual([]);
+  });
+
+  it('still reports it when the helper asserts nothing', async () => {
+    const found = await swappedForHelper(HELPER_WAITS);
+    expect(found.map((v) => v.message.includes('insert finished early'))).toEqual([true]);
+  });
+});

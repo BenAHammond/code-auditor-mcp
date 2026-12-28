@@ -13,10 +13,15 @@
  *    holds the calls of its `t.Run` closures); one inside the run is already
  *    in the run's index.
  * Nothing here is ever reported: the rule uses these only as walk roots.
+ *
+ * A scoped run's corpus is the index plus what the scope imports, and test
+ * files are rarely in either; the files beside an edited test are added
+ * (`besideEditedTests`), so a helper the edit now calls is read (weakened-test).
  */
 
 import { supportForFile } from './languageSupport.js';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
+import * as path from 'node:path';
 import { compileGlobList } from '../utils/globLists.js';
 import { parseOne } from './parseFile.js';
 import type { AstFile, TestFunctionsFact } from './types.js';
@@ -24,6 +29,19 @@ import type { FunctionIndexFact } from '../facts/functionIndex.js';
 
 /** Source extensions whose functions the function index reads. */
 const INDEXED = /\.(?:[cm]?[jt]sx?|go)$/;
+
+/**
+ * The files in the directories of the tests an edit changes: in Go, the same
+ * package, where its test helpers are declared.
+ *
+ * @param editedTests The test files the edit changes (absolute), deleted ones included.
+ * @returns Every file beside them; a directory that cannot be listed gives none.
+ */
+export async function besideEditedTests(editedTests: readonly string[]): Promise<string[]> {
+  const dirs = [...new Set(editedTests.map((f) => path.dirname(f)))];
+  const listed = await Promise.all(dirs.map((dir) => readdir(dir).then((names) => names.map((n) => path.join(dir, n)), () => [] as string[])));
+  return listed.flat();
+}
 
 /**
  * Read the test files of a corpus that a run left out.

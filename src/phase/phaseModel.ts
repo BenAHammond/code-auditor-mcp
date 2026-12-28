@@ -34,7 +34,7 @@ import { oracleShortfall } from './oracles.js';
 import { parseOne, type InputFile } from './parseFile.js';
 import { coverageFormatFor, formatFor, formatTraits } from './formats.js';
 import type { AST, LanguageAdapter } from '../languages/types.js';
-import { collectTestFunctions } from './testFunctions.js';
+import { besideEditedTests, collectTestFunctions } from './testFunctions.js';
 import { logMcp } from '../mcpDiagnostics.js';
 import { DEFAULT_TEST_GLOBS } from '../config/defaults.js';
 import { loadTailwindConfig, tokensToStyleTokens } from '../styles/tailwindConfigLoader.js';
@@ -788,12 +788,14 @@ function topoSortCorpusKinds(
  * are parsed here, once, because parsing is async and corpus producers are not.
  *
  * @param files - The run's files (a Go test among them is already indexed).
- * @param infra - The run's infrastructure: corpus files, test globs, root.
+ * @param infra - The run's infrastructure: corpus files, test globs, root, and
+ *   the edited tests, whose neighbours are read too (a helper they now call).
  * @returns The `test-functions` fact.
  */
-function readTestRoots(files: readonly InputFile[], infra: PhaseInfra | undefined): Promise<TestFunctionsFact> {
+async function readTestRoots(files: readonly InputFile[], infra: PhaseInfra | undefined): Promise<TestFunctionsFact> {
+  const beside = await besideEditedTests((infra?.testDiffs ?? []).map((d) => d.file));
   return collectTestFunctions(
-    infra?.corpusFiles ?? [],
+    [...new Set([...(infra?.corpusFiles ?? []), ...beside])],
     new Set(files.map((f) => f.path)),
     infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
     infra?.projectRoot,
