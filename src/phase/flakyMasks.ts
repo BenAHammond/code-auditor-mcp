@@ -72,10 +72,20 @@ function timeoutRaised(text: string, line: number, before: number[] | undefined,
   return { kind, line, text, from: String(before[i]), to: String(now[i]) };
 }
 
-/** A retry count added or raised, unless the line gates it on CI. */
-function retryAdded(text: string, line: number, before: number[] | undefined): FlakyMask | undefined {
+/**
+ * Where a `retry:`/`retries:` key in a test file sets the test runner's
+ * retries: on a test or suite call's options (`it('x', { retry: 3 }, …)`), or
+ * in a runner configure call (`test.describe.configure`, `vi.setConfig`).
+ * Anywhere else it is a library's option the test exercises (react-query's
+ * `{ mutations: { retry: 1 } }`), not a retry of the test.
+ */
+const RUNNER_RETRY_CONTEXT = /\b(?:it|test|describe|suite|bench)(?:\.\w+)*\s*\(|\.configure\s*\(|\bsetConfig\s*\(/;
+
+/** A retry count added or raised, unless the line gates it on CI. In a test file, an option key counts only where the runner reads it. */
+function retryAdded(text: string, line: number, before: number[] | undefined, isTestFile: boolean): FlakyMask | undefined {
   const retry = RETRY.exec(text);
   if (!retry || CI_GATED.test(text)) return undefined;
+  if (isTestFile && retry[3] && !RUNNER_RETRY_CONTEXT.test(text)) return undefined;
   const count = Number(retry[2] ?? retry[4]);
   const was = before ? before[numbers(text).indexOf(count)] : undefined;
   if (count <= 0 || (was !== undefined && count <= was)) return undefined;
@@ -183,7 +193,7 @@ export function findFlakyMasks(diff: FileDiff, after: string, isTestFile: boolea
     const before = removedByShape.get(numberMasked(code));
     // A changed value is a timeout or a retry; a new line in a test may be a sleep.
     const found = timeoutRaised(code, added.line, before, isTestFile)
-      ?? retryAdded(code, added.line, before)
+      ?? retryAdded(code, added.line, before, isTestFile)
       ?? (isTestFile && !before ? fixedSleep(code, added.line, diff.file, lines) : undefined);
     if (found) out.push({ ...found, text: added.text.trim() });
   }
