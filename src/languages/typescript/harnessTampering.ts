@@ -84,12 +84,33 @@ function isPolyfill(assign: ASTNode, target: string, parents: ReadonlyMap<ASTNod
 }
 
 
+/** What a module reads to learn whether it was launched as the program. */
+const LAUNCH_CHECK = /process\.argv|import\.meta\.(?:main|url|filename|path)|require\.main/;
+
 /**
  * Whether the module runs as a program: its top level calls a function the file
  * declares (`main()`, `seed().catch(…)`, `await main()`), the script shape a
- * runtime executes directly, like Go's `package main`.
+ * runtime executes directly, like Go's `package main`; or it has a main guard,
+ * a top-level `if` that tests how it was launched (`if (require.main === module)`,
+ * or `const isMain = process.argv[1]?.includes("x"); if (isMain) …`).
  */
 function runsAsProgram(root: ASTNode, source: string): boolean {
+  const topLevelValues = new Map<string, string>();
+  for (const stmt of root.children ?? []) {
+    if (stmt.type !== 'lexical_declaration' && stmt.type !== 'variable_declaration') continue;
+    for (const d of stmt.children ?? []) {
+      const id = d.children?.[0];
+      if (d.type === 'variable_declarator' && id?.type === 'identifier') topLevelValues.set(nodeText(source, id), nodeText(source, d));
+    }
+  }
+  const mainGuard = (root.children ?? []).some((stmt) => {
+    const cond = stmt.type === 'if_statement' ? stmt.children?.find((c) => c.type === 'parenthesized_expression') : undefined;
+    if (!cond) return false;
+    const text = nodeText(source, cond);
+    if (LAUNCH_CHECK.test(text)) return true;
+    return [...nodes(cond)].some((n) => n.type === 'identifier' && LAUNCH_CHECK.test(topLevelValues.get(nodeText(source, n)) ?? ''));
+  });
+  if (mainGuard) return true;
   const own = new Set<string>();
   for (const stmt of root.children ?? []) {
     const decl = stmt.type === 'export_statement' ? stmt.children?.find((c) => c.type === 'function_declaration') : stmt;
