@@ -1,8 +1,7 @@
 /**
  * Spec 34 — JSON Schema validation (schema-json Stage 2 visitor + reducer
- * input). Extracted to module-level free functions; the only public entry
- * point is `analyzeJsonSchemas`, consumed by pipelineAdapters.ts via the
- * module surface.
+ * input). Module-level free functions; the only public entry point is
+ * `analyzeJsonSchemas`, which the phase's schema-json producer and rules call.
  *
  * Dependency direction is leaf -> parent:
  *   jsonSchema.ts --(types, config, violations, pipeline)

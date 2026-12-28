@@ -2,16 +2,15 @@
  * ORM Adapter Types — Spec 15 R2
  *
  * ORM adapters extract table references and schema definitions from
- * ORM-specific source code patterns (Drizzle, Prisma). They complement
- * the raw-SQL extraction in UniversalSchemaAnalyzer, feeding into the
- * schema_usage table for cross-domain lifecycle analysis.
+ * ORM-specific source code patterns (Drizzle, Prisma). They complement the
+ * raw-SQL table references, feeding the schema facts that cross-domain
+ * lifecycle analysis reads.
  */
 
 import type { AST, LanguageAdapter } from '../types.js';
 
 // ---------------------------------------------------------------------------
-// Extracted table reference (same shape as UniversalSchemaAnalyzer's internal
-// TableReference, but defined here so ORM adapters don't depend on that module)
+// Extracted table reference: what an ORM call reads or writes, and where
 // ---------------------------------------------------------------------------
 
 export interface OrmTableReference {

@@ -23,7 +23,7 @@ import { formatFor } from './formats.js';
 import { parseOne, type InputFile } from './parseFile.js';
 import { tailwindClassesFor } from './tailwindClasses.js';
 import { analyzeRule } from './analyzeRule.js';
-import type { Dialect, DynamicSqlFact, QuerySiteFact } from '../facts/sql.js';
+import type { Dialect, DynamicSqlFact } from '../facts/sql.js';
 import { fileProducerFor, CORPUS_PRODUCERS, PRODUCERS } from './producers.js';
 import { formatsReading, type LanguageCoverageShape } from './languageCoverage.js';
 import { solidRules } from './rules/solid.js';
@@ -871,49 +871,6 @@ export async function runSecurityDefectsSlice(files: readonly InputFile[], thres
 }
 
 // ── query-sites slice (query-sites → too-many-queries) ───────────────────────
-
-/**
- * Parse → Process → Reduce for the `query-sites` fact (Spec 70 Item 4, step 3).
- * The legacy `query-sites` producer did two jobs — locate each DB-query site and
- * gate the file on DB context — with a second parse of the file's provenance.
- * The collapse splits them: `query-site-candidates` runs the location job
- * un-gated while the AST lives, and the `query-sites` corpus producer re-derives
- * each file's gate (`glob || dbProvenanced || dbActivity || hasSqlTag`) once the
- * `receiver-provenance` fixed point supplies the cross-file seed, then emits the
- * sites of the gated files. This helper builds the raw file facts + the fixed
- * point and reduces through the two corpus producers, so the returned fact is
- * byte-identical to the legacy gated extraction.
- *
- * @param files - The input files to parse and process.
- * @param sqlDialect - The corpus's named dialect for SQL parsing, or null/undefined.
- * @returns The assembled `query-sites` corpus fact.
- */
-export async function buildQuerySites(files: readonly InputFile[], sqlDialect?: Dialect | null): Promise<QuerySiteFact[]> {
-  const [candidates, within, imports, exports, goBindings, activity] = await Promise.all([
-    buildFileFact(files, 'query-site-candidates'),
-    buildFileFact(files, 'within-file-provenance'),
-    buildFileFact(files, 'import-specifiers'),
-    buildFileFact(files, 'export-symbols'),
-    buildFileFact(files, 'go-package-bindings'),
-    buildFileFact(files, 'receiver-activity'),
-  ]);
-  const provenance = CORPUS_PRODUCERS['receiver-provenance'].process({
-    'within-file-provenance': within,
-    'import-specifiers': imports,
-    'export-symbols': exports,
-    'go-package-bindings': goBindings,
-  });
-  return CORPUS_PRODUCERS['query-sites'].process(
-    {
-      'query-site-candidates': candidates,
-      'within-file-provenance': within,
-      'receiver-provenance': provenance,
-      'receiver-activity': activity,
-      'go-package-bindings': goBindings,
-    },
-    { sqlDialect: sqlDialect ?? null },
-  );
-}
 
 // ── react-component slice (react-component → 7 react rules) ──────────────────
 

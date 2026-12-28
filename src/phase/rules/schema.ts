@@ -322,9 +322,8 @@ const tableNamingConvention: RuleDefinition<TableNamingNeeds> = {
  * message names the dropping migration and the tables it introduced as
  * evidence, not proof, of a successor), not a typo.
  *
- * Parity holds by construction: `buildDropProvenance` is the identical pure
- * function the legacy reducer ran, and the message/resolution here are the
- * verbatim emission from `UniversalSchemaAnalyzer` (pipelineAdapters.ts).
+ * The evidence comes from `buildDropProvenance`, a pure function of the
+ * migration facts.
  */
 const staleTableReference: RuleDefinition<StaleTableReferenceNeeds> = {
   id: 'stale-table-reference',

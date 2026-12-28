@@ -1,11 +1,9 @@
 /**
  * Spec 68 §8 — the `file-imports` producer.
  *
- * Re-homes `clCollectFileInfo` / `clDynamicImport` (pipelineAdapters.ts) — the
- * per-file import/export half of the cross-language visitor that the legacy
- * dependency-graph reducer folded into `unreferenced-module`. The entity half
- * stayed with the `cross-language-entities` producer; this fact carries the
- * file-level reachability inputs a dead-module check needs:
+ * The per-file import/export facts behind `unreferenced-module`; the entity
+ * facts come from the `cross-language-entities` producer. This fact carries
+ * the file-level reachability inputs a dead-module check needs:
  *
  *   - `imports` — resolved static import specifiers (TS `import_statement` +
  *     `export ... from` re-exports, Go `import_declaration`, static-string

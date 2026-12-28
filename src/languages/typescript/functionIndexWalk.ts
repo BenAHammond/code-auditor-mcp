@@ -8,25 +8,15 @@ import type { ReaderFile } from '../readerFile.js';
 import type { FunctionIndexFact } from '../../facts/functionIndex.js';
 import type { ASTNode } from '../types.js';
 import type { RowFor } from '../readers/functionIndex.js';
-import { walkAST, getNodeText, getFieldNode } from '../adapterBridge.js';
+import { walkAST, getNodeText } from '../adapterBridge.js';
 import { isExported } from './tsDeclarations.js';
 import { isReactComponent, detectComponentType, getComponentName } from './reactDetection.js';
 import { tsClassMethod } from './tsClassMethod.js';
+import { clNodeName } from '../entityExtraction.js';
+import { TS_ENTITY_GRAMMAR } from './entities.js';
 
-/** A function/method node's name — `name` field first (works for both
- *  `function_declaration` and `method_definition`, whose name is a
- *  `property_identifier`, not an `identifier`), then the identifier children.
- *  Mirrors `clNodeName` in pipelineAdapters.ts. */
-function nodeName(node: ASTNode, sourceCode: string): string | undefined {
-  const field = getFieldNode(node, 'name');
-  if (field) {
-    const text = getNodeText(field, sourceCode);
-    if (text) return text;
-  }
-  const id = node.children?.find((c) => c.type === 'identifier')
-    ?? node.children?.find((c) => c.type === 'property_identifier');
-  return id ? getNodeText(id, sourceCode) : undefined;
-}
+/** A function/method node's name (`name` field, else an identifier child). */
+const nodeName = (node: ASTNode, sourceCode: string): string | undefined => clNodeName(node, sourceCode, TS_ENTITY_GRAMMAR);
 
 /**
  * TypeScript / JavaScript functions, arrows, class methods and React components.

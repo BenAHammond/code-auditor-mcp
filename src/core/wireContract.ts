@@ -112,10 +112,10 @@ function resolveAliases(kind: string, table: ReadonlyMap<string, string>): strin
   return kind.replace(/\b(?:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)\b/g, (whole, name: string) => table.get(name) ?? whole);
 }
 
-/** Per language, the property names its code reads and the keys it sends. */
 /** A file that reads a name, and the type names it refers to (undefined: not collected). */
 interface Reader { readonly file: string; readonly refers: ReadonlySet<string> | undefined }
 
+/** Per language, the property names its code reads (and which files read them) and the keys it sends. */
 interface NameEvidence {
   /** language → name → the files that read it. */
   readonly reads: ReadonlyMap<string, ReadonlyMap<string, readonly Reader[]>>;

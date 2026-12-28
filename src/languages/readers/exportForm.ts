@@ -7,10 +7,8 @@
  * the directory's dominant form; the finding anchors to the function's
  * `function-index` line, not the export statement, so position is not projected.
  *
- * This is the AST-extracted exports set the legacy conventions reducer read as
- * `exportsMap` (pipelineAdapters.ts builds that map from the same `extractExports`
- * call), so the phase fact is byte-identical in the `(name, isDefault)` pair the
- * detector compares.
+ * The exports come from the adapter's `extractExports`, the same `(name,
+ * isDefault)` pairs the detector compares.
  */
 
 import type { ReaderFile } from '../readerFile.js';

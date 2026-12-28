@@ -10,10 +10,8 @@ import type { Resolution } from '../types.js';
  * duplicate entries — preventing the collision class where two analyzers
  * emit the same string.
  *
- * Rider 2, Spec 19: the `type-mismatch` duplicate between
- * UniversalSchemaAnalyzer (rule) and SchemaValidator (violationType) was
- * discovered during ground-truth enumeration. SchemaValidator's copy was
- * renamed to `schema-field-mismatch`.
+ * The schema rule `type-mismatch` and the cross-language contract's field
+ * mismatch once shared one ID; the contract's is `schema-field-mismatch`.
  *
  * NOTE: the api-contract analyzer and its rules were removed (rules in 4.1.0,
  * the unwired extraction module after it); its name stays allowlisted only.
@@ -1264,7 +1262,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     },
   },
 
-  // ── schema (UniversalSchemaAnalyzer) ────────────────────────────────────
+  // ── schema ──────────────────────────────────────────────────────────────
   // JSON validation rules → emitted by the schema-json visitor path.
   'invalid-json': {
     input: ['schema-json'],
@@ -2007,7 +2005,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
     },
   },
 
-  // ── conventions (UniversalConventionsAnalyzer) ───────────────────────────
+  // ── conventions ──────────────────────────────────────────────────────────
   'conventions/usage-pair': {
     input: ['function-index'],
     resolvable: true,

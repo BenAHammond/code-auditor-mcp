@@ -1493,8 +1493,7 @@ async function runPhaseModelStage(inputs: {
  * Spec 69 §10 + Part 2b — re-derive the pre-pass's coverage diagnostics from the
  * phase result: the `cannot-fire` surface (unproven query receivers + unresolved
  * DB-looking imports, keyed to the TS-family files the legacy `schema-code`
- * visitor covered). Replaces `collectCannotFireDiagnostics` (deleted from
- * `pipelineAdapters.ts`).
+ * visitor covered).
  */
 function buildReceiverDiagnostics(
   unprovenQueryReceivers: readonly { file: string; line: number; receiver: string; method: string; reason: string }[],

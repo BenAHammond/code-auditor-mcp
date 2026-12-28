@@ -14,7 +14,7 @@ import { tsDeclaredUnused } from './unusedSuppression.js';
 import { clSignatureText, clBodyText, clNodeName, clEntityId, clCollectCallees, clCalleePath, clMakeFunction, IDENT_PATH, type EntityGrammar } from '../entityExtraction.js';
 
 /** TypeScript/JavaScript's entity vocabulary. */
-const TS_ENTITY_GRAMMAR: EntityGrammar = {
+export const TS_ENTITY_GRAMMAR: EntityGrammar = {
   bodies: new Set(['statement_block']),
   calls: new Set(['call_expression']),
   nameChildren: ['identifier', 'property_identifier'],
