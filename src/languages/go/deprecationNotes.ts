@@ -1,5 +1,5 @@
 /**
- * Calls to an API its own declaration marks deprecated — the training-data API
+ * Calls to (and, in Go, references to) an API its own declaration marks deprecated — the training-data API
  * an agent reaches for after it was superseded (`ioutil.ReadFile`).
  *
  * The authorities: typescript-eslint `no-deprecated` (a JSDoc `@deprecated`
@@ -53,8 +53,8 @@ export class GoDeprecationNotes implements DeprecationNotes {
   }
 
   /**
-   * `Deprecated:` notes of a Go package directory's exported functions (`Func`)
-   * and methods (`T.Method`), and the type each exported function declares as
+   * `Deprecated:` notes of a Go package directory's exported functions (`Func`),
+   * methods (`T.Method`), variables and constants (`Name`), and the type each exported function declares as
    * its first result (`New` → `Store` for `func New() *Store`).
    */
   private goDeclarations(dir: string): { notes: Map<string, string>; results: Map<string, string> } {
@@ -68,13 +68,23 @@ export class GoDeprecationNotes implements DeprecationNotes {
     } catch {
       // no such package directory
     }
+    // The doc comment's `Deprecated:` paragraph, recorded for `name`.
+    const noteOf = (comment: string, name: string): void => {
+      const doc = comment.replace(/^[ \t]*\/\/ ?/gm, '');
+      const para = doc.split(/\n\s*\n/).map((p) => p.trim()).find((p) => p.startsWith('Deprecated:'));
+      if (para) notes.set(name, plainDoc(para.slice('Deprecated:'.length).replace(/\s+/g, ' ').trim()));
+    };
     for (const f of files) {
       const source = readText(path.join(dir, f)) ?? '';
       // `func Name(` or `func (r *Type) Name(`, under its doc comment.
       for (const m of source.matchAll(/((?:^[ \t]*\/\/.*\n)+)func\s+(?:\(\s*(?:\w+\s+)?\*?\s*([A-Z]\w*)(?:\[[^\]]*\])?\s*\)\s*)?([A-Z]\w*)\s*[[(]/gm)) {
-        const doc = m[1].replace(/^[ \t]*\/\/ ?/gm, '');
-        const para = doc.split(/\n\s*\n/).map((p) => p.trim()).find((p) => p.startsWith('Deprecated:'));
-        if (para) notes.set(m[2] ? `${m[2]}.${m[3]}` : m[3], plainDoc(para.slice('Deprecated:'.length).replace(/\s+/g, ' ').trim()));
+        noteOf(m[1], m[2] ? `${m[2]}.${m[3]}` : m[3]);
+      }
+      // `var Name` / `const Name` under its doc comment, and each spec of a
+      // `var ( … )` / `const ( … )` group under its own.
+      for (const m of source.matchAll(/((?:^\/\/.*\n)+)(?:var|const)\s+([A-Z]\w*)\b/gm)) noteOf(m[1], m[2]);
+      for (const group of source.matchAll(/^(?:var|const)\s*\(\n([\s\S]*?)^\)/gm)) {
+        for (const m of group[1].matchAll(/((?:^[ \t]+\/\/.*\n)+)[ \t]+([A-Z]\w*)\b/gm)) noteOf(m[1], m[2]);
       }
       // `func Name(params) *Type` / `(Type, error)`: the first result's own type name.
       for (const m of source.matchAll(/^func\s+([A-Z]\w*)\s*\([^()]*\)\s*\(?\s*\*?([A-Z]\w*)\b/gm)) results.set(m[1], m[2]);

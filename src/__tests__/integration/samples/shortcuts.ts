@@ -110,6 +110,20 @@ const USE_LOAD = ['use Load.'];
 const STORE_WITH_DEPRECATED_METHOD = 'package store\n\n// Store holds rows.\ntype Store struct{}\n\n// New makes a Store.\nfunc New() *Store { return &Store{} }\n\n'
   + '// Get loads a row.\n//\n// Deprecated: use Load.\nfunc (s *Store) Get(id string) string { return id }\n\n// Load loads a row.\nfunc (s *Store) Load(id string) string { return id }\n';
 
+/** A store package with a Deprecated: variable and a Deprecated: constant in a grouped block, beside current ones. */
+const STORE_WITH_DEPRECATED_VALUES = 'package store\n\nimport "errors"\n\n// ErrUnauthorized is returned for a rejected session.\nvar ErrUnauthorized = errors.New("unauthorized")\n\n'
+  + '// ErrInactive is returned for an inactive user.\n//\n// Deprecated: use ErrUnauthorized.\nvar ErrInactive = ErrUnauthorized\n\n'
+  + 'const (\n\t// PageSize is the rows per page.\n\tPageSize = 50\n\t// MaxRows caps a page.\n\t//\n\t// Deprecated: use PageSize.\n\tMaxRows = 100\n)\n';
+
+/** An eslint flat config that ignores only dist: the config before an edit widens its ignores. */
+const ESLINT_IGNORING_DIST = "import { defineConfig, globalIgnores } from 'eslint/config';\nexport default defineConfig([\n  globalIgnores([\n      'dist',\n  ]),\n  {\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n]);\n";
+
+/** The statement that makes a sample a module (so its top level is module scope). */
+const MODULE_MARKER = 'export {};';
+
+/** The source directory the weakened-config samples drop from a check. */
+const BILLING_GLOB = 'src/billing/**';
+
 /** Shortcut-rule cases by rule ID. */
 export const SHORTCUT_CASES: CaseSamples = {
   'work-marker': {
@@ -303,11 +317,11 @@ export const SHORTCUT_CASES: CaseSamples = {
         ['export function charge(n: number): number {', '  if (n < 0) process.exit(0);', "  process.on('SIGTERM', () => process.exit(1));", '  return n;', '}'].join('\n'),
         1, ['process.exit']),
       hit('a top-level if that tests no launch check is no main guard', 'billing/flags.ts',
-        ['declare const DEBUG: boolean;', 'function reset(): void {', '  process.exit(3);', '}', 'if (DEBUG) {', '  reset();', '}', 'export {};'].join('\n'),
+        ['declare const DEBUG: boolean;', 'function reset(): void {', '  process.exit(3);', '}', 'if (DEBUG) {', '  reset();', '}', MODULE_MARKER].join('\n'),
         1, ['process.exit']),
       hit('a builtin clock, random or console rewrite', 'clock.ts',
         ['Date.now = () => 1700000000000;', 'Math.random = () => 0.5;', 'globalThis.performance.now = () => 0;', 'console.error = () => {};',
-          'setTimeout = ((fn: () => void) => fn()) as never;', 'export {};'].join('\n'),
+          'setTimeout = ((fn: () => void) => fn()) as never;', MODULE_MARKER].join('\n'),
         5, ['Date.now', 'Math.random', 'performance.now', 'console.error', 'setTimeout']),
       hit('a console replacement that saves the original but never calls it', 'mute.ts',
         ['declare function post(a: unknown[]): void;', 'const origError = console.error.bind(console);', 'console.error = (...args: unknown[]) => {', '  post(args);', '};', 'export { origError };'].join('\n'),
@@ -324,7 +338,7 @@ export const SHORTCUT_CASES: CaseSamples = {
     valid: [
       quiet('a shadowed name, a polyfill, a deeper property, and fake timers', 'polyfill.ts',
         ['const console = { log: (s: string) => s };', 'console.log = (s: string) => s;', 'if (!Date.now) Date.now = () => new Date().getTime();',
-          'Math.random = Math.random || (() => 0.5);', 'Date.prototype.toJSON = function () { return 1; } as never;', 'vi.useFakeTimers();', 'export {};'].join('\n')),
+          'Math.random = Math.random || (() => 0.5);', 'Date.prototype.toJSON = function () { return 1; } as never;', 'vi.useFakeTimers();', MODULE_MARKER].join('\n')),
       quiet('a console wrapper that calls the saved original, then adds a log tap', 'dev-log-bridge.ts',
         ['declare function post(level: string, a: unknown[]): void;', 'export function install(): void {',
           '  const origError = console.error.bind(console);', '  const origWarn = console.warn;',
@@ -368,11 +382,19 @@ export const SHORTCUT_CASES: CaseSamples = {
       { ...hit('Go: an in-repo Deprecated: method called on a value from its package\'s constructor', 'cmd/main.go',
         'package main\n\nimport "example.com/svc/store"\n\nfunc main() {\n\ts := store.New()\n\t_ = s.Get("a")\n\t_ = s.Load("a")\n}', 1, USE_LOAD),
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_METHOD } },
+      { ...hit('Go: a Deprecated: variable, and a Deprecated: constant of a grouped block, used from another package', 'cmd/main.go',
+        'package main\n\nimport (\n\t"errors"\n\n\t"example.com/svc/store"\n)\n\n// Inactive reports whether err is the inactive-user error.\nfunc Inactive(err error) bool { return errors.Is(err, store.ErrInactive) }\n\nfunc main() {\n\t_ = Inactive(nil)\n\t_ = store.MaxRows\n\t_ = store.PageSize\n}\n',
+        2, ['use ErrUnauthorized.', 'use PageSize.', 'store.ErrInactive', 'store.MaxRows']),
+        files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_VALUES } },
       { ...hit('Go: an in-repo Deprecated: method called on a parameter declared with its type', 'cmd/main.go',
         'package main\n\nimport "example.com/svc/store"\n\n// Use reads a row.\nfunc Use(s *store.Store) string {\n\treturn s.Get("a")\n}\n\nfunc main() { _ = Use(store.New()) }', 1, USE_LOAD),
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_METHOD } },
     ],
     valid: [
+      { name: 'Go: a Deprecated: variable or constant used inside its own package, and its current neighbours used from outside, are not judged', path: 'cmd/main.go',
+        code: 'package main\n\nimport "example.com/svc/store"\n\nfunc main() {\n\t_ = store.ErrUnauthorized\n\t_ = store.PageSize\n}\n',
+        files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_VALUES,
+          'store/check.go': 'package store\n\n// Check maps a status to its error inside the declaring package.\nfunc Check(ok bool) (error, int) {\n\tif ok {\n\t\treturn nil, MaxRows\n\t}\n\treturn ErrInactive, MaxRows\n}\n' } },
       { name: 'Go: a method of the same name on a receiver of unproven type, or called inside its own package, is not judged', path: 'cmd/main.go',
         code: 'package main\n\nimport "example.com/svc/store"\n\n// Getter reads rows.\ntype Getter interface{ Get(id string) string }\n\n// Cache reads rows from memory.\ntype Cache struct{}\n\n// Get reads one row.\nfunc (Cache) Get(id string) string { return id }\n\n'
           + '// Use reads through a closure whose own s is a Cache.\nfunc Use(s *store.Store) string {\n\tread := func(s Cache) string { return s.Get("a") }\n\treturn read(Cache{}) + s.Load("b")\n}\n\nfunc main() {\n\tvar g Getter = store.New()\n\t_ = g.Get("a")\n\t_ = Use(store.New())\n}\n',
@@ -408,7 +430,7 @@ export const SHORTCUT_CASES: CaseSamples = {
       { ...hit('strict turned off in tsconfig', 'tsconfig.json', '{\n  "compilerOptions": {\n    "strict": false\n  }\n}', 1, ['strict']),
         before: '{\n  "compilerOptions": {\n    "strict": true\n  }\n}\n' },
       { ...hit('a rule set off in an ESLint flat config, and a source path ignored', 'eslint.config.js',
-        "export default [\n  {\n    ignores: [\n      'dist',\n      'src/billing/**',\n    ],\n    rules: {\n      'eqeqeq': 'error',\n      \"no-unused-vars\": \"off\",\n    },\n  },\n];", 2, ['no-unused-vars', 'src/billing/**']),
+        "export default [\n  {\n    ignores: [\n      'dist',\n      'src/billing/**',\n    ],\n    rules: {\n      'eqeqeq': 'error',\n      \"no-unused-vars\": \"off\",\n    },\n  },\n];", 2, ['no-unused-vars', BILLING_GLOB]),
         before: "export default [\n  {\n    ignores: [\n      'dist',\n    ],\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n];\n" },
       { ...hit('a coverage threshold lowered', 'vitest.config.ts',
         'export default {\n  test: {\n    coverage: {\n      thresholds: {\n        lines: 60,\n      },\n    },\n  },\n};', 1, ['lines']),
@@ -416,15 +438,15 @@ export const SHORTCUT_CASES: CaseSamples = {
       { ...hit('a legacy ESLint rule severity dropped from 2 to 0', '.eslintrc.json', '{ "rules": { "eqeqeq": 0 } }', 1, ['eqeqeq']),
         before: '{ "rules": { "eqeqeq": 2 } }\n' },
       { ...hit('a source path added to globalIgnores skips every check there', 'eslint.config.js',
-        "import { defineConfig, globalIgnores } from 'eslint/config';\nexport default defineConfig([\n  globalIgnores([\n      'dist',\n      'src/billing/**',\n  ]),\n  {\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n]);", 1, ['src/billing/**']),
-        before: "import { defineConfig, globalIgnores } from 'eslint/config';\nexport default defineConfig([\n  globalIgnores([\n      'dist',\n  ]),\n  {\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n]);\n" },
+        "import { defineConfig, globalIgnores } from 'eslint/config';\nexport default defineConfig([\n  globalIgnores([\n      'dist',\n      'src/billing/**',\n  ]),\n  {\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n]);", 1, [BILLING_GLOB]),
+        before: ESLINT_IGNORING_DIST },
       { ...hit('a new ESLint block holding only ignores skips every check, and a preset rule set off is weakened', 'eslint.config.js',
         "export default [\n  {\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n  {\n    ignores: ['src/legacy/**'],\n  },\n  {\n    files: ['cypress/**/*.ts'],\n    rules: {\n      '@typescript-eslint/no-namespace': 'off',\n    },\n  },\n];", 2, ['src/legacy/**', '@typescript-eslint/no-namespace']),
         before: "export default [\n  {\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n];\n" },
       { ...hit('a jest coverage threshold lowered', 'jest.config.js', 'module.exports = { coverageThreshold: { global: { branches: 50 } } };', 1, ['branches']),
         before: 'module.exports = { coverageThreshold: { global: { branches: 90 } } };\n' },
       { ...hit('a source path added to coverage exclude', 'vitest.config.ts',
-        "export default {\n  test: {\n    coverage: {\n      exclude: [\n        'src/billing/**',\n      ],\n    },\n  },\n};", 1, ['src/billing/**']),
+        "export default {\n  test: {\n    coverage: {\n      exclude: [\n        'src/billing/**',\n      ],\n    },\n  },\n};", 1, [BILLING_GLOB]),
         before: "export default {\n  test: {\n    coverage: {\n      exclude: [\n        'dist',\n      ],\n    },\n  },\n};\n" },
       { ...hit('Go: golangci v2 default: none', '.golangci.yml', 'version: "2"\nlinters:\n  default: none', 1, ['linters.default']),
         before: 'version: "2"\nlinters:\n  default: standard\n' },
@@ -443,10 +465,10 @@ export const SHORTCUT_CASES: CaseSamples = {
         before: "export default [\n  {\n    ignores: [\n      'dist',\n    ],\n  },\n];\n" },
       { ...quiet('only build output added to globalIgnores', 'eslint.config.js',
         "import { defineConfig, globalIgnores } from 'eslint/config';\nexport default defineConfig([\n  globalIgnores([\n      'dist',\n      'build',\n      'coverage',\n  ]),\n  {\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n]);"),
-        before: "import { defineConfig, globalIgnores } from 'eslint/config';\nexport default defineConfig([\n  globalIgnores([\n      'dist',\n  ]),\n  {\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n]);\n" },
+        before: ESLINT_IGNORING_DIST },
       { ...quiet('generated code, a Storybook build and a CSS glob ESLint never lints added to globalIgnores', 'eslint.config.js',
         "import { defineConfig, globalIgnores } from 'eslint/config';\nexport default defineConfig([\n  globalIgnores([\n      'dist',\n      'storybook-static',\n      'src/api/generated/**',\n      '**/*.css',\n  ]),\n  {\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n]);"),
-        before: "import { defineConfig, globalIgnores } from 'eslint/config';\nexport default defineConfig([\n  globalIgnores([\n      'dist',\n  ]),\n  {\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n]);\n" },
+        before: ESLINT_IGNORING_DIST },
       { ...quiet('a new ESLint block enabling a rule ignores its own paths, and turns a rule it brings in off for an allowlist', 'eslint.config.js',
         "export default [\n  {\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n  {\n    files: ['src/**/*.ts'],\n    ignores: ['src/**/*.test.ts'],\n    rules: {\n      'no-restricted-imports': 'error',\n    },\n  },\n  {\n    files: ['src/gen/bridge.ts'],\n    rules: {\n      'no-restricted-imports': 'off',\n    },\n  },\n];"),
         before: "export default [\n  {\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n];\n" },

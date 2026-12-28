@@ -18,13 +18,15 @@ const FUNCTION_TYPES = new Set(['function_declaration', 'method_declaration']);
 
 /**
  * Every node under `n`, depth first, each with the proven locals of its
- * enclosing function. A closure may redeclare a name, so inside one no local
+ * enclosing function and its parent node. A closure may redeclare a name, so inside one no local
  * is proven.
  */
-function* nodes(n: ASTNode, locals: Record<string, GoLocalType> | null = null): Generator<[ASTNode, Record<string, GoLocalType> | null]> {
+function* nodes(
+  n: ASTNode, locals: Record<string, GoLocalType> | null = null, parent: ASTNode | null = null,
+): Generator<[ASTNode, Record<string, GoLocalType> | null, ASTNode | null]> {
   const scope = FUNCTION_TYPES.has(n.type) ? goLocals(n) : n.type === 'func_literal' ? null : locals;
-  yield [n, scope];
-  for (const c of n.children ?? []) yield* nodes(c, scope);
+  yield [n, scope, parent];
+  for (const c of n.children ?? []) yield* nodes(c, scope, n);
 }
 
 /** `pkg.Name` split into the package and an exported name, or null. */
@@ -49,8 +51,9 @@ function methodOfImportedType(local: GoLocalType | undefined, method: string, pk
 }
 
 /**
- * Go: every `pkg.Func(…)` call whose operand names an imported package, and
- * every method call on a local whose proven type comes from one.
+ * Go: every `pkg.Func(…)` call whose operand names an imported package, every
+ * method call on a local whose proven type comes from one, and every `pkg.Name`
+ * used as a value (a variable, a constant, a function passed along).
  * @param root - The file's AST root.
  * @param source - The file's source text.
  * @returns Each call with the declaration's name (`Func`, `T.Method` or `Fn().Method`) and the package's import path, in source order; empty when the file calls no imported package.
@@ -59,7 +62,17 @@ export function goImportedCalls(root: ASTNode, source: string): ImportedCall[] {
   const out: ImportedCall[] = [];
   // Package name in scope (an alias, else goimports' default name) → import path.
   const pkgs = rawImportMap(getRawNode(root));
-  for (const [n, locals] of nodes(root)) {
+  for (const [n, locals, parent] of nodes(root)) {
+    // `pkg.Name` used as a value, not called: a variable, a constant, or a
+    // function passed along (staticcheck SA1019 judges every use).
+    if (n.type === 'selector_expression' && !(parent?.type === 'call_expression' && parent.children?.[0] === n)) {
+      const [operand, , field] = n.children ?? [];
+      const importPath = operand?.type === 'identifier' && field ? pkgs.get(nodeText(source, operand)) : undefined;
+      if (importPath && field) {
+        out.push({ imported: nodeText(source, field), specifier: importPath, construct: nodeText(source, n), line: n.location.start.line, column: n.location.start.column + 1 });
+      }
+      continue;
+    }
     if (n.type !== 'call_expression') continue;
     const callee = n.children?.[0];
     if (callee?.type !== 'selector_expression') continue;
