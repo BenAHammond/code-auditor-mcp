@@ -93,13 +93,17 @@ function isPolyfill(assign: ASTNode, target: string, parents: ReadonlyMap<ASTNod
  * it is the program.
  */
 const LAUNCH_CHECK = /process\.argv(?:\[1\]|\.at\(1\))|import\.meta\.main\b|require\.main\b|\bBun\.main\b/;
+/** A read of the program's own command-line arguments: `process.argv.slice(2)`, `process.argv[2]`, `parseArgs(` from node:util. */
+const ARGUMENTS_READ = /process\.argv\s*(?:\.slice\(\s*2\s*\)|\[\s*[2-9]\s*\])|\bparseArgs\s*\(/;
 
 /**
  * Whether the module runs as a program: its top level calls a function the file
  * declares (`main()`, `seed().catch(…)`, `await main()`), the script shape a
  * runtime executes directly, like Go's `package main`; or it has a main guard,
  * a top-level `if` that tests how it was launched (`if (require.main === module)`,
- * or `const isMain = process.argv[1]?.includes("x"); if (isMain) …`).
+ * or `const isMain = process.argv[1]?.includes("x"); if (isMain) …`); or its
+ * top level reads its command-line arguments (`const [dir, port] =
+ * process.argv.slice(2)`), which only a program run with them does.
  */
 function runsAsProgram(root: ASTNode, source: string): boolean {
   const topLevelValues = new Map<string, string>();
@@ -118,6 +122,10 @@ function runsAsProgram(root: ASTNode, source: string): boolean {
     return [...nodes(cond)].some((n) => n.type === 'identifier' && LAUNCH_CHECK.test(topLevelValues.get(nodeText(source, n)) ?? ''));
   });
   if (mainGuard) return true;
+  const readsArguments = (root.children ?? []).some((stmt) =>
+    (stmt.type === 'lexical_declaration' || stmt.type === 'variable_declaration' || stmt.type === 'expression_statement')
+    && ARGUMENTS_READ.test(nodeText(source, stmt)));
+  if (readsArguments) return true;
   const own = new Set<string>();
   for (const stmt of root.children ?? []) {
     const decl = stmt.type === 'export_statement' ? stmt.children?.find((c) => c.type === 'function_declaration') : stmt;

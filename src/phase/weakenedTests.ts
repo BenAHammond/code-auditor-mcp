@@ -27,7 +27,9 @@ export interface WeakenedTest {
   testLine: number;
 }
 
-const ASSERTION = /^\s*(?:await\s+)?(?:expect(?:\.\w+)?\s*\(|assert(?:\.\w+)?\s*\(|t\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|(?:assert|require)\.\w+\s*\()/;
+/** A retrying wrapper an assertion may sit in unchanged: `await vi.waitFor(() => expect(…))`, testing-library's `waitFor(async () => { expect(…`. */
+const WAIT_FOR = /(?:(?:vi|jest)\.)?waitFor\s*\(\s*(?:async\s*)?\(\s*\)\s*=>\s*\{?\s*/.source;
+const ASSERTION = new RegExp(String.raw`^\s*(?:await\s+)?(?:${WAIT_FOR})?(?:expect(?:\.\w+)?\s*\(|assert(?:\.\w+)?\s*\(|t\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|(?:assert|require)\.\w+\s*\()`);
 const VALUE_MATCHER = /\.(?:not\.)?(?:toEqual|toStrictEqual|toBe|toMatchObject|toHaveLength|toContain|toContainEqual|toHaveProperty|toMatch|toThrow)\s*\(\s*\S/;
 const LOOSE_MATCHER = /\.(?:toBeDefined|toBeTruthy|toBeFalsy|not\.toBeNull|not\.toBeUndefined|toThrow)\s*\(\s*\)/;
 

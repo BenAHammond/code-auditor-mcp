@@ -125,11 +125,32 @@ function isTestDouble(opener: string): boolean {
   const method = /^\s*func\s*\([^)]*\)\s*([A-Za-z_]\w*)\s*[[(]/.exec(opener);
   if (method) return !SUITE_METHOD.test(method[1]);
   if (/[\w\]]\s*:\s*func\s*\(/.test(opener)) return !/\btesting\./.test(opener);
-  return /\b(?:vi|jest)\.fn\s*\(|\.mockImplementation(?:Once)?\s*\(/.test(opener);
+  return /\b(?:vi|jest)\.fn\s*\(|\.mockImplementation(?:Once)?\s*\(|\.route\s*\(|\bintercept\s*\(|\b(?:http|rest)\.(?:get|post|put|patch|delete|all)\s*\(/.test(opener);
 }
 
 /** A test suite's own method (testify, gocheck): a test or its setup, not a fake's work. */
 const SUITE_METHOD = /^(?:Test|Benchmark|Fuzz|Example|Setup|SetUp|TearDown|BeforeTest|AfterTest|HandleStats)/;
+
+/** A test assertion line, the expectation itself without `await` or a trailing `;`. */
+const EXPECTATION = /^\s*(?:await\s+)?(expect\b.*?);?\s*$/;
+
+/**
+ * Whether a sleep waits before checking that something did not happen: the
+ * first code line after it is an assertion that is negated (`.not.`), or one
+ * the same test already made earlier (`waitFor(() => expect(locale).toHaveTextContent("fr"))`,
+ * then later `expect(locale).toHaveTextContent("fr")`), so it can only check
+ * that the state stayed. Absence cannot be polled for; a short wait before
+ * such a check gives the wrong outcome a chance to show rather than hiding a race.
+ */
+function checksAbsence(lines: readonly string[], sleepLine: number, from: number): boolean {
+  let next = sleepLine;
+  while (next < lines.length && /^\s*(?:\/\/.*)?$/.test(lines[next])) next++;
+  const expectation = EXPECTATION.exec(lines[next] ?? '')?.[1];
+  if (!expectation) return false;
+  if (/\.not\./.test(expectation)) return true;
+  for (let i = from; i < sleepLine - 1; i++) if (lines[i].includes(expectation)) return true;
+  return false;
+}
 
 /** A fixed sleep added to a test, with a non-zero delay and no comment giving its reason. */
 function fixedSleep(text: string, line: number, file: string, lines: readonly string[]): FlakyMask | undefined {
@@ -141,6 +162,7 @@ function fixedSleep(text: string, line: number, file: string, lines: readonly st
     if (explained(lines, line)) return undefined;
     const fn = enclosingFunction(lines, line);
     if (fn && isTestDouble(fn.text)) return undefined;
+    if (!isGo && fn && checksAbsence(lines, line, fn.line)) return undefined;
     if (isGo && fn && waitsOutOwnDeadline(lines, fn.line, line, goDurations(text)[0])) return undefined;
     return { kind: 'fixed-sleep', line, text };
   }
