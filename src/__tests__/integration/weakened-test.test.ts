@@ -298,6 +298,43 @@ describe('an assertion of code the edit deletes', () => {
   });
 });
 
+describe('a removed test block that rendered a component the edit deletes', () => {
+  const KEPT = [VITEST_IMPORT, "it('keeps', () => {", '  expect(1).toBe(1);', '});'];
+  const MARK = ['/** m */', "export const Mark = (): string => 'tile';"];
+  /**
+   * An edit to src/badge.spec.ts that removes `import { Mark } from './mark.js'`
+   * and a test whose assertion checks what `render(<Mark />)` on the line
+   * above it built, so the assertion itself calls nothing imported. With
+   * `markDeleted`, the same edit deletes src/mark.ts.
+   */
+  async function removedMarkTest(markDeleted: boolean): Promise<Violation[]> {
+    const dir = workspace('ca-weak-block-', {
+      'package.json': '{"name":"wb","type":"module"}\n',
+      'src/price.ts': PRICE_SOURCE,
+      'src/badge.spec.ts': `${KEPT.join('\n')}\n`,
+      ...(markDeleted ? {} : { 'src/mark.ts': `${MARK.join('\n')}\n` }),
+    });
+    const diff = [
+      ...PRICE_HUNK,
+      'diff --git a/src/badge.spec.ts b/src/badge.spec.ts', '--- a/src/badge.spec.ts', '+++ b/src/badge.spec.ts',
+      '@@ -2 +1,0 @@', "-import { Mark } from './mark.js';",
+      '@@ -4,4 +2,0 @@', "-it('tile', () => {", '-  const view = render(<Mark />);', "-  expect(view.firstChild).toHaveClass('tile');", '-});',
+      ...(markDeleted ? deletionHunk('src/mark.ts', MARK) : []),
+      '',
+    ].join('\n');
+    stubEdit(dir, diff, markDeleted ? ['src/mark.ts'] : []);
+    return weakenedFindings(dir, 'src/price.ts');
+  }
+
+  it('does not report the assertion when the same edit deletes the component', async () => {
+    expect(await removedMarkTest(true)).toEqual([]);
+  });
+
+  it('still reports it when the component stays', async () => {
+    expect(await removedMarkTest(false)).toHaveLength(1);
+  });
+});
+
 describe('an assertion of a function the edit removes from a module that stays', () => {
   const LEGACY_ASSERTION = '  expect(legacyCheck(1)).toBe(false);';
   const BEFORE = ['/** l */', 'export function legacyCheck(n: number): boolean {', '  return n > 1;', '}'];
@@ -416,6 +453,30 @@ describe('a deleted test file whose subject the edit also deletes', () => {
   it('still reports them when that file stays', async () => {
     const found = await deletedClassSpec(false);
     expect(found.map((v) => v.message.includes('expect(result).toBe(true);'))).toEqual([true]);
+  });
+
+  /**
+   * The same edit, but the deleted spec is src/month-view.spec.ts, named after
+   * nothing the edit deletes. With `alsoImportsPrice`, it imports src/price.ts
+   * too, a project module that stays.
+   */
+  function deletedOtherNamedSpec(alsoImportsPrice: boolean): Promise<Violation[]> {
+    const lines = alsoImportsPrice ? [SPEC_LINES[0], "import { price } from './price.js';", ...SPEC_LINES.slice(1)] : SPEC_LINES;
+    return deletedTestAndSubject('ca-weak-subject-named-', {
+      files: { 'package.json': '{"name":"ws","type":"module"}\n', 'src/price.ts': PRICE_SOURCE },
+      changed: 'src/price.ts', changedHunk: PRICE_HUNK,
+      test: { path: 'src/month-view.spec.ts', lines },
+      subject: { path: 'src/legacy.ts', lines: LEGACY_CLASS },
+      subjectDeleted: true,
+    });
+  }
+
+  it('does not report a spec named after something else when every project module it imports is deleted', async () => {
+    expect(await deletedOtherNamedSpec(false)).toEqual([]);
+  });
+
+  it('still reports it when it also imports a project module that stays', async () => {
+    expect(await deletedOtherNamedSpec(true)).toHaveLength(1);
   });
 });
 

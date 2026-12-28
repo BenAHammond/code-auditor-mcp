@@ -205,7 +205,14 @@ export function testsDeletedCode(
     const specifier = removedImports.get(name) as string;
     return !support.isPackageSpecifier(specifier) || resolvesTo(specifier, diff.file, known, projectRoot) !== undefined;
   };
-  const imported = [...weakening.text.matchAll(CALLED)].map((m) => m[1]).filter((name) => removedImports.has(name) && fromProject(name));
+  const called = [...weakening.text.matchAll(CALLED)].map((m) => m[1]).filter((name) => removedImports.has(name) && fromProject(name));
+  // An assertion that calls no removed import checks what the removed lines
+  // around it built: `render(<SpaceMark …/>)` or `const months = count(…)` above it.
+  const inBlock = (): string[] => {
+    const block = removedBlock(diff, weakening.testLine).map((l) => l.text).join('\n');
+    return [...removedImports.keys()].filter((name) => fromProject(name) && mentions(block, name));
+  };
+  const imported = called.length > 0 ? called : inBlock();
   return imported.length > 0
     && imported.every((name) => !addedImports.has(name)
       && (resolvesTo(removedImports.get(name) as string, diff.file, deleted, projectRoot) !== undefined || goneFromModule(name)));
@@ -279,10 +286,12 @@ export function testsMovedIntoHelper(weakening: WeakenedTest, diff: FileDiff, he
  * Whether a deleted test file's subject is deleted by the same edit: it is
  * named after a file the edit deletes and either imports that file or sits
  * beside it (a test that shares its subject's package directory imports
- * nothing: `crypto_test.go` tests `crypto.go`). Then every check
- * it held was of code that no longer exists, whether or not an assertion calls
- * the subject directly (a class-based spec builds the subject in setup and
- * asserts on its results).
+ * nothing: `crypto_test.go` tests `crypto.go`), or every project module it
+ * imports is a file the edit deletes (`calendar-month-picker.test.tsx` importing
+ * only `@/components/CalendarView/MonthPicker`). Then every check it held was
+ * of code that no longer exists, whether or not an assertion calls the subject
+ * directly (a class-based spec builds the subject in setup and asserts on its
+ * results).
  * @param diff - The deleted test file's diff (removed lines only).
  * @param deleted - The files the edit deletes (absolute).
  * @param projectRoot - The project root, for resolving the test's tsconfig path aliases.
@@ -294,8 +303,14 @@ export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>
   const dir = path.dirname(diff.file);
   const besideIt = [...deleted].some((file) =>
     file !== diff.file && path.dirname(file) === dir && stem(file) === own && path.basename(file) === own + path.extname(file));
-  return besideIt || [...importsIn(diff.removed).values()].some((specifier) =>
-    resolvesTo(specifier, diff.file, deleted, projectRoot) !== undefined && stem(specifier) === own);
+  if (besideIt) return true;
+  const support = supportForFile(diff.file);
+  const imports = [...importsIn(diff.removed).values()].map((specifier) => ({
+    specifier, gone: resolvesTo(specifier, diff.file, deleted, projectRoot) !== undefined,
+  }));
+  if (imports.some(({ specifier, gone }) => gone && stem(specifier) === own)) return true;
+  const fromProject = imports.filter(({ specifier, gone }) => gone || !support.isPackageSpecifier(specifier));
+  return fromProject.length > 0 && fromProject.every(({ gone }) => gone);
 }
 
 const TEST_OPENER = /^\s*(?:test|it)(?:\.\w+)*\s*\(/;
