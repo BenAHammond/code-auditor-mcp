@@ -306,9 +306,11 @@ describe('an assertion of a function the edit removes from a module that stays',
    * from ./legacy.js and the assertion calling it, and changes src/legacy.ts,
    * which stays. With `exportRemoved`, the edit removes `legacyCheck` from it
    * (it now exports only `current`); without, it renames the parameter and
-   * `legacyCheck` is still exported. `changed` audits both edited sources.
+   * `legacyCheck` is still exported. `changed` audits both edited sources. The
+   * import is written as `specifier`; a non-relative one is a tsconfig `paths`
+   * alias (`@/*` → `./src/*`).
    */
-  async function editedLegacyModule(exportRemoved: boolean): Promise<Violation[]> {
+  async function editedLegacyModule(exportRemoved: boolean, specifier = './legacy.js'): Promise<Violation[]> {
     const after = exportRemoved
       ? ['/** c */', 'export function current(n: number): boolean {', '  return n > 2;', '}']
       : ['/** l */', 'export function legacyCheck(value: number): boolean {', '  return value > 1;', '}'];
@@ -317,11 +319,12 @@ describe('an assertion of a function the edit removes from a module that stays',
       'src/price.ts': PRICE_SOURCE,
       'src/price.spec.ts': EMPTY_SPEC,
       'src/legacy.ts': `${after.join('\n')}\n`,
+      ...(specifier.startsWith('.') ? {} : { 'tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}\n' }),
     });
     const diff = [
       ...PRICE_HUNK,
       ...SPEC_HEADER,
-      '@@ -2 +1,0 @@', "-import { legacyCheck } from './legacy.js';", '@@ -4 +2,0 @@', `-${LEGACY_ASSERTION}`,
+      '@@ -2 +1,0 @@', `-import { legacyCheck } from '${specifier}';`, '@@ -4 +2,0 @@', `-${LEGACY_ASSERTION}`,
       'diff --git a/src/legacy.ts b/src/legacy.ts', '--- a/src/legacy.ts', '+++ b/src/legacy.ts', '@@ -1,4 +1,4 @@',
       ...BEFORE.map((l) => `-${l}`), ...after.map((l) => `+${l}`),
       '',
@@ -337,6 +340,46 @@ describe('an assertion of a function the edit removes from a module that stays',
   it('still reports it when the edited module still exports the function', async () => {
     const found = await editedLegacyModule(false);
     expect(found.map((v) => v.message.includes('expect(legacyCheck(1)).toBe(false);'))).toEqual([true]);
+  });
+
+  it('follows a tsconfig paths alias to the module: no report when it no longer exports the name, a report when it still does', async () => {
+    expect(await editedLegacyModule(true, '@/legacy')).toEqual([]);
+    expect(await editedLegacyModule(false, '@/legacy')).toHaveLength(1);
+  });
+});
+
+describe('a deleted test file whose function the edit removes from a module that stays', () => {
+  /**
+   * An edit that deletes tests/tag-rule.spec.ts (which imports `expect` from
+   * vitest and `ruleUsage` through the tsconfig alias `@/lib/tag`) and changes
+   * src/lib/tag.ts. With `exportRemoved`, the module no longer exports
+   * `ruleUsage`; without, it still does.
+   */
+  async function deletedAliasSpec(exportRemoved: boolean): Promise<Violation[]> {
+    const spec = [VITEST_IMPORT, "import { ruleUsage } from '@/lib/tag';", "it('counts', () => {", '  expect(ruleUsage(2)).toBe(2);', '});'];
+    const before = ['/** u */', 'export const ruleUsage = (n: number): number => n;'];
+    const after = exportRemoved ? ['/** l */', 'export const ruleLabel = (n: number): string => String(n);'] : ['/** u */', 'export const ruleUsage = (count: number): number => count;'];
+    const dir = workspace('ca-weak-del-alias-', {
+      'package.json': '{"name":"wa","type":"module"}\n',
+      'tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}\n',
+      'src/lib/tag.ts': `${after.join('\n')}\n`,
+    });
+    const diff = [
+      ...deletionHunk('tests/tag-rule.spec.ts', spec),
+      'diff --git a/src/lib/tag.ts b/src/lib/tag.ts', '--- a/src/lib/tag.ts', '+++ b/src/lib/tag.ts', '@@ -1,2 +1,2 @@',
+      ...before.map((l) => `-${l}`), ...after.map((l) => `+${l}`),
+      '',
+    ].join('\n');
+    stubEdit(dir, diff, ['tests/tag-rule.spec.ts']);
+    return weakenedFindings(dir, 'src/lib/tag.ts');
+  }
+
+  it('does not report it: the function it asserted on is gone, though its vitest import is removed too', async () => {
+    expect(await deletedAliasSpec(true)).toEqual([]);
+  });
+
+  it('reports it when the module still exports the function', async () => {
+    expect(await deletedAliasSpec(false)).toHaveLength(1);
   });
 });
 

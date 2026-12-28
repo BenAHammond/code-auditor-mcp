@@ -383,8 +383,8 @@ export function detectWeakenedTests(
       addedElsewhere.set(w.text, (addedElsewhere.get(w.text) ?? 0) - 1);
       return true;
     };
-    const excused = (w: WeakenedTest): boolean => testsDeletedCode(w, diff, deleted, exportsAfter) || testsDeletedRoute(w, diff, deleted, present) || testsMovedIntoHelper(w, diff, helpers) || moved(w);
-    if (diff.deleted) return testsDeletedSubject(diff, deleted) ? [] : deletedTestFindings(diff, projectRoot, excused);
+    const excused = (w: WeakenedTest): boolean => testsDeletedCode(w, diff, deleted, exportsAfter, projectRoot) || testsDeletedRoute(w, diff, deleted, present) || testsMovedIntoHelper(w, diff, helpers) || moved(w);
+    if (diff.deleted) return testsDeletedSubject(diff, deleted, projectRoot) ? [] : deletedTestFindings(diff, projectRoot, excused);
     const matched = codeUnderTest(diff.file, sources);
     const testLine = firstAdded(Object.hasOwn(editLines, diff.file) ? editLines[diff.file] : []);
     // An edit that only removes lines from the test leaves no added line in it:

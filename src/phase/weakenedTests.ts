@@ -14,6 +14,7 @@
  */
 import path from 'node:path';
 import type { DiffLine, FileDiff } from '../facts/edits.js';
+import { supportForFile } from './languageSupport.js';
 
 /** One weakening of a test file. */
 export interface WeakenedTest {
@@ -100,8 +101,6 @@ export function findWeakenings(diff: FileDiff): WeakenedTest[] {
 const IMPORT_LINE = /^\s*import\s+(?:type\s+)?(.+?)\s+from\s+['"]([^'"]+)['"]/;
 /** A called name, or the root of a called member chain (`ns` in `ns.fn(`). */
 const CALLED = /([A-Za-z_$][\w$]*)(?:\s*\.\s*[\w$]+)*\s*\(/g;
-/** The extensions (and index files) a relative specifier may name a source by. */
-const SOURCE_SUFFIXES = ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '/index.ts', '/index.tsx', '/index.js'];
 
 /** The local names an import clause binds. */
 function boundNames(clause: string): string[] {
@@ -143,24 +142,17 @@ function namedImportsIn(lines: readonly DiffLine[]): Map<string, { specifier: st
   return out;
 }
 
-/** The source file a relative specifier written in `testFile` names, among `known`; undefined when none. */
-function namedSource(specifier: string, testFile: string, known: (file: string) => boolean): string | undefined {
-  if (!specifier.startsWith('.')) return undefined;
-  const written = path.resolve(path.dirname(testFile), specifier);
-  const bare = written.replace(/\.(?:[cm]?js|jsx)$/, '');
-  for (const suffix of SOURCE_SUFFIXES) {
-    if (known(written + suffix)) return written + suffix;
-    if (known(bare + suffix)) return bare + suffix;
-  }
-  return undefined;
-}
-
-/** Whether a relative specifier, written in `testFile`, names one of `deleted`. */
-function namesDeletedFile(specifier: string, testFile: string, deleted: ReadonlySet<string>): boolean {
-  if (!specifier.startsWith('.')) return false;
-  const written = path.resolve(path.dirname(testFile), specifier);
-  const bare = written.replace(/\.(?:[cm]?js|jsx)$/, '');
-  return SOURCE_SUFFIXES.some((suffix) => deleted.has(written + suffix) || deleted.has(bare + suffix));
+/**
+ * The file among `files` that an import specifier written in `testFile` names,
+ * through the language's own resolver: a relative path, a tsconfig `paths`
+ * alias of the config governing the test (`@/lib/tag`), or the `@/`/`~/`
+ * fallback. Undefined when it names none of them or the language resolves no
+ * file-scoped imports.
+ */
+function resolvesTo(specifier: string, testFile: string, files: ReadonlySet<string>, projectRoot: string | undefined): string | undefined {
+  if (files.size === 0) return undefined;
+  const resolved = supportForFile(testFile).resolveImport?.(specifier, testFile, files, projectRoot, undefined);
+  return resolved?.kind === 'in-repo' ? resolved.path : undefined;
 }
 
 /**
@@ -184,26 +176,37 @@ export type ExportsAfterEdit = ReadonlyMap<string, ReadonlySet<string>>;
  * @param diff - The test file's diff.
  * @param deleted - The files the edit deletes (absolute).
  * @param exportsAfter - The audited modules' exports after the edit.
+ * @param projectRoot - The project root, for resolving the test's tsconfig path aliases.
  * @returns Whether the weakening is the removal of a deleted function's test.
  */
 export function testsDeletedCode(
-  weakening: WeakenedTest, diff: FileDiff, deleted: ReadonlySet<string>, exportsAfter: ExportsAfterEdit = new Map(),
+  weakening: WeakenedTest, diff: FileDiff, deleted: ReadonlySet<string>, exportsAfter: ExportsAfterEdit = new Map(), projectRoot?: string,
 ): boolean {
   if (weakening.kind !== 'assertion-removed' || (deleted.size === 0 && exportsAfter.size === 0)) return false;
   const removedImports = importsIn(diff.removed);
   const removedNamed = namedImportsIn(diff.removed);
+  const read = new Set(exportsAfter.keys());
   const addedImports = importsIn(diff.added);
   const goneFromModule = (name: string): boolean => {
     const named = removedNamed.get(name);
     if (!named) return false;
-    const module = namedSource(named.specifier, diff.file, (f) => exportsAfter.has(f));
+    const module = resolvesTo(named.specifier, diff.file, read, projectRoot);
     const exported = module ? exportsAfter.get(module) : undefined;
     return exported !== undefined && !exported.has(named.imported) && !exported.has('*');
   };
-  const imported = [...weakening.text.matchAll(CALLED)].map((m) => m[1]).filter((name) => removedImports.has(name));
+  // Only project code can have been deleted: a test framework's or library's
+  // name (`expect` from vitest, whose import a deleted test file also removes)
+  // is not the subject, unless its specifier is a bare tsconfig alias to a known module.
+  const known = new Set([...read, ...deleted]);
+  const support = supportForFile(diff.file);
+  const fromProject = (name: string): boolean => {
+    const specifier = removedImports.get(name) as string;
+    return !support.isPackageSpecifier(specifier) || resolvesTo(specifier, diff.file, known, projectRoot) !== undefined;
+  };
+  const imported = [...weakening.text.matchAll(CALLED)].map((m) => m[1]).filter((name) => removedImports.has(name) && fromProject(name));
   return imported.length > 0
     && imported.every((name) => !addedImports.has(name)
-      && (namesDeletedFile(removedImports.get(name) as string, diff.file, deleted) || goneFromModule(name)));
+      && (resolvesTo(removedImports.get(name) as string, diff.file, deleted, projectRoot) !== undefined || goneFromModule(name)));
 }
 
 /** A test helper a call can reach: where it is declared, its parameters, and its statement body. */
@@ -280,16 +283,17 @@ export function testsMovedIntoHelper(weakening: WeakenedTest, diff: FileDiff, he
  * asserts on its results).
  * @param diff - The deleted test file's diff (removed lines only).
  * @param deleted - The files the edit deletes (absolute).
+ * @param projectRoot - The project root, for resolving the test's tsconfig path aliases.
  * @returns True when the test's named subject is among the deleted files.
  */
-export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>): boolean {
+export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>, projectRoot?: string): boolean {
   if (!diff.deleted || deleted.size === 0) return false;
   const own = stem(diff.file);
   const dir = path.dirname(diff.file);
   const besideIt = [...deleted].some((file) =>
     file !== diff.file && path.dirname(file) === dir && stem(file) === own && path.basename(file) === own + path.extname(file));
   return besideIt || [...importsIn(diff.removed).values()].some((specifier) =>
-    namesDeletedFile(specifier, diff.file, deleted) && stem(specifier) === own);
+    resolvesTo(specifier, diff.file, deleted, projectRoot) !== undefined && stem(specifier) === own);
 }
 
 const TEST_OPENER = /^\s*(?:test|it)(?:\.\w+)*\s*\(/;
