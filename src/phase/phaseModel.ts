@@ -397,10 +397,12 @@ export async function runPhaseModelOverFiles(
   };
 }
 
+const NO_FILES: ReadonlySet<string> = new Set();
+
 /**
  * An edit-scoped rule's findings on the lines the edit changed (none without an
- * edit): a line it added, or a line of a test file it deleted or only removed
- * lines from, which has no added line to sit on.
+ * edit): a line it added, or, for a rule that judges removals, a line of a test
+ * file the edit deleted or only removed lines from, which has no added line to sit on.
  * @param found - The rule's findings.
  * @param lines - The lines the edit adds per file.
  * @param unanchored - The absolute paths of test files the edit deletes or only removes lines from.
@@ -1078,7 +1080,7 @@ async function analyzeAll(
     // under the rule's ID so the gate's per-rule breakdown reports the dominant
     // rule again, not `(no rules recorded)`.
     const ruleFindings = await withRuleTimingAsync(rule.id, () => analyzeRule(rule, ctx as never, { tailwindClasses: tailwindClassesFor(infra.projectRoot) })) as readonly Finding[];
-    appendAll(findings, rule.judgesEdits ? onEditLines(ruleFindings, infra?.editLines, unanchoredTests) : ruleFindings);
+    appendAll(findings, rule.judgesEdits ? onEditLines(ruleFindings, infra?.editLines, rule.judgesRemovals ? unanchoredTests : NO_FILES) : ruleFindings);
   }
   return { findings, diagnostics, candidates };
 }

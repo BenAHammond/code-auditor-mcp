@@ -66,6 +66,8 @@ export type FunctionIndexFact = {
   isExported: boolean;
   complexity: number;
   body: string | null;
+  /** The parameters' names, in order (the adapter's `functionParameters`); absent when not read. */
+  parameters?: string[];
   /** The function's doc comment as the language writes it (a JSDoc block, Go
    *  `//` lines), from the adapter's `getDocumentation`; absent when it has none. */
   doc?: string;

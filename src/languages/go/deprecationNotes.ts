@@ -81,10 +81,12 @@ export class GoDeprecationNotes implements DeprecationNotes {
         noteOf(m[1], m[2] ? `${m[2]}.${m[3]}` : m[3]);
       }
       // `var Name` / `const Name` / `type Name` under its doc comment, and each
-      // spec of a `var ( … )` / `const ( … )` / `type ( … )` group under its own.
+      // spec of a `var ( … )` / `const ( … )` / `type ( … )` group under its own:
+      // gofmt indents a spec one tab, and a struct field or interface method
+      // inside a grouped type two, which is not a package-level name.
       for (const m of source.matchAll(/((?:^\/\/.*\n)+)(?:var|const|type)\s+([A-Z]\w*)\b/gm)) noteOf(m[1], m[2]);
       for (const group of source.matchAll(/^(?:var|const|type)\s*\(\n([\s\S]*?)^\)/gm)) {
-        for (const m of group[1].matchAll(/((?:^[ \t]+\/\/.*\n)+)[ \t]+([A-Z]\w*)\b/gm)) noteOf(m[1], m[2]);
+        for (const m of group[1].matchAll(/((?:^\t\/\/.*\n)+)\t([A-Z]\w*)\b/gm)) noteOf(m[1], m[2]);
       }
       // `func Name(params) *Type` / `(Type, error)`: the first result's own type name.
       for (const m of source.matchAll(/^func\s+([A-Z]\w*)\s*\([^()]*\)\s*\(?\s*\*?([A-Z]\w*)\b/gm)) results.set(m[1], m[2]);

@@ -84,8 +84,14 @@ function isPolyfill(assign: ASTNode, target: string, parents: ReadonlyMap<ASTNod
 }
 
 
-/** What a module reads to learn whether it was launched as the program. */
-const LAUNCH_CHECK = /process\.argv|import\.meta\.(?:main|url|filename|path)|require\.main/;
+/**
+ * What a module reads to learn whether it was launched as the program: the
+ * launched script's path (`process.argv[1]`, which an `import.meta.url`
+ * comparison is made against), `require.main` or `import.meta.main`. A flag
+ * read (`process.argv.includes('--debug')`) says how it was run, not whether
+ * it is the program.
+ */
+const LAUNCH_CHECK = /process\.argv(?:\[1\]|\.at\(1\))|import\.meta\.main\b|require\.main\b/;
 
 /**
  * Whether the module runs as a program: its top level calls a function the file
@@ -133,10 +139,14 @@ function runsAsProgram(root: ASTNode, source: string): boolean {
 
 /**
  * Whether an assignment wraps the builtin it replaces: the new value is a
- * function that calls the original, saved beforehand (`const orig =
- * console.error.bind(console); console.error = (...a) => { orig(...a); post(a); }`).
- * Every caller still gets the real behaviour, with something added (a log
- * tap, error reporting), so nothing the test run depends on is substituted.
+ * function that calls the original, saved beforehand, unconditionally (a
+ * statement of its own body, or its whole expression body) with every argument
+ * it was given (`const orig = console.error.bind(console); console.error =
+ * (...a) => { orig(...a); post(a); }`). Every caller still gets the real
+ * behaviour, with something added (a log tap, error reporting), so nothing the
+ * test run depends on is substituted. A wrapper that changes an argument
+ * (`orig(fn, 0)`), the result (`now() + 86_400_000`) or whether the original
+ * runs (`if (…) orig(...a)`) substitutes behaviour.
  */
 function wrapsOriginal(assign: ASTNode, target: string, root: ASTNode, source: string): boolean {
   const value = assign.children?.[assign.children.length - 1];
@@ -151,11 +161,36 @@ function wrapsOriginal(assign: ASTNode, target: string, root: ASTNode, source: s
     }
   }
   if (saved.size === 0) return false;
-  return [...nodes(value)].some((n) => {
-    if (n.type !== 'call_expression') return false;
-    const callee = compact(nodeText(source, n.children?.[0] ?? n));
-    return saved.has(callee) || saved.has(callee.replace(/\.(?:apply|call)$/, ''));
+  const params = value.children?.find((c) => c.type === 'formal_parameters' || c.type === 'identifier');
+  const names = params ? parameterNames(nodeText(source, params)) : [];
+  const body = value.children?.[value.children.length - 1];
+  if (!body) return false;
+  // The call runs every time: the arrow's whole expression body, or a statement of the function's own body.
+  const calls = body.type === 'statement_block'
+    ? (body.children ?? []).flatMap((st) => (st.type === 'expression_statement' || st.type === 'return_statement') ? (st.children ?? []) : [])
+    : [body];
+  return calls.some((call) => {
+    const inner = call.type === 'await_expression' ? call.children?.[call.children.length - 1] : call;
+    if (inner?.type !== 'call_expression') return false;
+    const callee = compact(nodeText(source, inner.children?.[0] ?? inner));
+    const args = compact(nodeText(source, inner.children?.[1] ?? inner)).replace(/^\(|\)$/g, '');
+    if (saved.has(callee)) return args === names.join(',');
+    const via = /^(.*)\.(apply|call)$/.exec(callee);
+    if (!via || !saved.has(via[1])) return false;
+    const rest = args.slice(args.indexOf(',') + 1);
+    if (via[2] === 'call') return args.includes(',') && rest === names.join(',');
+    return (names.length === 1 && names[0].startsWith('...') && rest === names[0].slice(3)) || /,arguments$/.test(args);
   });
+}
+
+/**
+ * A parameter list's names as an argument list passes them on: `(fn, ms)` →
+ * `fn`, `ms`; `(...args: unknown[])` → `...args` (types and defaults dropped).
+ */
+function parameterNames(list: string): string[] {
+  const inner = list.trim().replace(/^\(|\)$/g, '');
+  if (!inner.trim()) return [];
+  return inner.split(/,(?![^<>{}[\]()]*[>}\])])/).map((p) => compact(p).replace(/[?]?(?::.*|=.*)$/, '')).filter(Boolean);
 }
 
 /** Whether `node` has no enclosing function (it runs at module top level). */

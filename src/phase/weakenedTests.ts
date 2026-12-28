@@ -206,12 +206,16 @@ export function testsDeletedCode(
       && (namesDeletedFile(removedImports.get(name) as string, diff.file, deleted) || goneFromModule(name)));
 }
 
-/** Each test helper's statement bodies, by the name a call reaches it through. */
-export type HelperBodies = ReadonlyMap<string, readonly string[]>;
+/** A test helper a call can reach: where it is declared, its parameters, and its statement body. */
+export interface TestHelper { file: string; parameters: readonly string[]; body: string }
+
+/** The test files' helpers, by the name a call reaches them through. */
+export type HelperBodies = ReadonlyMap<string, readonly TestHelper[]>;
 
 const CALL_WITH_ARGS = /(?:^|[^\w$.])([A-Za-z_$][\w$]*)\s*(?:\[[^\]]*\])?\s*\(([^()]*)\)/g;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const WORDS = /[A-Za-z_$][\w$]*/g;
+const STRING_LITERALS = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`/g;
 
 /** The run of consecutive removed lines that holds `line`: the check as it was written. */
 function removedBlock(diff: FileDiff, line: number): DiffLine[] {
@@ -223,26 +227,44 @@ function removedBlock(diff: FileDiff, line: number): DiffLine[] {
   return diff.removed.filter((r) => r.line >= lo && r.line <= hi);
 }
 
+/** Whether `word` appears as a whole identifier in `text`. */
+const mentions = (text: string | undefined, word: string): boolean =>
+  !!text && new RegExp(`(?<![\\w$])${word.replace(/\$/g, '\\$')}(?![\\w$])`).test(text.replace(STRING_LITERALS, ''));
+
 /**
- * Whether a removed assertion moved into a test helper: the edit adds a call
- * to a function declared in a test file whose body asserts, passing it a value
- * the removed check read (`select { case r := <-done: t.Fatalf(…) }` becomes
- * `awaitDone(t, done)`). The assertion's own handle (`t`) is no such value, and
- * a call to a helper that asserts nothing keeps the finding.
+ * Whether a helper's body asserts on one of its parameters: an assertion line,
+ * or the line right before it (the `if` / `case` that guards it), reads the
+ * parameter (`case o := <-done:` then `t.Fatalf(…, o)`).
+ */
+function assertsOn(helper: TestHelper, parameter: string): boolean {
+  const lines = helper.body.split('\n');
+  return lines.some((l, k) => ASSERTION.test(l) && (mentions(l, parameter) || mentions(lines[k - 1], parameter)));
+}
+
+/**
+ * Whether a removed assertion moved into a test helper: the edit adds a call to
+ * a function declared in a test file (for a Go test, in its own package
+ * directory), passing a value the removed check read (outside its strings, and
+ * not the assertion's own handle `t`), into a parameter the helper asserts on
+ * (`select { case r := <-done: t.Fatalf(…) }` becomes `awaitDone(t, done)`). A
+ * helper that only asserts on something else (`mustGet(t, store, id)` checking
+ * its own error) keeps the finding.
  * @param weakening - One weakening of the test file.
  * @param diff - The test file's diff.
- * @param helpers - The test files' functions' bodies, by name.
+ * @param helpers - The test files' helpers, by name.
  * @returns Whether the check now runs inside the called helper.
  */
 export function testsMovedIntoHelper(weakening: WeakenedTest, diff: FileDiff, helpers: HelperBodies): boolean {
   if (weakening.kind !== 'assertion-removed' || helpers.size === 0) return false;
   const handle = /^\s*(?:await\s+)?([A-Za-z_$][\w$]*)\./.exec(weakening.text)?.[1];
-  const read = new Set(removedBlock(diff, weakening.testLine).flatMap((l) => l.text.match(WORDS) ?? []));
+  const read = new Set(removedBlock(diff, weakening.testLine).flatMap((l) => l.text.replace(STRING_LITERALS, '').match(WORDS) ?? []));
   if (handle) read.delete(handle);
-  const asserts = (body: string): boolean => body.split('\n').some((l) => ASSERTION.test(l));
-  return diff.added.some((line) => [...line.text.matchAll(CALL_WITH_ARGS)].some(([, callee, args]) =>
-    (helpers.get(callee) ?? []).some(asserts)
-    && args.split(',').map((a) => a.trim()).some((a) => IDENTIFIER.test(a) && read.has(a))));
+  const samePackage = (h: TestHelper): boolean => !diff.file.endsWith('.go') || path.dirname(h.file) === path.dirname(diff.file);
+  return diff.added.some((line) => [...line.text.matchAll(CALL_WITH_ARGS)].some(([, callee, args]) => {
+    const passed = args.split(',').map((a) => a.trim());
+    return (helpers.get(callee) ?? []).filter(samePackage).some((h) =>
+      passed.some((a, i) => IDENTIFIER.test(a) && read.has(a) && h.parameters[i] !== undefined && assertsOn(h, h.parameters[i])));
+  }));
 }
 
 /**
@@ -302,15 +324,18 @@ function routeMatches(url: readonly string[], route: readonly string[]): boolean
  * nearest `test(`/`it(` opener) requests at least one route path, and every
  * route it requests is served by a file-routed handler the edit deletes. An
  * end-to-end test reaches its subject by URL, not import, so the import check
- * of testsDeletedCode cannot see it.
+ * of testsDeletedCode cannot see it. A route a file the edit leaves in place
+ * serves (the handler moved, `users.ts` to `users/index.ts`) is not deleted.
  * @param weakening - One weakening of the test file.
  * @param diff - The test file's diff.
  * @param deleted - The files the edit deletes (absolute).
+ * @param present - The files the edit changes and leaves in place (absolute).
  * @returns Whether the assertion's endpoints are all deleted.
  */
-export function testsDeletedRoute(weakening: WeakenedTest, diff: FileDiff, deleted: ReadonlySet<string>): boolean {
+export function testsDeletedRoute(weakening: WeakenedTest, diff: FileDiff, deleted: ReadonlySet<string>, present: ReadonlySet<string> = new Set()): boolean {
   if (weakening.kind !== 'assertion-removed' || deleted.size === 0) return false;
   const routes = [...deleted].map(routeSegments).filter((r): r is string[] => r !== undefined);
+  const stillServed = [...present].map(routeSegments).filter((r): r is string[] => r !== undefined);
   if (routes.length === 0) return false;
   const removed = [...diff.removed].sort((x, y) => x.line - y.line);
   const at = removed.findIndex((r) => r.line === weakening.testLine);
@@ -321,7 +346,8 @@ export function testsDeletedRoute(weakening: WeakenedTest, diff: FileDiff, delet
   while (end + 1 < removed.length && removed[end + 1].line === removed[end].line + 1 && !TEST_OPENER.test(removed[end + 1].text)) end++;
   const urls = removed.slice(start, end + 1).flatMap((r) => [...r.text.matchAll(ROUTE_STRING)].map((m) =>
     m[2].split('/').filter(Boolean).map((s) => (s.startsWith('${') ? '*' : s))));
-  return urls.length > 0 && urls.every((url) => routes.some((route) => routeMatches(url, route)));
+  return urls.length > 0 && urls.every((url) => routes.some((route) => routeMatches(url, route))
+    && !stillServed.some((route) => routeMatches(url, route)));
 }
 
 /** A test file's name stem: `price` for `price.spec.ts`, `price_test.go`, `__tests__/price.ts`. */

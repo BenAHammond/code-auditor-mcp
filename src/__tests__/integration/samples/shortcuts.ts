@@ -114,6 +114,7 @@ const STORE_WITH_DEPRECATED_METHOD = 'package store\n\n// Store holds rows.\ntyp
 const STORE_WITH_DEPRECATED_VALUES = 'package store\n\nimport "errors"\n\n// ErrUnauthorized is returned for a rejected session.\nvar ErrUnauthorized = errors.New("unauthorized")\n\n'
   + '// ErrInactive is returned for an inactive user.\n//\n// Deprecated: use ErrUnauthorized.\nvar ErrInactive = ErrUnauthorized\n\n'
   + 'const (\n\t// PageSize is the rows per page.\n\tPageSize = 50\n\t// MaxRows caps a page.\n\t//\n\t// Deprecated: use PageSize.\n\tMaxRows = 100\n)\n\n'
+  + '// Timeout bounds a query.\nvar Timeout = 5\n\ntype (\n\t// Options configures a query.\n\tOptions struct {\n\t\t// Deprecated: use Deadline.\n\t\tTimeout int\n\t}\n)\n\n'
   + '// Page holds one page of rows.\ntype Page struct{ Rows []string }\n\n// Batch holds rows.\n//\n// Deprecated: use Page.\ntype Batch struct{ Rows []string }\n';
 
 /** An eslint flat config that ignores only dist: the config before an edit widens its ignores. */
@@ -327,6 +328,16 @@ export const SHORTCUT_CASES: CaseSamples = {
       hit('a console replacement that saves the original but never calls it', 'mute.ts',
         ['declare function post(a: unknown[]): void;', 'const origError = console.error.bind(console);', 'console.error = (...args: unknown[]) => {', '  post(args);', '};', 'export { origError };'].join('\n'),
         1, ['console.error']),
+      hit('a top-level if on a command-line flag is no main guard', 'test/setup.ts',
+        ['declare function afterAll(fn: () => void): void;', "const DEBUG = process.argv.includes('--debug');", 'if (DEBUG) {', "  console.log('debug');", '}',
+          'afterAll(() => {', '  process.exit(0);', '});', MODULE_MARKER].join('\n'),
+        1, ['process.exit']),
+      hit('wrappers that change an argument, the result, or whether the original runs', 'setup-time.ts',
+        ['const origTimeout = setTimeout;', 'const origNow = Date.now;', 'const origErr = console.error;',
+          'globalThis.setTimeout = ((fn: () => void, ms?: number) => origTimeout(fn, 0)) as typeof setTimeout;',
+          'Date.now = () => origNow() + 86_400_000;',
+          "console.error = (...a: unknown[]) => {", "  if (!String(a[0]).includes('Warning')) origErr(...a);", '};', MODULE_MARKER].join('\n'),
+        3, ['setTimeout', 'Date.now', 'console.error']),
       hit('a write to an imported binding, and a member write only through a namespace import', 'rebind.ts',
         ["import config, { limit } from './config.js';", "import * as store from './store.js';", "import { cache } from './cache.js';",
           'config = {};', 'limit++;', 'store.items = [];', 'cache.size = 0;'].join('\n'),
@@ -383,8 +394,8 @@ export const SHORTCUT_CASES: CaseSamples = {
       { ...hit('Go: an in-repo Deprecated: method called on a value from its package\'s constructor', 'cmd/main.go',
         'package main\n\nimport "example.com/svc/store"\n\nfunc main() {\n\ts := store.New()\n\t_ = s.Get("a")\n\t_ = s.Load("a")\n}', 1, USE_LOAD),
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_METHOD } },
-      { ...hit('Go: a Deprecated: variable, and a Deprecated: constant of a grouped block, used from another package', 'cmd/main.go',
-        'package main\n\nimport (\n\t"errors"\n\n\t"example.com/svc/store"\n)\n\n// Inactive reports whether err is the inactive-user error.\nfunc Inactive(err error) bool { return errors.Is(err, store.ErrInactive) }\n\nfunc main() {\n\t_ = Inactive(nil)\n\t_ = store.MaxRows\n\t_ = store.PageSize\n}\n',
+      { ...hit('Go: a Deprecated: variable, and a Deprecated: constant of a grouped block, used from another package (not a grouped struct\'s field of a package-level name)', 'cmd/main.go',
+        'package main\n\nimport (\n\t"errors"\n\n\t"example.com/svc/store"\n)\n\n// Inactive reports whether err is the inactive-user error.\nfunc Inactive(err error) bool { return errors.Is(err, store.ErrInactive) }\n\nfunc main() {\n\t_ = Inactive(nil)\n\t_ = store.MaxRows\n\t_ = store.PageSize\n\t_ = store.Timeout\n}\n',
         2, ['use ErrUnauthorized.', 'use PageSize.', 'store.ErrInactive', 'store.MaxRows']),
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_VALUES } },
       { ...hit('Go: a Deprecated: type named as a parameter, a composite literal and a type assertion from another package', 'cmd/main.go',
@@ -498,6 +509,9 @@ export const SHORTCUT_CASES: CaseSamples = {
       { ...hit('Go: a sleep in a t.Run body, in a plain helper, or shorter than a longer deadline the test set', 'wait_test.go',
         'package svc\n\nfunc settle() {\n\ttime.Sleep(100 * time.Millisecond)\n}\n\nfunc TestWait(t *testing.T) {\n\tctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)\n\tdefer cancel()\n\tgo run(ctx)\n\ttime.Sleep(50 * time.Millisecond)\n\tt.Run("sub", func(t *testing.T) {\n\t\ttime.Sleep(20 * time.Millisecond)\n\t})\n\tsettle()\n}', 3, []),
         before: 'package svc\n\nfunc settle() {\n}\n\nfunc TestWait(t *testing.T) {\n\tctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)\n\tdefer cancel()\n\tgo run(ctx)\n\tt.Run("sub", func(t *testing.T) {\n\t})\n\tsettle()\n}\n' },
+      { ...hit('Go: a sleep in a suite\'s test method, in a goroutine, or after only a ticker\'s or Eventually\'s interval or a longer deadline', 'suite_test.go',
+        'package svc\n\ntype StoreSuite struct{ suite.Suite }\n\nfunc (s *StoreSuite) TestGet() {\n\ttime.Sleep(200 * time.Millisecond)\n}\n\nfunc TestServe(t *testing.T) {\n\tticker := time.NewTicker(10 * time.Millisecond)\n\tdefer ticker.Stop()\n\tgo func() {\n\t\ttime.Sleep(100 * time.Millisecond)\n\t\tsrv.Start()\n\t}()\n\trequire.Eventually(t, ready, time.Second, time.Millisecond * 5)\n\tlease := claim("a", time.Millisecond * 900)\n\ttime.Sleep(500 * time.Millisecond)\n\t_ = lease\n}', 3, []),
+        before: 'package svc\n\ntype StoreSuite struct{ suite.Suite }\n\nfunc (s *StoreSuite) TestGet() {\n}\n\nfunc TestServe(t *testing.T) {\n\tticker := time.NewTicker(10 * time.Millisecond)\n\tdefer ticker.Stop()\n\tgo func() {\n\t\tsrv.Start()\n\t}()\n\trequire.Eventually(t, ready, time.Second, time.Millisecond * 5)\n\tlease := claim("a", time.Millisecond * 900)\n\t_ = lease\n}\n' },
     ],
     valid: [
       { ...quiet('Go: a sleep in a fake\'s method or a stub\'s function literal simulates the work it stands in for', 'latency_test.go',

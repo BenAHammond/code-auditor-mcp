@@ -11,7 +11,7 @@ import path from 'node:path';
 import { compileGlobList } from '../../utils/globLists.js';
 import type { AddedLines, FileDiff } from '../../facts/edits.js';
 import type { ExportSymbolFact } from '../../facts/imports.js';
-import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, testsDeletedRoute, testsDeletedSubject, testsMovedIntoHelper, type WeakenedTest, type ExportsAfterEdit, type HelperBodies } from '../weakenedTests.js';
+import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, testsDeletedRoute, testsDeletedSubject, testsMovedIntoHelper, type WeakenedTest, type ExportsAfterEdit, type HelperBodies, type TestHelper } from '../weakenedTests.js';
 import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js';
 import { findFlakyMasks, type FlakyMask } from '../flakyMasks.js';
 import { DISMISS_WITH_REASON } from '../../core/remedies.js';
@@ -336,8 +336,8 @@ function deletedTestFindings(diff: FileDiff, projectRoot: string, excused: (w: W
  *     function whose module is among them tested code that no longer exists;
  *   - `exportsAfter`: each audited module's exports after the edit; an assertion
  *     of a name its module no longer exports tested code that no longer exists;
- *   - `helpers`: the test files' functions' bodies by name; an assertion replaced
- *     by a call to one that asserts on the value it is passed moved there.
+ *   - `helpers`: the test files' helpers by name; an assertion replaced by a
+ *     call to one that asserts on the parameter given the checked value moved there.
  * @returns The findings; none when the edit changes no audited source.
  */
 export function detectWeakenedTests(
@@ -346,6 +346,8 @@ export function detectWeakenedTests(
 ): Finding[] {
   const { deletedFiles = [], exportsAfter = new Map(), helpers = new Map() } = evidence;
   const deleted = new Set(deletedFiles);
+  // The files the edit leaves in place: a route one of them serves is still served.
+  const present = new Set(Object.keys(editLines).filter((file) => !deleted.has(file)));
   const sources = Object.entries(editLines).filter(([file, lines]) => !isTest(file) && firstAdded(lines) !== undefined).map(([file]) => file);
   // Assertions the edit adds to each test file: a removed assertion that the
   // same edit adds, verbatim, to another test file was moved, not removed.
@@ -374,7 +376,7 @@ export function detectWeakenedTests(
       addedElsewhere.set(w.text, (addedElsewhere.get(w.text) ?? 0) - 1);
       return true;
     };
-    const excused = (w: WeakenedTest): boolean => testsDeletedCode(w, diff, deleted, exportsAfter) || testsDeletedRoute(w, diff, deleted) || testsMovedIntoHelper(w, diff, helpers) || moved(w);
+    const excused = (w: WeakenedTest): boolean => testsDeletedCode(w, diff, deleted, exportsAfter) || testsDeletedRoute(w, diff, deleted, present) || testsMovedIntoHelper(w, diff, helpers) || moved(w);
     if (diff.deleted) return testsDeletedSubject(diff, deleted) ? [] : deletedTestFindings(diff, projectRoot, excused);
     const matched = codeUnderTest(diff.file, sources);
     const testLine = firstAdded(Object.hasOwn(editLines, diff.file) ? editLines[diff.file] : []);
@@ -403,10 +405,12 @@ export function detectWeakenedTests(
   });
 }
 
-/** The test files' functions' bodies, by name: where an added helper call is followed. */
-function helperBodies(functions: ReadonlyArray<{ name: string; body: string | null }>): HelperBodies {
-  const out = new Map<string, string[]>();
-  for (const f of functions) if (f.body) out.set(f.name, [...(out.get(f.name) ?? []), f.body]);
+/** The test files' functions, by name: where an added helper call is followed. */
+function helperBodies(functions: ReadonlyArray<{ file: string; name: string; body: string | null; parameters?: string[] }>): HelperBodies {
+  const out = new Map<string, TestHelper[]>();
+  for (const f of functions) {
+    if (f.body) out.set(f.name, [...(out.get(f.name) ?? []), { file: f.file, parameters: f.parameters ?? [], body: f.body }]);
+  }
   return out;
 }
 
@@ -424,6 +428,7 @@ function exportsByModule(facts: readonly ExportSymbolFact[]): ExportsAfterEdit {
 const weakenedTest: RuleDefinition<WeakenedNeeds> = {
   id: 'weakened-test',
   judgesEdits: true,
+  judgesRemovals: true,
   analyzer: 'shortcuts',
   needs: WEAKENED_NEEDS,
   severity: 'high',

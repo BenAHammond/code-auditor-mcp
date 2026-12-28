@@ -1004,6 +1004,11 @@ export interface RuleDefinition<N extends Needs> {
    *  the base commit, and where there is no edit to measure (a full audit, or no
    *  git base) it does not run and reports `notApplicable` saying so. */
   readonly judgesEdits?: true;
+  /** An edit-scoped rule that judges what an edit removes (a dropped
+   *  assertion): its findings are also kept on a test file the edit deletes or
+   *  only removes lines from, which has no added line to sit on. Every other
+   *  edit-scoped rule's findings in such a file predate the edit. */
+  readonly judgesRemovals?: true;
   /** A whole-repository rule judges an absence across every file (e.g. "no
    *  module imports this one"). A scoped run reads only its files, so the
    *  absence cannot be established there: the rule does not run and reports

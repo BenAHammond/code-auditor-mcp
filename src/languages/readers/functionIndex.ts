@@ -117,6 +117,7 @@ function row(
     // The language's own count: the one solid/method-complexity reads.
     complexity: ctx.adapter.getComplexity(node),
     body: body ?? null,
+    parameters: ctx.adapter.functionParameters(node).map((p) => p.name),
     ...(doc ? { doc } : {}),
     errorHandlingShape: syntax.errorHandlingShape(node),
     functionCalls: [...new Set(calls.map((c) => c.callee))],

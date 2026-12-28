@@ -83,10 +83,10 @@ function retryAdded(text: string, line: number, before: number[] | undefined): F
 }
 
 const GO_UNITS: Record<string, number> = { Nanosecond: 1, Microsecond: 1e3, Millisecond: 1e6, Second: 1e9, Minute: 6e10, Hour: 3.6e12 };
-/** Go duration literals on a line: `time.Millisecond`, `50 * time.Millisecond`, in nanoseconds. */
+/** Go duration literals on a line: `time.Millisecond`, `50 * time.Millisecond`, `time.Millisecond * 50`, in nanoseconds. */
 const goDurations = (text: string): number[] =>
-  [...text.matchAll(/(?:([\d_.]+)\s*\*\s*)?time\.(Nanosecond|Microsecond|Millisecond|Second|Minute|Hour)\b/g)]
-    .map((m) => Number((m[1] ?? '1').replace(/_/g, '')) * GO_UNITS[m[2]]);
+  [...text.matchAll(/(?:([\d_.]+)\s*\*\s*)?time\.(Nanosecond|Microsecond|Millisecond|Second|Minute|Hour)\b(?:\s*\*\s*([\d_.]+))?/g)]
+    .map((m) => Number((m[1] ?? m[3] ?? '1').replace(/_/g, '')) * GO_UNITS[m[2]]);
 
 const indentOf = (s: string): number => s.slice(0, s.length - s.trimStart().length).replace(/\t/g, '    ').length;
 const OPENS_FUNCTION = /\bfunc\b|=>\s*\{?\s*$|\bfunction\b/;
@@ -105,15 +105,21 @@ function enclosingFunction(lines: readonly string[], n: number): { text: string;
 
 /**
  * Whether a function is a test double's: a Go method (a fake's, with a
- * receiver) or a Go function literal that takes no `*testing.T` (a stub's
- * field), or a JS mock implementation. A sleep there simulates the work the
+ * receiver) other than a suite's test or setup method, a Go function literal
+ * set as a struct field that takes no `*testing.T` (a stub's field; not a
+ * goroutine, `defer` or callback literal, which runs the test's own code), or
+ * a JS mock implementation. A sleep there simulates the work the
  * double stands in for (latency the test measures), not a wait in the test.
  */
 function isTestDouble(opener: string): boolean {
-  if (/^func\s*\(/.test(opener)) return true;
-  if (/\bfunc\s*\(/.test(opener) && !/^func\b/.test(opener)) return !/\btesting\./.test(opener);
+  const method = /^\s*func\s*\([^)]*\)\s*([A-Za-z_]\w*)/.exec(opener);
+  if (method) return !SUITE_METHOD.test(method[1]);
+  if (/[\w\]]\s*:\s*func\s*\(/.test(opener)) return !/\btesting\./.test(opener);
   return /\b(?:vi|jest)\.fn\s*\(|\.mockImplementation(?:Once)?\s*\(/.test(opener);
 }
+
+/** A test suite's own method (testify, gocheck): a test or its setup, not a fake's work. */
+const SUITE_METHOD = /^(?:Test|Benchmark|Fuzz|Example|Setup|SetUp|TearDown|BeforeTest|AfterTest|HandleStats)/;
 
 /** A fixed sleep added to a test, with a non-zero delay and no comment giving its reason. */
 function fixedSleep(text: string, line: number, file: string, lines: readonly string[]): FlakyMask | undefined {
@@ -131,6 +137,9 @@ function fixedSleep(text: string, line: number, file: string, lines: readonly st
   return undefined;
 }
 
+/** A line whose duration is a polling interval (a ticker, an `Eventually` tick), not a deadline the test set. */
+const POLL_INTERVAL = /\btime\.(?:NewTicker|Tick)\s*\(|\b(?:Eventually|EventuallyWithT|EventuallyWithTf|Eventuallyf|Never|Neverf|Consistently)\s*\(/;
+
 /**
  * Whether a Go sleep waits out a deadline its test set: an earlier line of the
  * same function passes a shorter duration (`Claim(…, time.Millisecond, …)` then
@@ -140,7 +149,7 @@ function fixedSleep(text: string, line: number, file: string, lines: readonly st
 function waitsOutOwnDeadline(lines: readonly string[], from: number, sleepLine: number, sleep: number | undefined): boolean {
   if (sleep === undefined) return false;
   for (let i = from; i < sleepLine - 1; i++) {
-    if (/\btime\.Sleep\s*\(/.test(lines[i])) continue;
+    if (/\btime\.Sleep\s*\(/.test(lines[i]) || POLL_INTERVAL.test(lines[i])) continue;
     if (goDurations(unquoted(lines[i])).some((d) => d < sleep)) return true;
   }
   return false;

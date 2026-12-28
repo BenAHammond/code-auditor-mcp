@@ -17,6 +17,11 @@ import { initializeLanguages } from '../../languages/index.js';
 import { initParsers } from '../../languages/tree-sitter/parser.js';
 import { allViolations } from '../../types.js';
 
+const GO_IMPORT_TESTING = 'import "testing"';
+const LINE_4_HUNK = '@@ -4 +4 @@';
+const SVC_GO_MOD = 'module example.com/svc\n\ngo 1.22\n';
+const STORE_PACKAGE = 'package store';
+
 type Violation = { rule?: string; file: string; line: number; message: string };
 const violationsOf = (result: { analyzerResults?: Record<string, { violations?: Violation[] }> }): Violation[] =>
   allViolations(result);
@@ -367,7 +372,7 @@ describe('a deleted Go test file whose subject beside it the edit also deletes',
   const TEST_LINES = [
     'package handler',
     '',
-    'import "testing"',
+    GO_IMPORT_TESTING,
     '',
     'func TestStatus(t *testing.T) {',
     '\tif got := NewRotation().Status(); got != "idle" {',
@@ -379,12 +384,12 @@ describe('a deleted Go test file whose subject beside it the edit also deletes',
     'func NewRotation() *Rotation { return &Rotation{} }', '', '// Status reports the state.', 'func (r *Rotation) Status() string { return "idle" }'];
   const OTHER = 'package handler\n\n// Ping answers.\nfunc Ping() string { return "pong" }\n';
   const OTHER_HUNK = ['diff --git a/internal/handler/ping.go b/internal/handler/ping.go', '--- a/internal/handler/ping.go', '+++ b/internal/handler/ping.go',
-    '@@ -4 +4 @@', '-func Ping() string { return "pong!" }', '+func Ping() string { return "pong" }'];
+    LINE_4_HUNK, '-func Ping() string { return "pong!" }', '+func Ping() string { return "pong" }'];
 
   /** An edit that changes ping.go and deletes crypto_test.go; with `subjectDeleted`, also crypto.go beside it. */
   function deletedGoTest(subjectDeleted: boolean): Promise<Violation[]> {
     return deletedTestAndSubject('ca-weak-go-subject-', {
-      files: { 'go.mod': 'module example.com/svc\n\ngo 1.22\n', 'internal/handler/ping.go': OTHER },
+      files: { 'go.mod': SVC_GO_MOD, 'internal/handler/ping.go': OTHER },
       changed: 'internal/handler/ping.go', changedHunk: OTHER_HUNK,
       test: { path: 'internal/handler/crypto_test.go', lines: TEST_LINES },
       subject: { path: 'internal/handler/crypto.go', lines: SUBJECT },
@@ -463,6 +468,24 @@ describe('an end-to-end test block removed with the endpoint it requests', () =>
     const found = await removedBlock(false, undefined, true);
     expect(found.map((v) => [v.file, v.line])).toEqual([['tests/e2e/builds.spec.ts', 3], ['tests/e2e/builds.spec.ts', 3]]);
   });
+
+  it('still reports them when the edit moves the handler to a file that serves the same URL', async () => {
+    const before = specBefore();
+    const MOVED = 'src/pages/api/builds/[id]/like/index.ts';
+    const dir = workspace('ca-weak-route-moved-', {
+      'tests/e2e/builds.spec.ts': `${[...before.slice(0, 2), ...before.slice(7)].join('\n')}\n`,
+      [MOVED]: `${HANDLER.join('\n')}\n`,
+    });
+    const diff = [
+      'diff --git a/tests/e2e/builds.spec.ts b/tests/e2e/builds.spec.ts', '--- a/tests/e2e/builds.spec.ts', '+++ b/tests/e2e/builds.spec.ts',
+      '@@ -3,5 +2,0 @@', ...before.slice(2, 7).map((l) => `-${l}`),
+      ...deletionHunk(ROUTE, HANDLER),
+      `diff --git a/${MOVED} b/${MOVED}`, 'new file mode 100644', '--- /dev/null', `+++ b/${MOVED}`, `@@ -0,0 +1,${HANDLER.length} @@`, ...HANDLER.map((l) => `+${l}`),
+      '',
+    ].join('\n');
+    stubEdit(dir, diff, [ROUTE]);
+    expect(await weakenedFindings(dir, MOVED)).toHaveLength(2);
+  });
 });
 
 describe('an inline assertion replaced by a call to a test helper', () => {
@@ -484,21 +507,29 @@ describe('an inline assertion replaced by a call to a test helper', () => {
     '\t}',
   ];
 
-  /** An edit that changes the store and swaps the test's inline check for `awaitDone(t, done)`, whose helper body is `helper`. */
-  async function swappedForHelper(helper: readonly string[]): Promise<Violation[]> {
+  /**
+   * An edit that changes the store and swaps the test's inline check for
+   * `awaitDone(t, done)`, whose helper body is `helper`, declared in `helperDir`
+   * (the store package by default).
+   */
+  async function swappedForHelper(helper: readonly string[], helperDir = 'store'): Promise<Violation[]> {
     const dir = workspace('ca-weak-helper-', {
-      'go.mod': 'module example.com/svc\n\ngo 1.22\n',
+      'go.mod': SVC_GO_MOD,
       'store/insert.go': 'package store\n\n// Insert stores a row.\nfunc Insert() error { return nil }\n',
-      'store/helpers_test.go': ['package store', '', 'import (', '\t"testing"', '\t"time"', ')', '',
+      [`${helperDir}/helpers_test.go`]: [`package ${helperDir}`, '', 'import (', '\t"testing"', '\t"time"', ')', '',
         'func awaitDone[T any](t *testing.T, done <-chan T) {', ...helper, '}', ''].join('\n'),
-      'store/race_test.go': ['package store', '', 'import "testing"', '', 'func TestInsertWaits(t *testing.T) {',
+      'store/race_test.go': [STORE_PACKAGE, '', GO_IMPORT_TESTING, '', 'func TestInsertWaits(t *testing.T) {',
         '\tdone := make(chan error, 1)', '\tgo func() { done <- Insert() }()', '\tawaitDone(t, done)', '}', ''].join('\n'),
+      // A helper elsewhere is in view when the edit also touches a test of its package.
+      ...(helperDir === 'store' ? {} : { [`${helperDir}/touch_test.go`]: `package ${helperDir}\n\nimport "testing"\n\nfunc TestTouch(t *testing.T) {\n\tt.Log("touched")\n}\n` }),
     });
     const diff = [
       'diff --git a/store/insert.go b/store/insert.go', '--- a/store/insert.go', '+++ b/store/insert.go',
-      '@@ -4 +4 @@', '-func Insert() error { return Write() }', '+func Insert() error { return nil }',
+      LINE_4_HUNK, '-func Insert() error { return Write() }', '+func Insert() error { return nil }',
       'diff --git a/store/race_test.go b/store/race_test.go', '--- a/store/race_test.go', '+++ b/store/race_test.go',
       '@@ -8,5 +8 @@', ...INLINE.map((l) => `-${l}`), '+\tawaitDone(t, done)',
+      ...(helperDir === 'store' ? [] : [`diff --git a/${helperDir}/touch_test.go b/${helperDir}/touch_test.go`, `--- a/${helperDir}/touch_test.go`,
+        `+++ b/${helperDir}/touch_test.go`, '@@ -5,0 +6 @@', '+\tt.Log("touched")']),
       '',
     ].join('\n');
     stubEdit(dir, diff);
@@ -512,5 +543,45 @@ describe('an inline assertion replaced by a call to a test helper', () => {
   it('still reports it when the helper asserts nothing', async () => {
     const found = await swappedForHelper(HELPER_WAITS);
     expect(found.map((v) => v.message.includes('insert finished early'))).toEqual([true]);
+  });
+
+  it('still reports it when the asserting helper of that name is declared in another package', async () => {
+    const found = await swappedForHelper(HELPER_ASSERTS, 'cache');
+    expect(found.map((v) => v.message.includes('insert finished early'))).toEqual([true]);
+  });
+
+  it('still reports a value check replaced by a fetch helper that asserts only on its own error', async () => {
+    const dir = workspace('ca-weak-mustget-', {
+      'go.mod': SVC_GO_MOD,
+      'store/get.go': 'package store\n\n// Get loads a user.\nfunc Get(id string) (User, error) { return User{Name: id}, nil }\n\n// User is a stored user.\ntype User struct{ Name string }\n',
+      'store/helpers_test.go': [STORE_PACKAGE, '', GO_IMPORT_TESTING, '',
+        'func mustGet(t *testing.T, store func(string) (User, error), id string) User {', '\tu, err := store(id)', '\tif err != nil {', '\t\tt.Fatal(err)', '\t}', '\treturn u', '}', ''].join('\n'),
+      'store/get_test.go': [STORE_PACKAGE, '', GO_IMPORT_TESTING, '', 'func TestGet(t *testing.T) {', '\tu := mustGet(t, Get, "bob")', '\t_ = u', '}', ''].join('\n'),
+    });
+    const diff = [
+      'diff --git a/store/get.go b/store/get.go', '--- a/store/get.go', '+++ b/store/get.go',
+      LINE_4_HUNK, '-func Get(id string) (User, error) { return User{Name: "x"}, nil }', '+func Get(id string) (User, error) { return User{Name: id}, nil }',
+      'diff --git a/store/get_test.go b/store/get_test.go', '--- a/store/get_test.go', '+++ b/store/get_test.go',
+      '@@ -6,7 +6 @@', '-\tu, err := Get("bob")', '-\tif err != nil {', '-\t\tt.Fatal(err)', '-\t}', '-\tif u.Name != "bob" {', '-\t\tt.Fatalf("name = %q", u.Name)', '-\t}',
+      '+\tu := mustGet(t, Get, "bob")',
+      '',
+    ].join('\n');
+    stubEdit(dir, diff);
+    const found = await weakenedFindings(dir, 'store/get.go');
+    expect(found.some((v) => v.message.includes('name = %q'))).toBe(true);
+  });
+});
+
+describe('a test file the edit only removes lines from, holding older findings', () => {
+  it('raises the dropped assertion, and none of the findings other rules would raise on lines it left alone', async () => {
+    const kept = ['// TODO: cover the refund path', "import { price } from './price.js';", '', "it('prices', () => {",
+      '  // @ts-ignore legacy fixture', '  const n: number = price(2 as any);', '  expect(n).toBe(4);', '});'];
+    const dir = workspace('ca-weak-older-', { 'src/price.spec.ts': `${kept.join('\n')}\n`, 'src/price.ts': '/** Doubles. */\nexport const price = (n: number): number => n * 2;\n' });
+    stubEdit(dir, ['diff --git a/src/price.spec.ts b/src/price.spec.ts', '--- a/src/price.spec.ts', '+++ b/src/price.spec.ts',
+      '@@ -8,0 +7 @@', '-  expect(price(3)).toBe(6);', ''].join('\n'));
+    const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/price.spec.ts')] } as never);
+    const onEdit = violationsOf(result).filter((v) => v.file.endsWith('price.spec.ts')).map((v) => v.rule);
+    expect(onEdit).toContain('weakened-test');
+    expect(onEdit.filter((r) => ['silenced-check', 'type-escape', 'work-marker'].includes(r))).toEqual([]);
   });
 });
