@@ -313,15 +313,28 @@ describe('a removed test block that rendered a component the edit deletes', () =
    * above it built, so the assertion itself calls nothing imported. With
    * `markDeleted`, the same edit deletes src/mark.ts.
    */
-  async function removedMarkTest(markDeleted: boolean, variant?: 'neighbour' | 'kept-call' | 'describe' | 'namespace' | 'two-suites' | 'import-equals'): Promise<Violation[]> {
+  const RENDER_MARK = '  render(<Mark />);';
+  /** A project test-utils module: two that hand on testing-library, one that is its own code. */
+  const TEST_UTILS = {
+    'reexport-star': "export * from '@testing-library/react';\n",
+    'reexport-named': "import { render, screen } from '@testing-library/react';\nexport { render, screen };\n",
+    'own-utils': 'export const screen = { getByText: (t: string): string => t };\nexport const render = (x: unknown): unknown => x;\n',
+  } as const;
+  type Utils = keyof typeof TEST_UTILS;
+
+  async function removedMarkTest(markDeleted: boolean, variant?: 'neighbour' | 'kept-call' | 'describe' | 'namespace' | 'two-suites' | 'import-equals' | Utils): Promise<Violation[]> {
+    const utils = variant !== undefined && variant in TEST_UTILS ? TEST_UTILS[variant as Utils] : undefined;
     const kept = variant === 'kept-call' ? [KEPT[0], PRICE_IMPORT, ...KEPT.slice(1)]
-      : variant === 'namespace' ? [KEPT[0], "import * as fmt from './price.js';", ...KEPT.slice(1)] : KEPT;
+      : variant === 'namespace' ? [KEPT[0], "import * as fmt from './price.js';", ...KEPT.slice(1)]
+        : utils ? [KEPT[0], "import { render, screen } from './test-utils.js';", ...KEPT.slice(1)] : KEPT;
     const removedTest = variant === 'kept-call'
-      ? [TILE_OPENER, '  render(<Mark />);', '  expect(price(2)).toBe(4);', '});']
+      ? [TILE_OPENER, RENDER_MARK, '  expect(price(2)).toBe(4);', '});']
       : variant === 'describe'
         ? ["describe('Mark', () => {", '  beforeEach(() => render(<Mark />));', "  it('tiles', () => {", "    expect(screen.getByRole('img')).toHaveClass('tile');", '  });', '});']
         : variant === 'namespace'
-          ? [TILE_OPENER, '  render(<Mark />);', '  expect(fmt.price(2)).toBe(4);', '});']
+          ? [TILE_OPENER, RENDER_MARK, '  expect(fmt.price(2)).toBe(4);', '});']
+          : utils
+            ? [TILE_OPENER, RENDER_MARK, "  expect(screen.getByText('m')).toBeTruthy();", '});']
           : variant === 'two-suites'
             ? ["describe('Mark', () => {", '  beforeEach(() => render(<Mark />));', "  it('tiles', () => {", "    expect(screen.getByRole('img')).toHaveClass('tile');", '  });', '});',
               "describe('totals', () => {", "  it('adds', () => {", '    expect(total).toBe(4);', '  });', '});']
@@ -334,6 +347,7 @@ describe('a removed test block that rendered a component the edit deletes', () =
       'src/price.ts': PRICE_SOURCE,
       'src/badge.spec.ts': `${kept.join('\n')}\n`,
       ...(markDeleted ? {} : { 'src/mark.ts': `${MARK.join('\n')}\n` }),
+      ...(utils ? { 'src/test-utils.ts': utils } : {}),
     });
     const diff = [
       ...PRICE_HUNK,
@@ -363,6 +377,16 @@ describe('a removed test block that rendered a component the edit deletes', () =
   it('still reports an assertion on a kept namespace import, though its test rendered the component', async () => {
     const found = await removedMarkTest(true, 'namespace');
     expect(found.map((v) => v.message.includes('expect(fmt.price(2)).toBe(4);'))).toEqual([true]);
+  });
+
+  it('does not take a project test-utils that re-exports a testing package for the subject', async () => {
+    expect(await removedMarkTest(true, 'reexport-star')).toEqual([]);
+    expect(await removedMarkTest(true, 'reexport-named')).toEqual([]);
+    expect(await removedMarkTest(false, 'reexport-star')).toHaveLength(1);
+  });
+
+  it('still takes a project helper module of its own making for the subject', async () => {
+    expect(await removedMarkTest(true, 'own-utils')).toHaveLength(1);
   });
 
   it('does not give one describe block\'s setup to the tests of the next', async () => {

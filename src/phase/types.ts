@@ -774,6 +774,11 @@ export type TestFunctionsFact = {
   testGlobs: string[];
   files: string[];
   functions: FunctionIndexFact[];
+  /** Test support among the project modules the edited tests import or sit
+   *  beside: non-test modules that re-export a package (a `test-utils` handing
+   *  on testing-library's `render`/`screen`). A call into one is the harness,
+   *  not the code under test (weakened-test). Absolute paths. */
+  supportModules?: string[];
 };
 
 /**

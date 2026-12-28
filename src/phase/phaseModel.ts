@@ -34,7 +34,7 @@ import { oracleShortfall } from './oracles.js';
 import { parseOne, type InputFile } from './parseFile.js';
 import { coverageFormatFor, formatFor, formatTraits } from './formats.js';
 import type { AST, LanguageAdapter } from '../languages/types.js';
-import { besideEditedTests, collectTestFunctions } from './testFunctions.js';
+import { besideEditedTests, collectTestFunctions, collectTestSupportModules } from './testFunctions.js';
 import { logMcp } from '../mcpDiagnostics.js';
 import { DEFAULT_TEST_GLOBS } from '../config/defaults.js';
 import { loadTailwindConfig, tokensToStyleTokens } from '../styles/tailwindConfigLoader.js';
@@ -798,13 +798,17 @@ function topoSortCorpusKinds(
  * @returns The `test-functions` fact.
  */
 async function readTestRoots(files: readonly InputFile[], infra: PhaseInfra | undefined): Promise<TestFunctionsFact> {
-  const beside = await besideEditedTests((infra?.testDiffs ?? []).map((d) => d.file));
-  return collectTestFunctions(
+  const edited = (infra?.testDiffs ?? []).map((d) => d.file);
+  const beside = await besideEditedTests(edited);
+  const testGlobs = infra?.testGlobs ?? DEFAULT_TEST_GLOBS;
+  const fact = await collectTestFunctions(
     [...new Set([...(infra?.corpusFiles ?? []), ...beside])],
     new Set(files.map((f) => f.path)),
-    infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
+    testGlobs,
     infra?.projectRoot,
   );
+  if (edited.length === 0) return fact;
+  return { ...fact, supportModules: await collectTestSupportModules(edited, beside, infra?.corpusFiles ?? [], testGlobs, infra?.projectRoot) };
 }
 
 /**

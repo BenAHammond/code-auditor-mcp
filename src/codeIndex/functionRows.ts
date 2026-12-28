@@ -167,7 +167,7 @@ function unusedImports(file: ReaderFile, imports: readonly ImportInfo[], config:
     const text = file.adapter.getNodeText(n, file.source);
     if (names.has(text)) used.add(text);
   });
-  for (const exp of file.adapter.extractExports(file.ast)) used.add(exp.name);
+  for (const exp of file.adapter.extractExports(file.ast)) used.add(exp.local ?? exp.name);
   const ignore = (config?.ignorePatterns ?? []).map((p) => new RegExp(p));
   return [...new Set(candidates)].filter((name) => !used.has(name) && !ignore.some((re) => re.test(name)));
 }

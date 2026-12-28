@@ -163,6 +163,8 @@ export interface ExportInfo {
   location: SourceLocation;
   isDefault: boolean;
   source?: string; // For re-exports
+  /** The local binding an aliased clause exports (`export { x as y }` → `x`). */
+  local?: string;
 }
 
 /**

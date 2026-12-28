@@ -26,6 +26,7 @@ import { compileGlobList } from '../utils/globLists.js';
 import { parseOne } from './parseFile.js';
 import type { AstFile, TestFunctionsFact } from './types.js';
 import type { FunctionIndexFact } from '../facts/functionIndex.js';
+import type { ExportInfo, ImportInfo } from '../languages/types.js';
 
 /** Source extensions whose functions the function index reads. */
 const INDEXED = /\.(?:[cm]?[jt]sx?|go)$/;
@@ -79,4 +80,76 @@ export async function collectTestFunctions(
     }
   }
   return { testGlobs: [...testGlobs], files, functions };
+}
+
+/**
+ * The test-support modules among those the edited tests import or sit beside:
+ * project (non-test) modules that re-export a package, directly
+ * (`export * from '@testing-library/react'`) or by exporting a name they
+ * import from one (`import { render } from 'x'; export { render }`).
+ *
+ * @param editedTests The test files the edit changes (absolute).
+ * @param beside The files in those tests' directories.
+ * @param corpusFiles Every file of the project.
+ * @param testGlobs The coverage `testGlobs`.
+ * @param projectRoot The project root.
+ * @returns The support modules' absolute paths, sorted.
+ */
+export async function collectTestSupportModules(
+  editedTests: readonly string[],
+  beside: readonly string[],
+  corpusFiles: readonly string[],
+  testGlobs: readonly string[],
+  projectRoot: string | undefined,
+): Promise<string[]> {
+  const isTest = compileGlobList(testGlobs, projectRoot);
+  const known = new Set([...corpusFiles, ...beside]);
+  const candidates = new Set(beside.filter((f) => INDEXED.test(f) && !isTest(f)));
+  for (const test of editedTests) {
+    // A test the edit deletes is gone from disk: it imports nothing now.
+    let content: string;
+    try {
+      content = await readFile(test, 'utf8');
+    } catch {
+      continue;
+    }
+    for (const source of (await readModule(test, content, projectRoot, (m) => m.imports)) ?? []) {
+      const resolved = supportForFile(test).resolveImport?.(source, test, known, projectRoot, undefined);
+      if (resolved?.kind === 'in-repo' && !isTest(resolved.path)) candidates.add(resolved.path);
+    }
+  }
+  const support: string[] = [];
+  for (const file of candidates) {
+    // An unreadable module is not shown to be support, so its calls stay the subject.
+    let content: string;
+    try {
+      content = await readFile(file, 'utf8');
+    } catch {
+      continue;
+    }
+    const isPackage = (s: string | undefined): boolean => s !== undefined && supportForFile(file).isPackageSpecifier(s);
+    const reexports = await readModule(file, content, projectRoot, (m) => {
+      const fromPackage = new Set(m.importInfo.filter((i) => isPackage(i.source)).flatMap((i) => i.specifiers.map((sp) => sp.alias ?? sp.name)));
+      return m.exports.some((e) => isPackage(e.source) || (e.source === undefined && fromPackage.has(e.name)));
+    });
+    if (reexports) support.push(file);
+  }
+  return support.sort();
+}
+
+/** Parse one module and hand its imports and exports to `read`; undefined when it does not parse. */
+async function readModule<T>(
+  file: string,
+  content: string,
+  projectRoot: string | undefined,
+  read: (m: { imports: string[]; importInfo: ImportInfo[]; exports: ExportInfo[] }) => T,
+): Promise<T | undefined> {
+  const parsed = await parseOne({ path: file, content }, projectRoot);
+  if (!parsed?.ast || !parsed.adapter) return undefined;
+  try {
+    const importInfo = parsed.adapter.extractImports(parsed.ast);
+    return read({ imports: importInfo.map((i) => i.source), importInfo, exports: parsed.adapter.extractExports(parsed.ast) });
+  } finally {
+    parsed.ast.dispose?.();
+  }
 }

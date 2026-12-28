@@ -212,10 +212,12 @@ export type ExportsAfterEdit = ReadonlyMap<string, ReadonlySet<string>>;
  * @param deleted - The files the edit deletes (absolute).
  * @param exportsAfter - The audited modules' exports after the edit.
  * @param projectRoot - The project root, for resolving the test's tsconfig path aliases.
+ * @param supportModules - Test-support modules (re-exporting a package); a call into one is not the subject.
  * @returns Whether the weakening is the removal of a deleted function's test.
  */
 export function testsDeletedCode(
   weakening: WeakenedTest, diff: FileDiff, deleted: ReadonlySet<string>, exportsAfter: ExportsAfterEdit = new Map(), projectRoot?: string,
+  supportModules: ReadonlySet<string> = new Set(),
 ): boolean {
   if (weakening.kind !== 'assertion-removed' || (deleted.size === 0 && exportsAfter.size === 0)) return false;
   const removedImports = importsIn(diff.removed);
@@ -245,10 +247,13 @@ export function testsDeletedCode(
   // count(…)` above it. One that calls a kept import (`formatDate`) tests that.
   const keptImports = importsIn(afterLines(diff));
   // A kept project import the assertion calls, itself or as a receiver
-  // (`fmt.price(2)`), is what it tests. (A project test-utils re-export such as
-  // `screen` counts too: telling test support from product code needs the import
-  // graph; see the weakened-test-harness-reexport card.)
-  const callsKept = calledNames.some((name) => keptImports.has(name) && !support.isPackageSpecifier(keptImports.get(name) as string));
+  // (`fmt.price(2)`), is what it tests, unless its module is test support that
+  // re-exports a package (`screen` from a project's test-utils).
+  const callsKept = calledNames.some((name) => {
+    const specifier = keptImports.get(name);
+    return specifier !== undefined && !support.isPackageSpecifier(specifier)
+      && resolvesTo(specifier, diff.file, supportModules, projectRoot) === undefined;
+  });
   const inTest = (): string[] => {
     const test = enclosingRemovedTest(diff, weakening.testLine).map((l) => l.text).join('\n');
     return [...removedImports.keys()].filter((name) => fromProject(name) && mentions(test, name));

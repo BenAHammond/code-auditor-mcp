@@ -756,14 +756,13 @@ class TsExtraction extends TsNameDocumentation {
   protected buildExportInfo(
     node: SyntaxNode,
     _sourceCode: string
-  ): ExportInfo | null {
+  ): ExportInfo | ExportInfo[] | null {
     // export default <expression>
     const isDefault = this.hasChild(node, 'default');
 
-    // export { foo, bar } [from '...'] — return the first named export
-    // (caller iterates export_statement nodes).
-    const named = this.buildNamedExport(node);
-    if (named) return named;
+    // export { foo, bar } [from '...'] and export * [as ns] from '...'
+    const named = this.buildNamedExports(node);
+    if (named.length > 0) return named;
 
     // export function/class/const/let/var name
     const declaration = this.findFirstNamedChild(node, [
@@ -802,24 +801,33 @@ class TsExtraction extends TsNameDocumentation {
   }
 
   /** Build the ExportInfo for an `export { a, b } [from '...']` statement. */
-  private buildNamedExport(node: SyntaxNode): ExportInfo | null {
-    const clause = node.childForFieldName?.('clause');
-    if (clause?.type !== 'export_clause') return null;
-    const sourceNode = node.childForFieldName?.('source');
-    for (const spec of clause.namedChildren) {
-      if (spec.type === 'export_specifier') {
-        const nameNode = spec.childForFieldName?.('name');
-        if (nameNode) {
-          return {
-            name: nameNode.text,
-            location: toSourceLocation(nameNode),
-            isDefault: false,
-            source: sourceNode?.text.slice(1, -1),
-          };
-        }
-      }
+  /**
+   * Every name an export clause or star re-export makes public: each
+   * `export { a, b as c }` specifier (under its exported name, with the local
+   * one when aliased; `x as default` is the default export), `export * as ns`
+   * as `ns`, and a bare `export *` as `*`.
+   */
+  private buildNamedExports(node: SyntaxNode): ExportInfo[] {
+    const source = node.childForFieldName?.('source')?.text.slice(1, -1);
+    const clause = node.namedChildren.find((c) => c.type === 'export_clause');
+    if (clause) {
+      return clause.namedChildren.filter((spec) => spec.type === 'export_specifier').flatMap((spec) => {
+        const local = spec.childForFieldName?.('name');
+        if (!local) return [];
+        const exported = spec.childForFieldName?.('alias')?.text ?? local.text;
+        return [{
+          name: exported,
+          location: toSourceLocation(local),
+          isDefault: exported === 'default',
+          source,
+          ...(exported !== local.text ? { local: local.text } : {}),
+        }];
+      });
     }
-    return null;
+    if (source === undefined) return [];
+    const namespace = node.namedChildren.find((c) => c.type === 'namespace_export');
+    if (namespace) return [{ name: namespace.namedChildren[0]?.text ?? '*', location: toSourceLocation(node), isDefault: false, source }];
+    return node.children.some((c) => c.type === '*') ? [{ name: '*', location: toSourceLocation(node), isDefault: false, source }] : [];
   }
 
   protected buildInterfaceInfo(
@@ -1074,7 +1082,8 @@ class TsPublicApi extends TsExtraction {
       const syntaxNode = getRawNode(node);
       if (syntaxNode.type === 'export_statement') {
         const ex = this.buildExportInfo(syntaxNode, sourceCode);
-        if (ex) exports.push(ex);
+        if (Array.isArray(ex)) exports.push(...ex);
+        else if (ex) exports.push(ex);
       }
     });
 
