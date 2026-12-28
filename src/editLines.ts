@@ -211,18 +211,18 @@ export function parseDiffSides(diff: string, topLevel: string): Map<string, File
  * `git diff` (the hook's latency budget). A file the audit does not judge (a
  * test excluded by config) is still part of the edit: a rule that reads it as
  * evidence reports on files the audit does judge. A group listed in
- * `removalsOnly` keeps only what the edit removed: no text after the edit is
- * read and no new file joins it, since a new file removes nothing.
+ * `withoutText` keeps the changed lines only: no text after the edit is read
+ * and no new file joins it.
  *
  * @param projectRoot - Directory the audit runs in.
  * @param groups - Each group's predicate over absolute paths; a file may join several.
  * @param base - The commit the edit is measured from; `HEAD` when omitted.
- * @param removalsOnly - The groups that keep removed lines only.
+ * @param withoutText - The groups that keep changed lines only, read no after-text and take no new file.
  * @returns Each group's diffs; every group empty outside a git work tree.
  * @throws When git cannot diff the work tree against `base`.
  */
 export function editedFileDiffs<K extends string>(
-  projectRoot: string, groups: Readonly<Record<K, (file: string) => boolean>>, base?: string, removalsOnly: readonly NoInfer<K>[] = [],
+  projectRoot: string, groups: Readonly<Record<K, (file: string) => boolean>>, base?: string, withoutText: readonly NoInfer<K>[] = [],
 ): Record<K, FileDiff[]> {
   const names = Object.keys(groups) as K[];
   const out = Object.fromEntries(names.map((k) => [k, [] as FileDiff[]])) as Record<K, FileDiff[]>;
@@ -243,12 +243,12 @@ export function editedFileDiffs<K extends string>(
   // A file the edit creates is not in `git diff`: every line of it is added.
   // (A test moved into a new file lands here; without it the move reads as a removal.)
   const seen = new Set(tracked.map((d) => d.file));
-  const textGroups = names.filter((k) => !removalsOnly.includes(k));
+  const textGroups = names.filter((k) => !withoutText.includes(k));
   const untracked = textGroups.length > 0 ? untrackedFileDiffs(cwd).filter((d) => !seen.has(d.file)) : [];
   for (const k of names) {
     const keep = groups[k];
-    if (removalsOnly.includes(k)) {
-      out[k] = tracked.filter((d) => keep(d.file) && d.removed.length > 0).map((d) => ({ file: d.file, removed: d.removed, added: [], deleted: d.deleted }));
+    if (withoutText.includes(k)) {
+      out[k] = tracked.filter((d) => keep(d.file)).map((d) => ({ file: d.file, removed: d.removed, added: d.added, deleted: d.deleted }));
     } else {
       out[k] = [...tracked.filter((d) => keep(d.file)).map(textOf), ...untracked.filter((d) => keep(d.file))];
     }

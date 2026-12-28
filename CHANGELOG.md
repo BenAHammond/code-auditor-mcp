@@ -17,6 +17,15 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 - **Every MCP audit path indexes and maps the same way.** `audit run`, `audit health`, `audit start` jobs, the UI's audit and `--auto-index` each carried their own copy of the function sync and code-map step. They now share one: the sync writes every file in one transaction (only jobs did before), and `audit health`'s code map goes to depth 10 like the others (it used 8).
 
 ### Fixed
+- **The new edit-rule excuses, tightened after review.** An independent review of the excuses above found eight shapes they wrongly cleared or missed, now fixed:
+  - weakened-test reads a multi-line `import {…} from`, and counts `vi.mock`/`require`/`import()` and tsconfig-aliased modules, when deciding that every module a deleted test reaches is gone.
+  - The removed-test fallback reads only the assertion's own test, and only when the assertion calls no kept project import.
+  - A component that moves an import (re-imports the name) has not dropped it.
+  - flaky-mask's absence excuse covers only negated call matchers (`.not.toHaveBeenCalled()`). A sleep before `.not.toBeInTheDocument()` waits for a spinner and is reported.
+  - A runner `retry:` written over several lines (`it('x', {\n  retry: 3,`) is reported.
+  - dropped-error no longer excuses an exported function's swallowed default.
+  - harness-tampering counts an argv read only in code that runs when the module loads, not in a function body, and `parseArgs` only when imported from node:util.
+  - `'.'`/`'..'` specifiers resolve, and a symlinked project path no longer disables the source-edit evidence.
 - **weakened-test: a test of a feature removed from a component that stays.** Removing a whole test (or deleting a test file) is no longer reported when the component it imports drops, in the same edit, an import of a file the edit deletes or of an export the edit removes. Assertions removed from a test that stays are still reported. The edit's diff is now taken with one `git diff` for configs, tests and sources instead of one per group.
 - **weakened-test: a test of a deleted component, reached without a direct call.** A deleted test file whose every project import is a file the same edit deletes is no longer reported, whatever it is named (`calendar-month-picker.test.tsx` importing only the deleted `MonthPicker`). A removed assertion that calls nothing imported is judged by the removed test block around it, so `render(<SpaceMark />)` above it counts when the edit deletes `SpaceMark`.
 - **harness-tampering knows a script that reads its own arguments.** A test server run as `node server.mjs <dist> <port>` that exits with its driver's result was reported for `process.exit`. A top-level read of `process.argv.slice(2)`, `process.argv[2]` or `parseArgs(` now marks the file as a program, like a main guard.

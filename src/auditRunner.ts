@@ -57,7 +57,7 @@ import { findingSuggestion } from './phase/findingSuggestion.js';
 import { enabledPhaseRules, resolvePhaseThresholds } from './phase/config.js';
 import { scopedImportCorpus } from './graph/scopedCorpus.js';
 import { deletedFiles, editLines, editedFileDiffs, workTreeChangedFiles } from './editLines.js';
-import type { DiffLine, EditLines, FileDiff } from './facts/edits.js';
+import type { EditLines, FileDiff, SourceEdit } from './facts/edits.js';
 import { configKind } from './phase/weakenedConfig.js';
 import { deriveCoverage, presentFormatsOf, languagesPartlyCovered, analyzersNotRunForLanguage } from './phase/coverage.js';
 import { coverageFormatFor, formatFor, formatTraits } from './phase/formats.js';
@@ -1147,7 +1147,7 @@ interface PhasePrep {
   thresholds: ReturnType<typeof resolvePhaseThresholds>;
   configDiffs: EditScope['configDiffs'];
   testDiffs: EditScope['testDiffs'];
-  sourceRemovals: EditScope['sourceRemovals'];
+  sourceEdits: EditScope['sourceEdits'];
   /** The test globs (`cross-domain.coverage.testGlobs`): weakened-test reads their diffs, uncovered-risk their reach. */
   testGlobs: readonly string[];
   deletedFiles: EditScope['deletedFiles'];
@@ -1196,7 +1196,7 @@ function preparePhaseRun(inputs: {
   // Edit-scoped rules judge the lines this run's edit adds: measured against
   // the scope's ref (`git:<ref>`) or HEAD; a full audit has no edit.
   const testGlobs = (pipelineAnalyzerConfig['cross-domain'] as { coverage?: { testGlobs?: string[] } } | undefined)?.coverage?.testGlobs ?? DEFAULT_TEST_GLOBS;
-  const { configDiffs, testDiffs, sourceRemovals, deletedFiles, edit } = isScoped
+  const { configDiffs, testDiffs, sourceEdits, deletedFiles, edit } = isScoped
     ? editScope(root, files, mergedOptions.scope, compileGlobList(testGlobs, realRoot(root)))
     : { ...NO_EDIT, edit: undefined };
   const profiles = mergedOptions.pathProfiles;
@@ -1215,7 +1215,7 @@ function preparePhaseRun(inputs: {
     thresholds,
     configDiffs,
     testDiffs,
-    sourceRemovals,
+    sourceEdits,
     testGlobs,
     deletedFiles,
     edit,
@@ -1380,7 +1380,7 @@ async function runPhaseModelStage(inputs: {
   let schemaUsageCount = 0;
 
   if (MIGRATED_RULES.length > 0) {
-    const { thresholds, configDiffs, testDiffs, sourceRemovals, testGlobs, deletedFiles, edit, enabledRules, resolveFileProfile, vendorSurfaces, preProduced } = prep
+    const { thresholds, configDiffs, testDiffs, sourceEdits, testGlobs, deletedFiles, edit, enabledRules, resolveFileProfile, vendorSurfaces, preProduced } = prep
       ?? preparePhaseRun({ mergedOptions, root, files, isScoped, pipelineAnalyzerConfig });
     if (edit?.kind === 'unavailable') editUnavailableReason = edit.reason;
     phaseEnabledRules = enabledRules;
@@ -1401,7 +1401,7 @@ async function runPhaseModelStage(inputs: {
       enabledRules: phaseEnabledRules,
       editLines: edit?.kind === 'known' ? edit.byFile : undefined,
       testDiffs: edit?.kind === 'known' ? testDiffs : undefined,
-      sourceRemovals: edit?.kind === 'known' ? sourceRemovals : undefined,
+      sourceEdits: edit?.kind === 'known' ? sourceEdits : undefined,
       configDiffs: edit?.kind === 'known' ? configDiffs : undefined,
       deletedFiles: edit?.kind === 'known' ? deletedFiles : undefined,
       externalTables,
@@ -1569,14 +1569,14 @@ function buildReceiverDiagnostics(
 interface EditScope {
   configDiffs: FileDiff[];
   testDiffs: FileDiff[];
-  /** The lines the edit removed from each audited source file it changes (not tests or configs). */
-  sourceRemovals: Readonly<Record<string, readonly DiffLine[]>>;
+  /** The lines the edit removed from and added to each audited source file it changes (not tests or configs). */
+  sourceEdits: Readonly<Record<string, SourceEdit>>;
   deletedFiles: string[];
   edit: EditLines;
 }
 
 /** No edit to read diffs from: an unscoped audit, or an edit git could not measure. */
-const NO_EDIT = { configDiffs: [], testDiffs: [], sourceRemovals: {}, deletedFiles: [] } as const satisfies Omit<EditScope, 'edit'>;
+const NO_EDIT = { configDiffs: [], testDiffs: [], sourceEdits: {}, deletedFiles: [] } as const satisfies Omit<EditScope, 'edit'>;
 
 /**
  * The edit a scoped audit judges. Checker configs it changes (tsconfig, ESLint, golangci, runner configs) are
@@ -1598,20 +1598,21 @@ function editScope(root: string, files: readonly string[], scope: AuditRunnerOpt
   // Diffing costs git spawns: only when the edit is known (the hook's latency budget).
   if (edit.kind !== 'known') return { ...NO_EDIT, edit };
   try {
-    const audited = new Set(files);
+    // git names files by their real path; the audit may name them through a symlink (/tmp → /private/tmp).
+    const audited = new Set(files.flatMap((f) => [f, realRoot(f)]));
     const { configDiffs, testDiffs, sources } = editedFileDiffs(root, {
       configDiffs: (f) => configKind(f) !== undefined,
       testDiffs: isTestFile,
-      // What the edit removed from the audited sources: weakened-test reads a
-      // dependency the module under a removed test dropped.
+      // What the edit changed in the audited sources: weakened-test reads a
+      // dependency the module under a removed test dropped (and did not re-add).
       sources: (f) => audited.has(f) && !isTestFile(f) && configKind(f) === undefined,
     }, edit.base, ['sources']);
-    const sourceRemovals = Object.fromEntries(sources.map((d) => [d.file, d.removed]));
+    const sourceEdits = Object.fromEntries(sources.map((d) => [d.file, { removed: d.removed, added: d.added }]));
     const deleted = deletedFiles(root, edit.base);
     const named = Array.isArray(scope) ? new Set((scope as string[]).map((f) => path.resolve(root, f))) : undefined;
     const editedConfigs = configDiffs.map((d) => d.file).filter((f) => !files.includes(f) && (!named || named.has(f) || named.has(realRoot(f))));
     const withConfigs = editedConfigs.length > 0 ? editLines(root, [...files, ...editedConfigs], edit.base) : edit;
-    return { configDiffs, testDiffs, sourceRemovals, deletedFiles: deleted, edit: withConfigs };
+    return { configDiffs, testDiffs, sourceEdits, deletedFiles: deleted, edit: withConfigs };
   } catch (err) {
     const reason = `git could not diff the work tree against ${edit.base}: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`;
     return { ...NO_EDIT, edit: { kind: 'unavailable', reason } };

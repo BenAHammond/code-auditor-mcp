@@ -11,7 +11,7 @@ import path from 'node:path';
 import { compileGlobList } from '../../utils/globLists.js';
 import type { AddedLines, FileDiff } from '../../facts/edits.js';
 import type { ExportSymbolFact } from '../../facts/imports.js';
-import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, testsDeletedRoute, testsDeletedSubject, testsMovedIntoHelper, testsRemovedFeature, type WeakenedTest, type SourceRemovals, type ExportsAfterEdit, type HelperBodies, type TestHelper } from '../weakenedTests.js';
+import { findWeakenings, codeUnderTest, addedAssertionTexts, testsDeletedCode, testsDeletedRoute, testsDeletedSubject, testsMovedIntoHelper, testsRemovedFeature, type WeakenedTest, type SourceEdits, type ExportsAfterEdit, type HelperBodies, type TestHelper } from '../weakenedTests.js';
 import { findConfigWeakenings, type ConfigWeakening } from '../weakenedConfig.js';
 import { findFlakyMasks, type FlakyMask } from '../flakyMasks.js';
 import { DISMISS_WITH_REASON } from '../../core/remedies.js';
@@ -345,15 +345,16 @@ function deletedTestFindings(diff: FileDiff, projectRoot: string, excused: (w: W
  *     of a name its module no longer exports tested code that no longer exists;
  *   - `helpers`: the test files' helpers by name; an assertion replaced by a
  *     call to one that asserts on the parameter given the checked value moved there;
- *   - `sourceRemovals`: what the edit removed from each audited source; a whole
- *     test of a module that dropped a dependency the edit removed drove that feature.
+ *   - `sourceEdits`: what the edit changed in each audited source; a whole test
+ *     of a module that dropped a dependency the edit removed drove that feature;
+ *   - `aliasPatterns`: the tsconfig `paths` patterns, so an aliased import counts as project code.
  * @returns The findings; none when the edit changes no audited source.
  */
 export function detectWeakenedTests(
   testDiffs: readonly FileDiff[], editLines: Readonly<Record<string, AddedLines>>, isTest: (file: string) => boolean, projectRoot: string,
-  evidence: { deletedFiles?: readonly string[]; exportsAfter?: ExportsAfterEdit; helpers?: HelperBodies; sourceRemovals?: SourceRemovals } = {},
+  evidence: { deletedFiles?: readonly string[]; exportsAfter?: ExportsAfterEdit; helpers?: HelperBodies; sourceEdits?: SourceEdits; aliasPatterns?: readonly string[] } = {},
 ): Finding[] {
-  const { deletedFiles = [], exportsAfter = new Map(), helpers = new Map(), sourceRemovals = {} } = evidence;
+  const { deletedFiles = [], exportsAfter = new Map(), helpers = new Map(), sourceEdits = {}, aliasPatterns = [] } = evidence;
   const deleted = new Set(deletedFiles);
   // The files the edit leaves in place: a route one of them serves is still served.
   const present = new Set(Object.keys(editLines).filter((file) => !deleted.has(file)));
@@ -386,9 +387,9 @@ export function detectWeakenedTests(
       return true;
     };
     const excused = (w: WeakenedTest): boolean => testsDeletedCode(w, diff, deleted, exportsAfter, projectRoot) || testsDeletedRoute(w, diff, deleted, present) || testsMovedIntoHelper(w, diff, helpers) || moved(w)
-      || testsRemovedFeature(w, diff, deleted, exportsAfter, sourceRemovals, projectRoot);
+      || testsRemovedFeature(w, diff, deleted, exportsAfter, sourceEdits, projectRoot);
     if (diff.deleted) {
-      const subjectGone = testsDeletedSubject(diff, deleted, projectRoot) || testsRemovedFeature(undefined, diff, deleted, exportsAfter, sourceRemovals, projectRoot);
+      const subjectGone = testsDeletedSubject(diff, deleted, projectRoot, aliasPatterns) || testsRemovedFeature(undefined, diff, deleted, exportsAfter, sourceEdits, projectRoot);
       return subjectGone ? [] : deletedTestFindings(diff, projectRoot, excused);
     }
     const matched = codeUnderTest(diff.file, sources);
@@ -451,7 +452,7 @@ const weakenedTest: RuleDefinition<WeakenedNeeds> = {
     const isTest = compileGlobList(ctx.testGlobs ?? [], ctx.projectRoot);
     const helpers = helperBodies([...(ctx.facts['function-index'] ?? []).filter((f) => isTest(f.file)), ...(ctx.facts['test-functions']?.functions ?? [])]);
     return detectWeakenedTests(ctx.testDiffs, ctx.editLines, isTest, ctx.projectRoot,
-      { deletedFiles: ctx.deletedFiles, exportsAfter: exportsByModule(ctx.facts['export-symbols'] ?? []), helpers, sourceRemovals: ctx.sourceRemovals });
+      { deletedFiles: ctx.deletedFiles, exportsAfter: exportsByModule(ctx.facts['export-symbols'] ?? []), helpers, sourceEdits: ctx.sourceEdits, aliasPatterns: ctx.aliasPatterns });
   },
 };
 

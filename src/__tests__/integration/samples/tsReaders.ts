@@ -119,6 +119,10 @@ export const TS_READER_CASES: CaseSamples = {
         + 'export async function a() { const sent = await send(); return sent; }\n'
         + 'export function b() { const cleared = clear().catch(() => null); void Promise.race([cleared, timeout]).then((v) => use(v)); }\n',
         { count: 2 }),
+      ts('an exported function returning the default: callers in other files read it',
+        'export const loadUsers = () => fetch(\'/u\').then((r) => r.json()).catch(() => []);\n'
+        + 'export async function warm() { await loadUsers(); }\n',
+        { count: 1, mentions: ['[]'] }),
       ts('a .catch default handed to any other call is still read',
         'declare function schedule(p: Promise<unknown>): void;\ndeclare function bump(id: string): Promise<unknown>;\n'
         + 'export function a(id: string): void { schedule(bump(id).catch(() => [])); }\n',

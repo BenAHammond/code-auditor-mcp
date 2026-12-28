@@ -93,8 +93,26 @@ function isPolyfill(assign: ASTNode, target: string, parents: ReadonlyMap<ASTNod
  * it is the program.
  */
 const LAUNCH_CHECK = /process\.argv(?:\[1\]|\.at\(1\))|import\.meta\.main\b|require\.main\b|\bBun\.main\b/;
-/** A read of the program's own command-line arguments: `process.argv.slice(2)`, `process.argv[2]`, `parseArgs(` from node:util. */
-const ARGUMENTS_READ = /process\.argv\s*(?:\.slice\(\s*2\s*\)|\[\s*[2-9]\s*\])|\bparseArgs\s*\(/;
+/** A read of the program's own command-line arguments: `process.argv.slice(2)`, `process.argv[2]`. */
+const ARGUMENTS_READ = /^process\.argv\s*(?:\.slice\(\s*2\s*\)|\[\s*[2-9]\s*\])$/;
+/** node:util's `parseArgs`, imported by name. */
+const PARSE_ARGS_IMPORT = /import\s*\{[^}]*\bparseArgs\b[^}]*\}\s*from\s*['"](?:node:)?util['"]/;
+
+/** Every node of a top-level statement that runs when the module loads: not inside a function, a method or a class body. */
+function* loadTime(n: ASTNode): Generator<ASTNode> {
+  yield n;
+  for (const c of n.children ?? []) if (!TS_FUNCTION_SCOPES.has(c.type) && c.type !== 'class_body') yield* loadTime(c);
+}
+
+/** Whether the module reads its command-line arguments when it loads: `const [dir, port] = process.argv.slice(2)`, `parseArgs(…)` from node:util. */
+function readsArgumentsAtLoad(root: ASTNode, source: string): boolean {
+  const parseArgs = PARSE_ARGS_IMPORT.test(source);
+  return (root.children ?? []).some((stmt) => stmt.type !== 'export_statement' && [...loadTime(stmt)].some((n) => {
+    if (n.type !== 'call_expression' && n.type !== 'subscript_expression') return false;
+    const text = compact(nodeText(source, n));
+    return ARGUMENTS_READ.test(text) || (parseArgs && n.type === 'call_expression' && compact(nodeText(source, n.children?.[0] as ASTNode)) === 'parseArgs');
+  }));
+}
 
 /**
  * Whether the module runs as a program: its top level calls a function the file
@@ -102,8 +120,10 @@ const ARGUMENTS_READ = /process\.argv\s*(?:\.slice\(\s*2\s*\)|\[\s*[2-9]\s*\])|\
  * runtime executes directly, like Go's `package main`; or it has a main guard,
  * a top-level `if` that tests how it was launched (`if (require.main === module)`,
  * or `const isMain = process.argv[1]?.includes("x"); if (isMain) …`); or its
- * top level reads its command-line arguments (`const [dir, port] =
- * process.argv.slice(2)`), which only a program run with them does.
+ * top level reads its command-line arguments when it loads (`const [dir,
+ * port] = process.argv.slice(2)`), which only a program run with them does; a
+ * read inside a function (a default parameter, an exported `cli()`) runs only
+ * when something calls it.
  */
 function runsAsProgram(root: ASTNode, source: string): boolean {
   const topLevelValues = new Map<string, string>();
@@ -122,10 +142,7 @@ function runsAsProgram(root: ASTNode, source: string): boolean {
     return [...nodes(cond)].some((n) => n.type === 'identifier' && LAUNCH_CHECK.test(topLevelValues.get(nodeText(source, n)) ?? ''));
   });
   if (mainGuard) return true;
-  const readsArguments = (root.children ?? []).some((stmt) =>
-    (stmt.type === 'lexical_declaration' || stmt.type === 'variable_declaration' || stmt.type === 'expression_statement')
-    && ARGUMENTS_READ.test(nodeText(source, stmt)));
-  if (readsArguments) return true;
+  if (readsArgumentsAtLoad(root, source)) return true;
   const own = new Set<string>();
   for (const stmt of root.children ?? []) {
     const decl = stmt.type === 'export_statement' ? stmt.children?.find((c) => c.type === 'function_declaration') : stmt;

@@ -13,7 +13,7 @@
  * excluded from the audit by config is still read as evidence.
  */
 import path from 'node:path';
-import type { DiffLine, FileDiff } from '../facts/edits.js';
+import type { DiffLine, FileDiff, SourceEdit } from '../facts/edits.js';
 import { supportForFile } from './languageSupport.js';
 
 /** One weakening of a test file. */
@@ -119,21 +119,59 @@ function boundNames(clause: string): string[] {
   return names;
 }
 
+/**
+ * Each import statement in the lines, as one line of text: a statement wrapped
+ * over consecutive lines (`import {\n  a,\n} from './x'`, Prettier's layout) is
+ * joined up to the line that names its module.
+ */
+function importStatements(lines: readonly DiffLine[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\s*import\b(?!\s*\()/.test(lines[i].text)) continue;
+    let text = lines[i].text;
+    let j = i;
+    while (!/\bfrom\s+['"][^'"]+['"]|^\s*import\s+['"]/.test(text) && j + 1 < lines.length && lines[j + 1].line === lines[j].line + 1 && j - i < 40) {
+      j++;
+      text += ` ${lines[j].text.trim()}`;
+    }
+    out.push(text);
+    i = j;
+  }
+  return out;
+}
+
 /** Each name the lines import, mapped to the specifier it comes from. */
 function importsIn(lines: readonly DiffLine[]): Map<string, string> {
   const out = new Map<string, string>();
-  for (const l of lines) {
-    const m = IMPORT_LINE.exec(l.text);
+  for (const text of importStatements(lines)) {
+    const m = IMPORT_LINE.exec(text);
     if (m) for (const name of boundNames(m[1])) out.set(name, m[2]);
   }
   return out;
 }
 
+/** A module a test reaches without binding a name: a side-effect import, a mock, a `require`, a dynamic `import()`. */
+const MODULE_REFERENCE = /^\s*import\s+['"]([^'"]+)['"]|\b(?:vi|jest)\.(?:mock|doMock)\s*\(\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]/g;
+
+/** Every module specifier the lines reach: imported names' modules, and the modules referenced without one. */
+function modulesIn(lines: readonly DiffLine[]): string[] {
+  const out = new Set(importsIn(lines).values());
+  for (const l of lines) for (const m of l.text.matchAll(MODULE_REFERENCE)) out.add((m[1] ?? m[2] ?? m[3] ?? m[4]) as string);
+  return [...out];
+}
+
+/** tsconfig `paths` patterns (`components/*`, `@app/*`, `config`): a bare specifier one matches is project code, not a package. */
+export type AliasPatterns = readonly string[];
+
+/** Whether a bare specifier is a tsconfig `paths` alias. */
+const isAlias = (specifier: string, patterns: AliasPatterns): boolean =>
+  patterns.some((p) => (p.endsWith('*') ? specifier.startsWith(p.slice(0, -1)) : specifier === p));
+
 /** Each name the lines import inside braces (`{ a, b as c }`): local name → the specifier and the name the module exports it as. */
 function namedImportsIn(lines: readonly DiffLine[]): Map<string, { specifier: string; imported: string }> {
   const out = new Map<string, { specifier: string; imported: string }>();
-  for (const l of lines) {
-    const m = IMPORT_LINE.exec(l.text);
+  for (const text of importStatements(lines)) {
+    const m = IMPORT_LINE.exec(text);
     const braces = m ? /\{([^}]*)\}/.exec(m[1]) : null;
     if (!m || !braces) continue;
     for (const part of braces[1].split(',')) {
@@ -153,7 +191,8 @@ function namedImportsIn(lines: readonly DiffLine[]): Map<string, { specifier: st
  */
 function resolvesTo(specifier: string, testFile: string, files: ReadonlySet<string>, projectRoot: string | undefined): string | undefined {
   if (files.size === 0) return undefined;
-  const resolved = supportForFile(testFile).resolveImport?.(specifier, testFile, files, projectRoot, undefined);
+  const written = specifier === '.' || specifier === '..' ? `${specifier}/` : specifier;
+  const resolved = supportForFile(testFile).resolveImport?.(written, testFile, files, projectRoot, undefined);
   return resolved?.kind === 'in-repo' ? resolved.path : undefined;
 }
 
@@ -205,14 +244,18 @@ export function testsDeletedCode(
     const specifier = removedImports.get(name) as string;
     return !support.isPackageSpecifier(specifier) || resolvesTo(specifier, diff.file, known, projectRoot) !== undefined;
   };
-  const called = [...weakening.text.matchAll(CALLED)].map((m) => m[1]).filter((name) => removedImports.has(name) && fromProject(name));
-  // An assertion that calls no removed import checks what the removed lines
-  // around it built: `render(<SpaceMark …/>)` or `const months = count(…)` above it.
-  const inBlock = (): string[] => {
-    const block = removedBlock(diff, weakening.testLine).map((l) => l.text).join('\n');
-    return [...removedImports.keys()].filter((name) => fromProject(name) && mentions(block, name));
+  const calledNames = [...weakening.text.matchAll(CALLED)].map((m) => m[1]);
+  const called = calledNames.filter((name) => removedImports.has(name) && fromProject(name));
+  // An assertion that calls no project import at all checks what the removed
+  // lines of its own test built: `render(<SpaceMark …/>)` or `const months =
+  // count(…)` above it. One that calls a kept import (`formatDate`) tests that.
+  const keptImports = importsIn(afterLines(diff));
+  const callsKept = calledNames.some((name) => keptImports.has(name) && !support.isPackageSpecifier(keptImports.get(name) as string));
+  const inTest = (): string[] => {
+    const test = enclosingRemovedTest(diff, weakening.testLine).map((l) => l.text).join('\n');
+    return [...removedImports.keys()].filter((name) => fromProject(name) && mentions(test, name));
   };
-  const imported = called.length > 0 ? called : inBlock();
+  const imported = called.length > 0 ? called : callsKept ? [] : inTest();
   return imported.length > 0
     && imported.every((name) => !addedImports.has(name)
       && (resolvesTo(removedImports.get(name) as string, diff.file, deleted, projectRoot) !== undefined || goneFromModule(name)));
@@ -230,6 +273,24 @@ const WORDS = /[A-Za-z_$][\w$]*/g;
 const STRING_LITERALS = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`/g;
 
 /** The run of consecutive removed lines that holds `line`: the check as it was written. */
+/** The test file's lines after the edit, numbered. */
+const afterLines = (diff: FileDiff): DiffLine[] => (diff.after ?? '').split('\n').map((text, i) => ({ line: i + 1, text }));
+
+/**
+ * The removed lines of the one test an assertion sat in: the run of removed
+ * lines around it, cut at the test openers (`it(`, `test(`) before and after it,
+ * so a neighbouring removed test is not read as its setup.
+ */
+function enclosingRemovedTest(diff: FileDiff, line: number): DiffLine[] {
+  const block = removedBlock(diff, line);
+  const at = block.findIndex((l) => l.line === line);
+  let from = 0;
+  for (let i = at; i >= 0; i--) if (TEST_OPENER.test(block[i].text)) { from = i; break; }
+  let to = block.length;
+  for (let i = at + 1; i < block.length; i++) if (TEST_OPENER.test(block[i].text)) { to = i; break; }
+  return block.slice(from, to);
+}
+
 function removedBlock(diff: FileDiff, line: number): DiffLine[] {
   const at = new Set(diff.removed.map((r) => r.line));
   let lo = line;
@@ -295,9 +356,10 @@ export function testsMovedIntoHelper(weakening: WeakenedTest, diff: FileDiff, he
  * @param diff - The deleted test file's diff (removed lines only).
  * @param deleted - The files the edit deletes (absolute).
  * @param projectRoot - The project root, for resolving the test's tsconfig path aliases.
+ * @param aliases - The project's tsconfig `paths` patterns: a bare specifier one matches is project code.
  * @returns True when the test's named subject is among the deleted files.
  */
-export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>, projectRoot?: string): boolean {
+export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>, projectRoot?: string, aliases: AliasPatterns = []): boolean {
   if (!diff.deleted || deleted.size === 0) return false;
   const own = stem(diff.file);
   const dir = path.dirname(diff.file);
@@ -305,40 +367,41 @@ export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>
     file !== diff.file && path.dirname(file) === dir && stem(file) === own && path.basename(file) === own + path.extname(file));
   if (besideIt) return true;
   const support = supportForFile(diff.file);
-  const imports = [...importsIn(diff.removed).values()].map((specifier) => ({
+  const imports = modulesIn(diff.removed).map((specifier) => ({
     specifier, gone: resolvesTo(specifier, diff.file, deleted, projectRoot) !== undefined,
   }));
   if (imports.some(({ specifier, gone }) => gone && stem(specifier) === own)) return true;
-  const fromProject = imports.filter(({ specifier, gone }) => gone || !support.isPackageSpecifier(specifier));
+  const fromProject = imports.filter(({ specifier, gone }) => gone || !support.isPackageSpecifier(specifier) || isAlias(specifier, aliases));
   return fromProject.length > 0 && fromProject.every(({ gone }) => gone);
 }
 
 const TEST_OPENER = /^\s*(?:test|it)(?:\.\w+)*\s*\(/;
 
-/** What the edit removed from each audited source file, by absolute path. */
-export type SourceRemovals = Readonly<Record<string, readonly DiffLine[]>>;
+/** What the edit removed from and added to each audited source file, by absolute path. */
+export type SourceEdits = Readonly<Record<string, SourceEdit>>;
 
 /**
  * Whether a removed test drove a feature the same edit removed from the module
  * it imports: that module survives, but the edit drops one of its own imports,
  * either of a file the edit deletes (`TagsSection` dropping `./TagBlurMenu`)
  * or of a name its module no longer exports (`getTagRuleUsage` from
- * `@/lib/tag`). Only a whole removed test counts: a deleted test file, or an
- * assertion whose removed block opens a test (`it(`). Removing a few
- * assertions from a test that stays is not a removed feature.
+ * `@/lib/tag`). A name the module imports again in the same edit, from
+ * anywhere, was moved, not dropped. Only a whole removed test counts: a
+ * deleted test file, or an assertion whose removed block opens a test (`it(`).
+ * Removing a few assertions from a test that stays is not a removed feature.
  * @param weakening - The removed assertion; undefined for a deleted test file as a whole.
  * @param diff - The test file's diff.
  * @param deleted - The files the edit deletes (absolute).
  * @param exportsAfter - The audited modules' exports after the edit.
- * @param removals - What the edit removed from each audited source file.
+ * @param edits - What the edit removed from and added to each audited source file.
  * @param projectRoot - The project root, for resolving tsconfig path aliases.
  * @returns True when the test's subject dropped a dependency the edit removed.
  */
 export function testsRemovedFeature(
   weakening: WeakenedTest | undefined, diff: FileDiff, deleted: ReadonlySet<string>,
-  exportsAfter: ExportsAfterEdit, removals: SourceRemovals, projectRoot?: string,
+  exportsAfter: ExportsAfterEdit, edits: SourceEdits, projectRoot?: string,
 ): boolean {
-  const changed = new Set(Object.keys(removals));
+  const changed = new Set(Object.keys(edits));
   if (changed.size === 0) return false;
   if (weakening) {
     if (weakening.kind !== 'assertion-removed') return false;
@@ -346,15 +409,16 @@ export function testsRemovedFeature(
   } else if (!diff.deleted) {
     return false;
   }
-  const testImports = [...diff.removed, ...(diff.after ?? '').split('\n').map((text, i) => ({ line: i + 1, text }))];
+  const testImports = [...diff.removed, ...afterLines(diff)];
   const subjects = new Set([...importsIn(testImports).values()]
     .map((specifier) => resolvesTo(specifier, diff.file, changed, projectRoot))
     .filter((m): m is string => m !== undefined && !deleted.has(m)));
   const exported = new Set(exportsAfter.keys());
   return [...subjects].some((module) => {
-    const dropped = removals[module] ?? [];
-    if ([...importsIn(dropped).values()].some((specifier) => resolvesTo(specifier, module, deleted, projectRoot) !== undefined)) return true;
-    return [...namedImportsIn(dropped).values()].some(({ specifier, imported }) => {
+    const reimported = importsIn(edits[module]?.added ?? []);
+    const dropped = [...importsIn(edits[module]?.removed ?? [])].filter(([name]) => !reimported.has(name));
+    if (dropped.some(([, specifier]) => resolvesTo(specifier, module, deleted, projectRoot) !== undefined)) return true;
+    return [...namedImportsIn(edits[module]?.removed ?? [])].filter(([name]) => !reimported.has(name)).some(([, { specifier, imported }]) => {
       const from = resolvesTo(specifier, module, exported, projectRoot);
       const names = from ? exportsAfter.get(from) : undefined;
       return names !== undefined && !names.has(imported) && !names.has('*');

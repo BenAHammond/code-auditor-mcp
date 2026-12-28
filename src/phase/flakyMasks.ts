@@ -81,11 +81,34 @@ function timeoutRaised(text: string, line: number, before: number[] | undefined,
  */
 const RUNNER_RETRY_CONTEXT = /\b(?:it|test|describe|suite|bench)(?:\.\w+)*\s*\(|\.configure\s*\(|\bsetConfig\s*\(/;
 
-/** A retry count added or raised, unless the line gates it on CI. In a test file, an option key counts only where the runner reads it. */
-function retryAdded(text: string, line: number, before: number[] | undefined, isTestFile: boolean): FlakyMask | undefined {
+/**
+ * The line that opens the object a key on line `n` sits in, when it opens on an
+ * earlier line (`it('x', {` above `  retry: 3,`); '' when the key's own line
+ * opens it (`setDefaultOptions({ mutations: { retry: 1 } })`).
+ */
+function objectOpener(lines: readonly string[], n: number, code: string): string {
+  if (/\{[^}]*\b(?:retry|retries)\s*:/.test(code)) return '';
+  let depth = 0;
+  for (let i = n - 2; i >= 0 && i >= n - 8; i--) {
+    const text = unquoted(lines[i]);
+    for (let k = text.length - 1; k >= 0; k--) {
+      if (text[k] === '}') depth++;
+      else if (text[k] === '{' && --depth < 0) return text;
+    }
+  }
+  return '';
+}
+
+/**
+ * A retry count added or raised, unless the line gates it on CI. In a test
+ * file, an option key counts only where the runner reads it: in an object a
+ * test, suite or configure call opens, on the key's line or the line that opens
+ * the object (`it('x', {\n  retry: 3,`).
+ */
+function retryAdded(text: string, line: number, before: number[] | undefined, isTestFile: boolean, opening = ''): FlakyMask | undefined {
   const retry = RETRY.exec(text);
   if (!retry || CI_GATED.test(text)) return undefined;
-  if (isTestFile && retry[3] && !RUNNER_RETRY_CONTEXT.test(text)) return undefined;
+  if (isTestFile && retry[3] && !RUNNER_RETRY_CONTEXT.test(`${opening} ${text}`)) return undefined;
   const count = Number(retry[2] ?? retry[4]);
   const was = before ? before[numbers(text).indexOf(count)] : undefined;
   if (count <= 0 || (was !== undefined && count <= was)) return undefined;
@@ -131,12 +154,15 @@ function isTestDouble(opener: string): boolean {
 /** A test suite's own method (testify, gocheck): a test or its setup, not a fake's work. */
 const SUITE_METHOD = /^(?:Test|Benchmark|Fuzz|Example|Setup|SetUp|TearDown|BeforeTest|AfterTest|HandleStats)/;
 
+/** A negated call or emission matcher: `.not.toHaveBeenCalled()`, `.not.toHaveBeenCalledWith(`, `.not.toBeCalled()`. */
+const NEVER_CALLED = /\.not\.(?:toHaveBeen\w*Called\w*|toBeCalled\w*)\s*\(/;
+
 /** A test assertion line, the expectation itself without `await` or a trailing `;`. */
 const EXPECTATION = /^\s*(?:await\s+)?(expect\b.*?);?\s*$/;
 
 /**
  * Whether a sleep waits before checking that something did not happen: the
- * first code line after it is an assertion that is negated (`.not.`), or one
+ * first code line after it is a negated call matcher (`.not.toHaveBeenCalled()`), or one
  * the same test already made earlier (`waitFor(() => expect(locale).toHaveTextContent("fr"))`,
  * then later `expect(locale).toHaveTextContent("fr")`), so it can only check
  * that the state stayed. Absence cannot be polled for; a short wait before
@@ -147,7 +173,9 @@ function checksAbsence(lines: readonly string[], sleepLine: number, from: number
   while (next < lines.length && /^\s*(?:\/\/.*)?$/.test(lines[next])) next++;
   const expectation = EXPECTATION.exec(lines[next] ?? '')?.[1];
   if (!expectation) return false;
-  if (/\.not\./.test(expectation)) return true;
+  // Only a check that something was never called or emitted: `.not.toBeInTheDocument()`
+  // after a sleep waits for a spinner to go away, the race waitFor fixes.
+  if (NEVER_CALLED.test(expectation)) return true;
   for (let i = from; i < sleepLine - 1; i++) if (lines[i].includes(expectation)) return true;
   return false;
 }
@@ -215,7 +243,7 @@ export function findFlakyMasks(diff: FileDiff, after: string, isTestFile: boolea
     const before = removedByShape.get(numberMasked(code));
     // A changed value is a timeout or a retry; a new line in a test may be a sleep.
     const found = timeoutRaised(code, added.line, before, isTestFile)
-      ?? retryAdded(code, added.line, before, isTestFile)
+      ?? retryAdded(code, added.line, before, isTestFile, objectOpener(lines, added.line, code))
       ?? (isTestFile && !before ? fixedSleep(code, added.line, diff.file, lines) : undefined);
     if (found) out.push({ ...found, text: added.text.trim() });
   }

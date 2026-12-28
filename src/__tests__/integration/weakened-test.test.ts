@@ -31,6 +31,7 @@ const ASSERTION = '  expect(price(2)).toBe(4);';
 /** What the canned `git rev-parse --verify` answers. */
 const FAKE_HEAD = '0123456789abcdef0123456789abcdef01234567\n';
 /** src/price.ts after the edit. */
+const PRICE_IMPORT = "import { price } from './price.js';";
 const PRICE_SOURCE = '/** p */\nexport function price(n: number): number {\n  return n * 2;\n}\n';
 /** src/price.spec.ts after an edit that removes its only assertion. */
 const EMPTY_SPEC = "import { it } from 'vitest';\nit('p', () => {\n});\n";
@@ -310,18 +311,23 @@ describe('a removed test block that rendered a component the edit deletes', () =
    * above it built, so the assertion itself calls nothing imported. With
    * `markDeleted`, the same edit deletes src/mark.ts.
    */
-  async function removedMarkTest(markDeleted: boolean): Promise<Violation[]> {
+  async function removedMarkTest(markDeleted: boolean, variant?: 'neighbour' | 'kept-call'): Promise<Violation[]> {
+    const kept = variant === 'kept-call' ? [KEPT[0], PRICE_IMPORT, ...KEPT.slice(1)] : KEPT;
+    const removedTest = variant === 'kept-call'
+      ? ["it('tile', () => {", '  render(<Mark />);', '  expect(price(2)).toBe(4);', '});']
+      : ["it('tile', () => {", '  const view = render(<Mark />);', "  expect(view.firstChild).toHaveClass('tile');", '});'];
+    const neighbour = variant === 'neighbour' ? ["it('totals', () => {", '  const total = 2 + 2;', '  expect(total).toBe(4);', '});'] : [];
     const dir = workspace('ca-weak-block-', {
       'package.json': '{"name":"wb","type":"module"}\n',
       'src/price.ts': PRICE_SOURCE,
-      'src/badge.spec.ts': `${KEPT.join('\n')}\n`,
+      'src/badge.spec.ts': `${kept.join('\n')}\n`,
       ...(markDeleted ? {} : { 'src/mark.ts': `${MARK.join('\n')}\n` }),
     });
     const diff = [
       ...PRICE_HUNK,
       'diff --git a/src/badge.spec.ts b/src/badge.spec.ts', '--- a/src/badge.spec.ts', '+++ b/src/badge.spec.ts',
       LINE_2_REMOVED, "-import { Mark } from './mark.js';",
-      '@@ -4,4 +2,0 @@', "-it('tile', () => {", '-  const view = render(<Mark />);', "-  expect(view.firstChild).toHaveClass('tile');", '-});',
+      `@@ -4,${removedTest.length + neighbour.length} +2,0 @@`, ...[...removedTest, ...neighbour].map((l) => `-${l}`),
       ...(markDeleted ? deletionHunk('src/mark.ts', MARK) : []),
       '',
     ].join('\n');
@@ -335,6 +341,16 @@ describe('a removed test block that rendered a component the edit deletes', () =
 
   it('still reports it when the component stays', async () => {
     expect(await removedMarkTest(false)).toHaveLength(1);
+  });
+
+  it('still reports a neighbouring removed test that never used the component', async () => {
+    const found = await removedMarkTest(true, 'neighbour');
+    expect(found.map((v) => v.message.includes('expect(total).toBe(4);'))).toEqual([true]);
+  });
+
+  it('still reports an assertion that calls a kept import, though its test rendered the component', async () => {
+    const found = await removedMarkTest(true, 'kept-call');
+    expect(found.map((v) => v.message.includes('expect(price(2)).toBe(4);'))).toEqual([true]);
   });
 });
 
@@ -350,15 +366,15 @@ describe('a removed test of a feature the edit removes from a component that sta
    * rewrites section.ts's body and keeps the import. With `wholeTest` false,
    * only the test's assertion goes; its `it` block stays.
    */
-  async function removedMenuTest(featureRemoved: boolean, wholeTest = true): Promise<Violation[]> {
-    const after = featureRemoved ? SECTION_AFTER : ["import { menu } from './menu.js';", '/** s */', "export const section = (): string => `tags: ${menu()}`;"];
+  async function removedMenuTest(featureRemoved: boolean, wholeTest = true, moved = false): Promise<Violation[]> {
+    const after = moved ? ["import { menu } from './menus/menu.js';", ...SECTION_BEFORE.slice(1)] : featureRemoved ? SECTION_AFTER : ["import { menu } from './menu.js';", '/** s */', "export const section = (): string => `tags: ${menu()}`;"];
     const dir = workspace('ca-weak-feature-', {
       'package.json': '{"name":"wf","type":"module"}\n',
       'src/section.ts': `${after.join('\n')}\n`,
       'src/section.spec.ts': `${[...SPEC_KEPT, ...(wholeTest ? [] : [SPEC_REMOVED[0], SPEC_REMOVED[2]])].join('\n')}\n`,
       ...(featureRemoved ? {} : { 'src/menu.ts': "/** m */\nexport const menu = (): string => 'menu';\n" }),
     });
-    const sectionHunk = featureRemoved
+    const sectionHunk = moved ? ['@@ -1 +1 @@', `-${SECTION_BEFORE[0]}`, `+${after[0]}`] : featureRemoved
       ? ['@@ -1,3 +1,2 @@', ...SECTION_BEFORE.map((l) => `-${l}`), ...SECTION_AFTER.map((l) => `+${l}`)]
       : [LINE_3_HUNK, `-${SECTION_BEFORE[2]}`, `+${after[2]}`];
     const diff = [
@@ -382,6 +398,10 @@ describe('a removed test of a feature the edit removes from a component that sta
 
   it('still reports an assertion removed from a test that stays, though the feature goes', async () => {
     expect(await removedMenuTest(true, false)).toHaveLength(1);
+  });
+
+  it('still reports the removed test when the component only moved its import', async () => {
+    expect(await removedMenuTest(true, true, true)).toHaveLength(1);
   });
 
   /**
@@ -533,11 +553,17 @@ describe('a deleted test file whose subject the edit also deletes', () => {
 
   /**
    * The same edit, but the deleted spec is src/month-view.spec.ts, named after
-   * nothing the edit deletes. With `alsoImportsPrice`, it imports src/price.ts
-   * too, a project module that stays.
+   * nothing the edit deletes. With `alsoImportsPrice`, it also reaches
+   * src/price.ts, a project module that stays: imported on one line,
+   * `'wrapped'` over several, or `'mocked'` with vi.mock.
    */
-  function deletedOtherNamedSpec(alsoImportsPrice: boolean): Promise<Violation[]> {
-    const lines = alsoImportsPrice ? [SPEC_LINES[0], "import { price } from './price.js';", ...SPEC_LINES.slice(1)] : SPEC_LINES;
+  function deletedOtherNamedSpec(alsoImportsPrice: boolean | 'wrapped' | 'mocked'): Promise<Violation[]> {
+    const reachPrice = alsoImportsPrice === 'wrapped' ? ['import {', '  price,', "} from './price.js';"]
+      : alsoImportsPrice === 'mocked' ? ["vi.mock('./price.js');"]
+        : alsoImportsPrice ? [PRICE_IMPORT] : [];
+    // With another module reached, the assertion names nothing imported, so only
+    // the whole-file question (is every project module it reaches deleted?) decides.
+    const lines = reachPrice.length === 0 ? SPEC_LINES : [SPEC_LINES[0], ...reachPrice, SPEC_LINES[1], "it('l', () => {", '  expect(ready).toBe(true);', '});'];
     return deletedTestAndSubject('ca-weak-subject-named-', {
       files: { 'package.json': '{"name":"ws","type":"module"}\n', 'src/price.ts': PRICE_SOURCE },
       changed: 'src/price.ts', changedHunk: PRICE_HUNK,
@@ -553,6 +579,11 @@ describe('a deleted test file whose subject the edit also deletes', () => {
 
   it('still reports it when it also imports a project module that stays', async () => {
     expect(await deletedOtherNamedSpec(true)).toHaveLength(1);
+  });
+
+  it('sees a surviving module imported over several lines, or only mocked', async () => {
+    expect(await deletedOtherNamedSpec('wrapped')).toHaveLength(1);
+    expect(await deletedOtherNamedSpec('mocked')).toHaveLength(1);
   });
 });
 
@@ -763,7 +794,7 @@ describe('an inline assertion replaced by a call to a test helper', () => {
 
 describe('a test file the edit only removes lines from, holding older findings', () => {
   it('raises the dropped assertion, and none of the findings other rules would raise on lines it left alone', async () => {
-    const kept = ['// TODO: cover the refund path', "import { price } from './price.js';", '', "it('prices', () => {",
+    const kept = ['// TODO: cover the refund path', PRICE_IMPORT, '', "it('prices', () => {",
       '  // @ts-ignore legacy fixture', '  const n: number = price(2 as any);', '  expect(n).toBe(4);', '});'];
     const dir = workspace('ca-weak-older-', { 'src/price.spec.ts': `${kept.join('\n')}\n`, 'src/price.ts': '/** Doubles. */\nexport const price = (n: number): number => n * 2;\n' });
     stubEdit(dir, ['diff --git a/src/price.spec.ts b/src/price.spec.ts', '--- a/src/price.spec.ts', '+++ b/src/price.spec.ts',

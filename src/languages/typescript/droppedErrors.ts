@@ -222,6 +222,35 @@ function boundPromiseFunction(declarator: ASTNode): { name: ASTNode; call: ASTNo
   return result?.type === 'call_expression' ? { name, call: result } : undefined;
 }
 
+/**
+ * The names a file exports: `export const f = …`, `export function f`,
+ * `export { f, g as h }`, and CommonJS `module.exports = { f }` / `exports.f =`.
+ * Their callers include other files, so how this file uses them proves nothing
+ * about whether a value they return is read.
+ */
+function exportedNames(root: ASTNode, source: string): Set<string> {
+  const out = new Set<string>();
+  for (const stmt of root.children ?? []) {
+    const text = nodeText(source, stmt);
+    if (stmt.type === 'export_statement') {
+      for (const n of body(stmt)) {
+        if (n.type === 'variable_declarator' && n.children?.[0]?.type === 'identifier') out.add(nodeText(source, n.children[0]));
+        if (n.type === 'function_declaration') {
+          const id = n.children?.find((c) => c.type === 'identifier');
+          if (id) out.add(nodeText(source, id));
+        }
+        if (n.type === 'export_specifier') {
+          const local = n.children?.find((c) => c.type === 'identifier');
+          if (local) out.add(nodeText(source, local));
+        }
+      }
+    } else if (/^\s*(?:module\.)?exports\b/.test(text)) {
+      for (const m of text.matchAll(/[A-Za-z_$][\w$]*/g)) out.add(m[0]);
+    }
+  }
+  return out;
+}
+
 /** The call a `const x = [await] call(…)` declarator binds, with the bound name. */
 function boundCall(declarator: ASTNode): { name: ASTNode; call: ASTNode } | undefined {
   const name = declarator.children?.[0];
@@ -322,8 +351,11 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
     if (uses.length > 0 && uses.every((id) => discarded.has(id))) discarded.add(call);
   }
   // A function that only returns the promise, every call of which is discarded
-  // (`await report(…)` as a statement): its value is never read either.
+  // (`await report(…)` as a statement): its value is never read either. Not an
+  // exported one: callers in other files may read it.
+  const exported = exportedNames(root, source);
   for (const { name, call } of functions) {
+    if (exported.has(nodeText(source, name))) continue;
     const uses = (names.get(nodeText(source, name)) ?? []).filter((id) => id !== name);
     if (uses.length > 0 && uses.every((id) => discarded.has(calledAs.get(id) as ASTNode))) discarded.add(call);
   }
