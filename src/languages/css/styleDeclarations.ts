@@ -690,9 +690,16 @@ function withoutInterpolations(template: string): string {
     let depth = 1;
     let j = start + 2;
     for (; j < template.length && depth > 0; j++) {
-      if (template[j] === '{') depth++;
-      else if (template[j] === '}') depth--;
+      const ch = template[j];
+      if (ch === "'" || ch === '"') {
+        // A brace in a string (`p.open ? '{' : ''`) is not the expression's.
+        const close = template.indexOf(ch, j + 1);
+        if (close !== -1) j = close;
+      } else if (ch === '{') depth++;
+      else if (ch === '}') depth--;
     }
+    // Never closed: cut at the first `}`, as a plain pattern would.
+    if (depth > 0) j = template.indexOf('}', start) + 1 || template.length;
     out += template.slice(i, start) + '/* dynamic */' + '\n'.repeat((template.slice(start, j).match(/\n/g) ?? []).length);
     i = j;
   }

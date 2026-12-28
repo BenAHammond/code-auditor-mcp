@@ -828,7 +828,8 @@ class TsExtraction extends TsNameDocumentation {
     }
     if (source === undefined) return [];
     const namespace = node.namedChildren.find((c) => c.type === 'namespace_export');
-    if (namespace) return [{ name: namespace.namedChildren[0]?.text ?? '*', location: toSourceLocation(node), isDefault: false, source }];
+    // `export * as ns` binds the module whole under a new name: local `*`.
+    if (namespace) return [{ name: namespace.namedChildren[0]?.text ?? '*', location: toSourceLocation(node), isDefault: false, source, local: '*' }];
     return node.children.some((c) => c.type === '*') ? [{ name: '*', location: toSourceLocation(node), isDefault: false, source }] : [];
   }
 

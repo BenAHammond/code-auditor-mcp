@@ -117,7 +117,9 @@ export async function collectTestSupportModules(
   }
   // A scoped run's corpus leaves out excluded directories (`__tests__/`): list
   // the ones the tests' relative imports point into, so their modules resolve.
-  const pointedInto = [...imports].flatMap(([test, sources]) => sources.filter((s) => s.startsWith('.')).map((s) => path.resolve(path.dirname(test), path.dirname(s))));
+  // `./utils` may be `utils.ts` beside its directory or `utils/index.ts` in it; `..` is a directory itself.
+  const pointedInto = [...imports].flatMap(([test, sources]) => sources.filter((s) => s.startsWith('.'))
+    .flatMap((s) => [path.resolve(path.dirname(test), s), path.resolve(path.dirname(test), path.dirname(s))]));
   const known = new Set([...corpusFiles, ...await filesInDirs(pointedInto)]);
   const candidates = new Set<string>();
   for (const [test, sources] of imports) {
@@ -135,7 +137,9 @@ export async function collectTestSupportModules(
     } catch {
       continue;
     }
-    const isPackage = (s: string | undefined): boolean => s !== undefined && supportForFile(file).isPackageSpecifier(s);
+    // A tsconfig alias (`@app/testing`) looks like a package but is project code.
+    const support = supportForFile(file);
+    const isPackage = (s: string | undefined): boolean => s !== undefined && support.isPackageSpecifier(s) && !support.isPathsAlias?.(s, file);
     const entry = await readModule(file, content, projectRoot, (m): TestSupportModule => {
       const fromPackage = new Set(m.importInfo.filter((i) => isPackage(i.source)).flatMap((i) => i.specifiers.map((sp) => sp.alias ?? sp.name)));
       const handedOn = (e: ExportInfo): boolean => isPackage(e.source) || (e.source === undefined && fromPackage.has(e.local ?? e.name));
@@ -143,6 +147,7 @@ export async function collectTestSupportModules(
         file,
         packageNames: m.exports.filter((e) => e.name !== '*' && handedOn(e)).map((e) => e.name),
         packageStar: m.exports.some((e) => e.name === '*' && isPackage(e.source)),
+        localStar: m.exports.some((e) => e.name === '*' && e.source !== undefined && !isPackage(e.source)),
         ownNames: m.exports.filter((e) => e.name !== '*' && !handedOn(e)).map((e) => e.name),
       };
     });

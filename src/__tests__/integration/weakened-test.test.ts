@@ -316,6 +316,7 @@ describe('a removed test block that rendered a component the edit deletes', () =
   const MARK_SUITE = "describe('Mark', () => {";
   const MARK_HOOK = '  beforeEach(() => render(<Mark />));';
   const TILES_TEST = "  it('tiles', () => {";
+  const EXPECT_M = "  expect(screen.getByText('m')).toBeTruthy();";
   const RENDER_MARK = '  render(<Mark />);';
   const OWN_UTILS = 'export const screen = { getByText: (t: string): string => t };\nexport const render = (x: unknown): unknown => x;\n';
   /** Project test-utils modules: some hand on testing-library, some are the project's own code. */
@@ -329,23 +330,42 @@ describe('a removed test block that rendered a component the edit deletes', () =
     'mixed-barrel': `export { z } from 'zod';\n${OWN_UTILS}`,
     // testing-library whole, with its own `screen` over the package's.
     'star-own-override': `export * from '@testing-library/react';\n${OWN_UTILS}`,
+    // testing-library whole, beside a helper of its own reached through a namespace import.
+    'ns-support': "export * from '@testing-library/react';\nexport const buildCart = (n: number): number => n;\n",
+    // testing-library whole, and a project module whole: `screen` may be either's.
+    'local-star': "export * from '@testing-library/react';\nexport * from './money.js';\n",
+    // A star through a tsconfig alias to project code hands on the project's own `screen`.
+    'alias-star': "export * from '@app/helpers';\n",
   } as const;
   type Utils = keyof typeof TEST_UTILS;
   const utilsPath = (v: Utils): string => (v === 'under-tests' ? 'src/__tests__/test-utils.ts' : 'src/test-utils.ts');
 
-  async function removedMarkTest(markDeleted: boolean, variant?: 'neighbour' | 'kept-call' | 'describe' | 'namespace' | 'two-suites' | 'shared-hook' | 'one-liner-first' | 'import-equals' | Utils): Promise<Violation[]> {
+  async function removedMarkTest(markDeleted: boolean, variant?: 'neighbour' | 'kept-call' | 'describe' | 'namespace' | 'two-suites' | 'shared-hook' | 'one-liner-first' | 'inner-lines' | 'each-after' | 'hook-comment' | 'block-one-liner' | 'import-equals' | Utils): Promise<Violation[]> {
     const utils = variant !== undefined && variant in TEST_UTILS ? TEST_UTILS[variant as Utils] : undefined;
     const kept = variant === 'kept-call' ? [KEPT[0], PRICE_IMPORT, ...KEPT.slice(1)]
       : variant === 'namespace' ? [KEPT[0], "import * as fmt from './price.js';", ...KEPT.slice(1)]
-        : utils ? [KEPT[0], `import { render, screen } from './${utilsPath(variant as Utils).replace(/^src\//, '').replace(/\.ts$/, '.js')}';`, ...KEPT.slice(1)] : KEPT;
+        // The test stays; only lines inside it go.
+        : variant === 'inner-lines' ? [...KEPT, TILE_OPENER, '});']
+        : variant === 'ns-support' ? [KEPT[0], "import * as h from './test-utils.js';", ...KEPT.slice(1)]
+        : utils && variant !== 'ns-support' ? [KEPT[0], `import { render, screen } from './${utilsPath(variant as Utils).replace(/^src\//, '').replace(/\.ts$/, '.js')}';`, ...KEPT.slice(1)] : KEPT;
     const removedTest = variant === 'kept-call'
       ? [TILE_OPENER, RENDER_MARK, '  expect(price(2)).toBe(4);', '});']
       : variant === 'describe'
         ? [MARK_SUITE, MARK_HOOK, TILES_TEST, "    expect(screen.getByRole('img')).toHaveClass('tile');", '  });', '});']
         : variant === 'namespace'
           ? [TILE_OPENER, RENDER_MARK, '  expect(fmt.price(2)).toBe(4);', '});']
-          : utils
-            ? [TILE_OPENER, RENDER_MARK, "  expect(screen.getByText('m')).toBeTruthy();", '});']
+          : utils && variant !== 'ns-support'
+            ? [TILE_OPENER, RENDER_MARK, EXPECT_M, '});']
+          : variant === 'inner-lines'
+            ? ['  const total = 2 + 2;', RENDER_MARK, EXPECT_M]
+          : variant === 'hook-comment'
+            ? [MARK_SUITE, MARK_HOOK, '  // works :)', TILES_TEST, "    expect(screen.getByRole('img')).toBeTruthy();", '  });', '});']
+          : variant === 'block-one-liner'
+            ? ["it('adds', () => { expect(total).toBe(4); });"]
+          : variant === 'each-after'
+            ? [TILE_OPENER, RENDER_MARK, EXPECT_M, '});', 'test.each`', '  a    | b', '  ${1} | ${2}', "`('adds', ({ a, b }) => {", '  expect(a + 1).toBe(b);', '});']
+          : variant === 'ns-support'
+            ? [TILE_OPENER, RENDER_MARK, '  expect(h.buildCart(1)).toBe(1);', '});']
           : variant === 'shared-hook'
             ? [MARK_SUITE, MARK_HOOK, TILES_TEST, "    expect(screen.getByRole('img')).toBeTruthy();", '  });',
               "  it('labels', () => {", "    expect(screen.getByText('m')).toBeTruthy();", '  });', '});']
@@ -365,6 +385,7 @@ describe('a removed test block that rendered a component the edit deletes', () =
       'src/badge.spec.ts': `${kept.join('\n')}\n`,
       ...(markDeleted ? {} : { 'src/mark.ts': `${MARK.join('\n')}\n` }),
       ...(utils ? { [utilsPath(variant as Utils)]: utils } : {}),
+      ...(variant === 'alias-star' ? { 'tsconfig.json': '{"compilerOptions":{"baseUrl":".","paths":{"@app/*":["src/*"]}}}\n', 'src/helpers.ts': OWN_UTILS } : {}),
     });
     const diff = [
       ...PRICE_HUNK,
@@ -414,6 +435,31 @@ describe('a removed test block that rendered a component the edit deletes', () =
   it('still takes a module\'s own names for the subject when it also re-exports a package', async () => {
     expect(await removedMarkTest(true, 'mixed-barrel')).toHaveLength(1);
     expect(await removedMarkTest(true, 'star-own-override')).toHaveLength(1);
+  });
+
+  it('reads every removed line of a test that stays, not only up to the first balanced one', async () => {
+    expect(await removedMarkTest(true, 'inner-lines')).toEqual([]);
+    expect(await removedMarkTest(false, 'inner-lines')).toHaveLength(1);
+  });
+
+  it('reads a hook past a comment holding a bracket', async () => {
+    expect(await removedMarkTest(true, 'hook-comment')).toEqual([]);
+  });
+
+  it('counts a removed one-line test with a block body as a removed assertion', async () => {
+    const found = await removedMarkTest(false, 'block-one-liner');
+    expect(found.map((v) => v.message.includes('expect(total).toBe(4)'))).toEqual([true]);
+  });
+
+  it('opens a test.each table test as a test of its own', async () => {
+    const found = await removedMarkTest(true, 'each-after');
+    expect(found.map((v) => v.message.includes('expect(a + 1).toBe(b);'))).toEqual([true]);
+  });
+
+  it('still takes a support module\'s own code for the subject through a namespace import, or behind a project star', async () => {
+    expect(await removedMarkTest(true, 'ns-support')).toHaveLength(1);
+    expect(await removedMarkTest(true, 'local-star')).toHaveLength(1);
+    expect(await removedMarkTest(true, 'alias-star')).toHaveLength(1);
   });
 
   it('gives a describe block\'s beforeEach to every test in it, not only the first', async () => {

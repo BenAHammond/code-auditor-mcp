@@ -778,6 +778,9 @@ export type TestSupportModule = {
   packageNames: string[];
   /** Whether it re-exports a package whole (`export * from '@testing-library/react'`). */
   packageStar: boolean;
+  /** Whether it also re-exports a project module whole (`export * from './money'`): then a
+   *  name it does not list may be the project's, so the package star alone hands nothing on. */
+  localStar: boolean;
   /** Names it exports of its own making, which a package star does not cover. */
   ownNames: string[];
 };

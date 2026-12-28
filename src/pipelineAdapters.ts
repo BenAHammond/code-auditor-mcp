@@ -222,10 +222,17 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
       // Each export's kind, as the naming miner partitions them, so a naming
       // rule scoped to a kind judges the same population the miner counted.
       // `null`: not an exported function (a constant, type, class).
+      // A function exported through a clause (`function useThing(){}` + `export
+      // { useThing }`) carries no export flag of its own: find it by name.
       const exportedFns = new Map<string, FunctionRow>();
-      for (const fn of rows) if (fn.metadata?.isExported && !exportedFns.has(fn.name)) exportedFns.set(fn.name, fn);
+      const fnsByName = new Map<string, FunctionRow>();
+      for (const fn of rows) {
+        if (fn.metadata?.isExported && !exportedFns.has(fn.name)) exportedFns.set(fn.name, fn);
+        if (!fnsByName.has(fn.name)) fnsByName.set(fn.name, fn);
+      }
       const kindedExports = exportInfos.map((exp) => {
-        const fn = exportedFns.get(exp.local ?? exp.name);
+        const key = exp.local ?? exp.name;
+        const fn = exportedFns.get(key) ?? (exp.source === undefined ? fnsByName.get(key) : undefined);
         return { ...exp, kind: fn ? classifyExportKind({ name: fn.name, entity_type: fn.metadata?.entityType, component_type: fn.metadata?.componentType }) : null };
       });
 
@@ -291,7 +298,7 @@ export function createInvariantsReducer(): Stage3Reducer {
         // B1: Build fileData from the function-index visitor's AST-extracted
         // imports/exports — replaces regex-based extractImports/extractExportedSymbols
         const functionIndexFacts = _allFacts['function-index'] as
-          Record<string, { imports?: Array<{ moduleSpecifier: string; isStatic: boolean; isDynamic: boolean; isRequire: boolean; line: number; resolvedPath?: string | null }>; exports?: Array<{ name: string; location?: { start: { line: number } }; isDefault: boolean; kind?: string | null; source?: string }> }> | undefined;
+          Record<string, { imports?: Array<{ moduleSpecifier: string; isStatic: boolean; isDynamic: boolean; isRequire: boolean; line: number; resolvedPath?: string | null }>; exports?: Array<{ name: string; location?: { start: { line: number } }; isDefault: boolean; kind?: string | null; source?: string; local?: string }> }> | undefined;
 
         let fileData: Map<string, {
           imports: Array<{ moduleSpecifier: string; isStatic: boolean; isDynamic: boolean; isRequire: boolean; line: number; resolvedPath?: string | null }>;
@@ -319,8 +326,9 @@ export function createInvariantsReducer(): Stage3Reducer {
                     resolvedPath: imp.resolvedPath === null ? null : (path.isAbsolute(imp.resolvedPath) ? path.relative(projectRoot, imp.resolvedPath) : imp.resolvedPath).split(path.sep).join('/'),
                   }),
                 })),
-                // A re-export (`export { x } from './x'`, `export *`) is judged where it is declared.
-                exports: (data.exports || []).filter((exp) => exp.source === undefined && exp.name !== '*').map((exp) => ({
+                // A re-export (`export { x } from './x'`, `export *`) is judged where it
+                // is declared; one that names it anew (`{ x as Y } from`, `* as ns`) only here.
+                exports: (data.exports || []).filter((exp) => exp.source === undefined || (exp.local !== undefined && exp.local !== exp.name)).filter((exp) => exp.name !== '*').map((exp) => ({
                   name: exp.name,
                   line: exp.location?.start?.line ?? 0,
                   kind: exp.kind,

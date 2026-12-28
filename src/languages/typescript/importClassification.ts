@@ -422,13 +422,16 @@ const CATCH_ALL_TTL_MS = 5_000;
  */
 function catchAllResolves(specifier: string, aliases: TsconfigAliases): boolean {
   if (!aliases.pathsBase) return false;
-  const key = `${aliases.pathsBase}\0${specifier}`;
+  const targets = aliases.paths['*'] ?? [];
+  const key = `${aliases.pathsBase}\0${targets.join('|')}\0${specifier}`;
+  const now = Date.now();
   const cached = catchAllCache.get(key);
-  if (cached && Date.now() - cached.at < CATCH_ALL_TTL_MS) return cached.found;
-  const found = (aliases.paths['*'] ?? []).filter((target) => !/(^|[\\/])node_modules([\\/]|$)/.test(target)).some((target) =>
+  if (cached && now - cached.at < CATCH_ALL_TTL_MS) return cached.found;
+  if (catchAllCache.size > 10_000) for (const [k, v] of catchAllCache) if (now - v.at >= CATCH_ALL_TTL_MS) catchAllCache.delete(k);
+  const found = targets.filter((target) => !/(^|[\\/])node_modules([\\/]|$)/.test(target)).some((target) =>
     probeCandidates(path.resolve(aliases.pathsBase as string, target.replace('*', specifier)))
       .some((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile()));
-  catchAllCache.set(key, { found, at: Date.now() });
+  catchAllCache.set(key, { found, at: now });
   return found;
 }
 

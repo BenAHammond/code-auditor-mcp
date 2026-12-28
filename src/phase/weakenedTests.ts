@@ -30,8 +30,8 @@ export interface WeakenedTest {
 
 /** A retrying wrapper an assertion may sit in unchanged: `await vi.waitFor(() => expect(…))`, testing-library's `waitFor(async () => { expect(…`. */
 const WAIT_FOR = /(?:(?:vi|jest)\.)?waitFor\s*\(\s*(?:async\s*)?\(\s*\)\s*=>\s*\{?\s*/.source;
-/** A one-line test whose arrow body is the assertion: `it('adds', () => expect(total).toBe(4));`. */
-const ONE_LINE_TEST = String.raw`(?:test|it)(?:\.\w+)*\s*\(.*?=>\s*`;
+/** A one-line test whose arrow body is the assertion: `it('adds', () => expect(total).toBe(4));`, or `=> { expect(…); }`. */
+const ONE_LINE_TEST = String.raw`(?:test|it)(?:\.\w+)*\s*\(.*?=>\s*\{?\s*`;
 const ASSERTION = new RegExp(String.raw`^\s*(?:${ONE_LINE_TEST})?(?:await\s+)?(?:${WAIT_FOR})?(?:expect(?:\.\w+)?\s*\(|assert(?:\.\w+)?\s*\(|t\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|(?:assert|require)\.\w+\s*\()`);
 const VALUE_MATCHER = /\.(?:not\.)?(?:toEqual|toStrictEqual|toBe|toMatchObject|toHaveLength|toContain|toContainEqual|toHaveProperty|toMatch|toThrow)\s*\(\s*\S/;
 const LOOSE_MATCHER = /\.(?:toBeDefined|toBeTruthy|toBeFalsy|not\.toBeNull|not\.toBeUndefined|toThrow)\s*\(\s*\)/;
@@ -257,8 +257,10 @@ export function testsDeletedCode(
     const module = resolvesTo(specifier, diff.file, new Set(supportModules.keys()), projectRoot);
     const entry = module ? supportModules.get(module) : undefined;
     if (!entry) return false;
-    const imported = keptNamed.get(name)?.imported ?? name;
-    return entry.packageNames.includes(imported) || (entry.packageStar && !entry.ownNames.includes(imported));
+    // A namespace or default import (`h.buildCart(`) reaches the module's own code too.
+    const imported = keptNamed.get(name)?.imported;
+    if (imported === undefined) return false;
+    return entry.packageNames.includes(imported) || (entry.packageStar && !entry.localStar && !entry.ownNames.includes(imported));
   };
   const callsKept = calledNames.some((name) => {
     const specifier = keptImports.get(name);
@@ -301,7 +303,10 @@ function enclosingRemovedTest(diff: FileDiff, line: number): DiffLine[] {
   for (let i = at; i >= 0; i--) if (TEST_OPENER.test(block[i].text)) { from = i; break; }
   let to = block.length;
   for (let i = at + 1; i < block.length; i++) if (TEST_OPENER.test(block[i].text)) { to = i; break; }
-  return [...setupBefore(block, from), ...block.slice(from, Math.min(to, statementEnd(block, from)))];
+  // A test opened on line `from` ends at its own closing bracket (a one-line
+  // test does not run into the next describe); never before the assertion.
+  const end = TEST_OPENER.test(block[from].text) ? Math.max(at + 1, Math.min(to, statementEnd(block, from))) : to;
+  return [...setupBefore(block, from), ...block.slice(from, end)];
 }
 
 /** One past the line where the statement opening on line `from` closes its brackets (string contents ignored); the block's end when it never does. */
@@ -314,10 +319,10 @@ function statementEnd(block: readonly DiffLine[], from: number): number {
   return block.length;
 }
 
-/** Opening minus closing brackets on a line, string contents ignored. */
+/** Opening minus closing brackets on a line, string contents and comments (`// works :)`) ignored. */
 function bracketBalance(text: string): number {
   let n = 0;
-  for (const ch of text.replace(STRING_LITERALS, '""')) {
+  for (const ch of text.replace(STRING_LITERALS, '""').replace(/\/\*.*?\*\/|\/\/.*$/g, '')) {
     if (ch === '{' || ch === '(') n++;
     else if (ch === '}' || ch === ')') n--;
   }
@@ -436,7 +441,7 @@ export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>
   return fromProject.length > 0 && fromProject.every(({ gone }) => gone);
 }
 
-const TEST_OPENER = /^\s*(?:test|it)(?:\.\w+)*\s*\(/;
+const TEST_OPENER = /^\s*(?:test|it)(?:\.\w+)*\s*[(`]/;
 /** A setup hook: `beforeEach(`, `beforeAll(`. */
 const HOOK_OPENER = /^\s*(?:beforeEach|beforeAll)\s*\(/;
 /** A suite of its own: `describe(`, `describe.each(…)(`. */
