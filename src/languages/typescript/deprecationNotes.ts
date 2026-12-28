@@ -50,9 +50,13 @@ export class TsDeprecationNotes implements DeprecationNotes {
         // A block tag only, as TSDoc/JSDoc define it: `@deprecated` opening a doc
         // line (after optional space and `*`). A mention mid-line or in backticks
         // is prose about the tag, not the tag.
-        const tag = /(?:^|\n)[ \t]*\*?[ \t]*@deprecated\b([^@]*)/.exec(m[1]);
+        // The note runs to the next block tag (an `@` opening a doc line); an
+        // inline `{@link X}` inside it is part of the note and reads as `X`.
+        const tag = /(?:^|\n)[ \t]*\*?[ \t]*@deprecated\b([\s\S]*?)(?=\n[ \t]*\*?[ \t]*@\w|$)/.exec(m[1]);
         if (!tag) continue;
-        const note = tag[1].replace(/^\s*\*\s?/gm, ' ').replace(/\s+/g, ' ').trim();
+        const note = tag[1]
+          .replace(/\{@(?:link|linkcode|linkplain)\s+([^}|\s]+)(?:\s*[|\s]\s*([^}]*))?\}/g, (_, target: string, text?: string) => text?.trim() || target)
+          .replace(/^\s*\*\s?/gm, ' ').replace(/\s+/g, ' ').trim();
         notes.set(m[2] ? 'default' : m[3], note);
       }
     }
