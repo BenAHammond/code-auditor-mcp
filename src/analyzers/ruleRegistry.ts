@@ -1031,7 +1031,7 @@ export const RULE_REGISTRY: Record<string, Readonly<RuleRegistryEntry>> = {
   'deprecated-call': {
     input: ['files'],
     resolvable: false,
-    message: 'Deprecated API: a call (and, in Go, any use of a package variable, constant or function) resolves to a declaration marked deprecated (a JSDoc @deprecated tag, or a Go "Deprecated:" doc paragraph, the standard library included), so new code starts on an API already marked for removal.',
+    message: 'Deprecated API: a call (and, in Go, any use of a package variable, constant, type or function) resolves to a declaration marked deprecated (a JSDoc @deprecated tag, or a Go "Deprecated:" doc paragraph, the standard library included), so new code starts on an API already marked for removal.',
     docs: 'deprecated-call',
     thresholds: [],
     samples: {

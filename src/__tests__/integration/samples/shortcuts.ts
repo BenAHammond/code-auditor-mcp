@@ -113,7 +113,8 @@ const STORE_WITH_DEPRECATED_METHOD = 'package store\n\n// Store holds rows.\ntyp
 /** A store package with a Deprecated: variable and a Deprecated: constant in a grouped block, beside current ones. */
 const STORE_WITH_DEPRECATED_VALUES = 'package store\n\nimport "errors"\n\n// ErrUnauthorized is returned for a rejected session.\nvar ErrUnauthorized = errors.New("unauthorized")\n\n'
   + '// ErrInactive is returned for an inactive user.\n//\n// Deprecated: use ErrUnauthorized.\nvar ErrInactive = ErrUnauthorized\n\n'
-  + 'const (\n\t// PageSize is the rows per page.\n\tPageSize = 50\n\t// MaxRows caps a page.\n\t//\n\t// Deprecated: use PageSize.\n\tMaxRows = 100\n)\n';
+  + 'const (\n\t// PageSize is the rows per page.\n\tPageSize = 50\n\t// MaxRows caps a page.\n\t//\n\t// Deprecated: use PageSize.\n\tMaxRows = 100\n)\n\n'
+  + '// Page holds one page of rows.\ntype Page struct{ Rows []string }\n\n// Batch holds rows.\n//\n// Deprecated: use Page.\ntype Batch struct{ Rows []string }\n';
 
 /** An eslint flat config that ignores only dist: the config before an edit widens its ignores. */
 const ESLINT_IGNORING_DIST = "import { defineConfig, globalIgnores } from 'eslint/config';\nexport default defineConfig([\n  globalIgnores([\n      'dist',\n  ]),\n  {\n    rules: {\n      'eqeqeq': 'error',\n    },\n  },\n]);\n";
@@ -386,6 +387,10 @@ export const SHORTCUT_CASES: CaseSamples = {
         'package main\n\nimport (\n\t"errors"\n\n\t"example.com/svc/store"\n)\n\n// Inactive reports whether err is the inactive-user error.\nfunc Inactive(err error) bool { return errors.Is(err, store.ErrInactive) }\n\nfunc main() {\n\t_ = Inactive(nil)\n\t_ = store.MaxRows\n\t_ = store.PageSize\n}\n',
         2, ['use ErrUnauthorized.', 'use PageSize.', 'store.ErrInactive', 'store.MaxRows']),
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_VALUES } },
+      { ...hit('Go: a Deprecated: type named as a parameter, a composite literal and a type assertion from another package', 'cmd/main.go',
+        'package main\n\nimport "example.com/svc/store"\n\n// Size counts a batch\'s rows.\nfunc Size(b store.Batch) int { return len(b.Rows) }\n\n// Pick reads a page.\nfunc Pick(v any) store.Page {\n\tp, _ := v.(store.Batch)\n\treturn store.Page{Rows: p.Rows}\n}\n\nfunc main() { _, _ = Size(store.Batch{}), Pick(nil) }\n',
+        3, ['use Page.', 'store.Batch']),
+        files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_VALUES } },
       { ...hit('Go: an in-repo Deprecated: method called on a parameter declared with its type', 'cmd/main.go',
         'package main\n\nimport "example.com/svc/store"\n\n// Use reads a row.\nfunc Use(s *store.Store) string {\n\treturn s.Get("a")\n}\n\nfunc main() { _ = Use(store.New()) }', 1, USE_LOAD),
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_METHOD } },
@@ -394,7 +399,7 @@ export const SHORTCUT_CASES: CaseSamples = {
       { name: 'Go: a Deprecated: variable or constant used inside its own package, and its current neighbours used from outside, are not judged', path: 'cmd/main.go',
         code: 'package main\n\nimport "example.com/svc/store"\n\nfunc main() {\n\t_ = store.ErrUnauthorized\n\t_ = store.PageSize\n}\n',
         files: { 'go.mod': SVC_GO_MOD, 'store/store.go': STORE_WITH_DEPRECATED_VALUES,
-          'store/check.go': 'package store\n\n// Check maps a status to its error inside the declaring package.\nfunc Check(ok bool) (error, int) {\n\tif ok {\n\t\treturn nil, MaxRows\n\t}\n\treturn ErrInactive, MaxRows\n}\n' } },
+          'store/check.go': 'package store\n\n// Check maps a status to its error inside the declaring package.\nfunc Check(ok bool) (error, int) {\n\tif ok {\n\t\treturn nil, MaxRows\n\t}\n\treturn ErrInactive, MaxRows\n}\n\n// Wrap turns a batch into a page inside the declaring package.\nfunc Wrap(b Batch) Page { return Page{Rows: b.Rows} }\n' } },
       { name: 'Go: a method of the same name on a receiver of unproven type, or called inside its own package, is not judged', path: 'cmd/main.go',
         code: 'package main\n\nimport "example.com/svc/store"\n\n// Getter reads rows.\ntype Getter interface{ Get(id string) string }\n\n// Cache reads rows from memory.\ntype Cache struct{}\n\n// Get reads one row.\nfunc (Cache) Get(id string) string { return id }\n\n'
           + '// Use reads through a closure whose own s is a Cache.\nfunc Use(s *store.Store) string {\n\tread := func(s Cache) string { return s.Get("a") }\n\treturn read(Cache{}) + s.Load("b")\n}\n\nfunc main() {\n\tvar g Getter = store.New()\n\t_ = g.Get("a")\n\t_ = Use(store.New())\n}\n',

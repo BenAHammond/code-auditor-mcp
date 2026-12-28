@@ -52,8 +52,9 @@ function methodOfImportedType(local: GoLocalType | undefined, method: string, pk
 
 /**
  * Go: every `pkg.Func(…)` call whose operand names an imported package, every
- * method call on a local whose proven type comes from one, and every `pkg.Name`
- * used as a value (a variable, a constant, a function passed along).
+ * method call on a local whose proven type comes from one, every `pkg.Name`
+ * used as a value (a variable, a constant, a function passed along), and every
+ * `pkg.T` named as a type.
  * @param root - The file's AST root.
  * @param source - The file's source text.
  * @returns Each call with the declaration's name (`Func`, `T.Method` or `Fn().Method`) and the package's import path, in source order; empty when the file calls no imported package.
@@ -70,6 +71,15 @@ export function goImportedCalls(root: ASTNode, source: string): ImportedCall[] {
       const importPath = operand?.type === 'identifier' && field ? pkgs.get(nodeText(source, operand)) : undefined;
       if (importPath && field) {
         out.push({ imported: nodeText(source, field), specifier: importPath, construct: nodeText(source, n), line: n.location.start.line, column: n.location.start.column + 1 });
+      }
+      continue;
+    }
+    // `pkg.T` in a type position: a declaration, parameter, composite literal or assertion.
+    if (n.type === 'qualified_type') {
+      const [pkg, , type] = n.children ?? [];
+      const importPath = pkg && type ? pkgs.get(nodeText(source, pkg)) : undefined;
+      if (importPath && type) {
+        out.push({ imported: nodeText(source, type), specifier: importPath, construct: nodeText(source, n), line: n.location.start.line, column: n.location.start.column + 1 });
       }
       continue;
     }
