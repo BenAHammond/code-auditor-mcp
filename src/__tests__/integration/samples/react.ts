@@ -92,18 +92,26 @@ const BARREL_TEXTAREAS = {
   'Bio.tsx': "import { TextArea } from './ui';\n\n/** A bio. */\nexport function Bio() {\n  return <TextArea />;\n}\n",
 };
 
-/** ui/Table.tsx's default Table (beside a TableRow) imported by default in three files, and a docs rival. */
+/** ui/Table.tsx's default Table (beside a TableRow) imported by default in two files and through a renaming barrel in a third, and a docs rival. */
 const DEFAULT_TABLES = {
   'ui/Table.tsx': '/** A table. */\nexport default function Table() {\n  return <table className="t" />;\n}\n\n/** A row. */\nexport function TableRow() {\n  return <tr />;\n}\n',
   'docs/Table.tsx': '/** A docs table. */\nexport function Table() {\n  return <table className="doc" />;\n}\n',
-  ...Object.fromEntries(['Prices', 'Stock', 'Orders'].map((n) => [`${n}.tsx`, `import Table from './ui/Table';\n\n/** ${n}. */\nexport function ${n}() {\n  return <Table />;\n}\n`])),
+  // A barrel renames the default: its importer still counts toward Table.
+  'ui/tables.ts': "export { default as DataTable } from './Table';\n",
+  'Ledger.tsx': "import { DataTable } from './ui/tables';\n\n/** A ledger. */\nexport function Ledger() {\n  return <DataTable />;\n}\n",
+  ...Object.fromEntries(['Prices', 'Stock'].map((n) => [`${n}.tsx`, `import Table from './ui/Table';\n\n/** ${n}. */\nexport function ${n}() {\n  return <Table />;\n}\n`])),
 };
 
-/** Two exported Selects, each imported and rendered by two files: which one a raw `<select>` should be is unknown. */
-const TWO_SELECTS = Object.fromEntries(['x', 'y'].flatMap((k) => [
-  [`${k}/Select.tsx`, `/** A ${k} select. */\nexport function Select() {\n  return <select className="${k}" />;\n}\n`],
-  ...[1, 2].map((i) => [`${k}/Use${i}.tsx`, `import { Select } from './Select';\n\n/** Uses ${k}. */\nexport function Use${k}${i}() {\n  return <Select />;\n}\n`]),
-]));
+/** Two exported Selects, each rendered in two files (one only under a barrel's new name): which one a raw `<select>` should be is unknown. */
+const TWO_SELECTS = {
+  ...Object.fromEntries(['x', 'y'].map((k) => [`${k}/Select.tsx`, `/** A ${k} select. */\nexport function Select() {\n  return <select className="${k}" />;\n}\n`])),
+  // x's Select is reached only as LegacySelect through a renaming barrel; it still ties with y's.
+  'barrel/index.ts': "export { Select as LegacySelect } from '../x/Select';\nexport { Select } from '../y/Select';\n",
+  ...Object.fromEntries([1, 2].flatMap((i) => [
+    [`barrel/OldUse${i}.tsx`, `import { LegacySelect } from './index';\n\n/** Uses the old one. */\nexport function OldUse${i}() {\n  return <LegacySelect />;\n}\n`],
+    [`barrel/NewUse${i}.tsx`, `import { Select } from './index';\n\n/** Uses the new one. */\nexport function NewUse${i}() {\n  return <Select />;\n}\n`],
+  ])),
+};
 
 /** React cases by rule ID. */
 export const REACT_CASES: CaseSamples = {

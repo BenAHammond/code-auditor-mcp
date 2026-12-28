@@ -217,17 +217,23 @@ const accessibility: RuleDefinition<ReactNeeds> = {
 // ── raw-element (gated by rawElementCheck) ───────────────────────────────────
 
 /**
- * Each scan with every import resolved to the file that declares what it
- * imports: an alias (`@/components/ui/button`) through the language's
- * resolver, and a barrel (`export { Button } from './Button'`, `export *`)
- * followed to its source, so a render counts toward the component its file
- * actually reaches. An import nothing resolves is left as it was.
+ * Each scan with every import resolved to the component it reaches: the file
+ * that declares it, and its name there. An alias (`@/components/ui/button`)
+ * goes through the language's resolver; a barrel (`export { Button } from
+ * './Button'`, `export { Button as Legacy }`, `export { default as Button }`,
+ * `export *`) is followed to its source; a default import names the file's
+ * default-exported binding. So a render counts toward the component its file
+ * actually reaches, whatever the importer calls it. An import nothing resolves
+ * is left as it was.
  */
 function withResolvedImports(results: ComponentScanResult[], exportSymbols: readonly ExportSymbolFact[], projectRoot: string | undefined): ComponentScanResult[] {
   const files = new Set([...results.map((r) => r.filePath), ...exportSymbols.map((e) => e.file)]);
   const declares = new Map(results.map((r) => [r.filePath, new Set(r.components.filter((c) => c.isExported).map((c) => c.name))]));
   const reexports = new Map<string, ExportSymbolFact[]>();
+  // Each file's own default-exported binding (`export default Table`, `export { run as default }`).
+  const defaults = new Map<string, string>();
   for (const e of exportSymbols) {
+    if (e.source === undefined && (e.isDefault || e.exported === 'default')) defaults.set(e.file, e.name);
     if (e.source === undefined) continue;
     const list = reexports.get(e.file);
     if (list) list.push(e);
@@ -242,24 +248,29 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
     }
     return resolved.get(key);
   };
-  const declaring = (file: string, name: string, depth: number): string | undefined => {
-    if (name === 'default' || declares.get(file)?.has(name)) return file;
-    if (depth >= 4) return undefined;
-    for (const e of reexports.get(file) ?? []) {
-      // Importers ask for the exported name; the source module knows it by its local one.
-      if ((e.exported ?? e.name) !== name && e.name !== '*') continue;
-      const target = resolve(e.source as string, file);
-      const found = target === undefined ? undefined : declaring(target, e.name === '*' ? name : e.name, depth + 1);
-      if (found !== undefined) return found;
+  // `name` is what the importer asks `file` for; the answer is the component's own name where it is declared.
+  const declaring = (file: string, name: string, depth: number): { file: string; name: string } | undefined => {
+    const local = name === 'default' ? defaults.get(file) : name;
+    if (local !== undefined && declares.get(file)?.has(local)) return { file, name: local };
+    if (depth < 4) {
+      for (const e of reexports.get(file) ?? []) {
+        // `export *` never re-exports a default; a clause matches on the name importers use.
+        const star = e.name === '*';
+        if (star ? name === 'default' : (e.exported ?? e.name) !== name) continue;
+        const target = resolve(e.source as string, file);
+        const found = target === undefined ? undefined : declaring(target, star ? name : e.name, depth + 1);
+        if (found !== undefined) return found;
+      }
     }
-    return undefined;
+    // A default no binding names (`export default () => …`) is still this file's.
+    return name === 'default' && declares.has(file) ? { file, name } : undefined;
   };
   return results.map((r) => ({
     ...r,
     imports: (r.imports ?? []).map((imp) => {
       const target = imp.candidates?.find((f) => files.has(f)) ?? resolve(imp.path, r.filePath);
-      const file = target === undefined ? undefined : declaring(target, imp.imported ?? imp.name, 0);
-      return file === undefined ? imp : { ...imp, candidates: [file] };
+      const found = target === undefined ? undefined : declaring(target, imp.imported ?? imp.name, 0);
+      return found === undefined ? imp : { ...imp, candidates: [found.file], imported: found.name };
     }),
   }));
 }
