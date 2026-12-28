@@ -305,29 +305,39 @@ describe('an assertion of code the edit deletes', () => {
 describe('a removed test block that rendered a component the edit deletes', () => {
   const KEPT = [VITEST_IMPORT, "it('keeps', () => {", '  expect(1).toBe(1);', '});'];
   const MARK = ['/** m */', "export const Mark = (): string => 'tile';"];
+  const MARK_IMPORT = "import { Mark } from './mark.js';";
+  const TILE_OPENER = "it('tile', () => {";
   /**
    * An edit to src/badge.spec.ts that removes `import { Mark } from './mark.js'`
    * and a test whose assertion checks what `render(<Mark />)` on the line
    * above it built, so the assertion itself calls nothing imported. With
    * `markDeleted`, the same edit deletes src/mark.ts.
    */
-  async function removedMarkTest(markDeleted: boolean, variant?: 'neighbour' | 'kept-call'): Promise<Violation[]> {
-    const kept = variant === 'kept-call' ? [KEPT[0], PRICE_IMPORT, ...KEPT.slice(1)] : KEPT;
+  async function removedMarkTest(markDeleted: boolean, variant?: 'neighbour' | 'kept-call' | 'describe' | 'harness' | 'import-equals'): Promise<Violation[]> {
+    const kept = variant === 'kept-call' ? [KEPT[0], PRICE_IMPORT, ...KEPT.slice(1)]
+      : variant === 'harness' ? [KEPT[0], "import { render, screen } from './test-utils.js';", ...KEPT.slice(1)] : KEPT;
     const removedTest = variant === 'kept-call'
-      ? ["it('tile', () => {", '  render(<Mark />);', '  expect(price(2)).toBe(4);', '});']
-      : ["it('tile', () => {", '  const view = render(<Mark />);', "  expect(view.firstChild).toHaveClass('tile');", '});'];
+      ? [TILE_OPENER, '  render(<Mark />);', '  expect(price(2)).toBe(4);', '});']
+      : variant === 'describe'
+        ? ["describe('Mark', () => {", '  beforeEach(() => render(<Mark />));', "  it('tiles', () => {", "    expect(screen.getByRole('img')).toHaveClass('tile');", '  });', '});']
+        : variant === 'harness'
+          ? [TILE_OPENER, '  render(<Mark />);', "  expect(screen.getByText('m')).toBeTruthy();", '});']
+          : [TILE_OPENER, '  const view = render(<Mark />);', "  expect(view.firstChild).toHaveClass('tile');", '});'];
+    // An import-equals line has no `from`; the default import after it must still be read on its own.
+    const removedImports = variant === 'import-equals' ? ["import fs = require('fs');", "import Mark from './mark.js';"] : [MARK_IMPORT];
     const neighbour = variant === 'neighbour' ? ["it('totals', () => {", '  const total = 2 + 2;', '  expect(total).toBe(4);', '});'] : [];
     const dir = workspace('ca-weak-block-', {
       'package.json': '{"name":"wb","type":"module"}\n',
       'src/price.ts': PRICE_SOURCE,
       'src/badge.spec.ts': `${kept.join('\n')}\n`,
+      ...(variant === 'harness' ? { 'src/test-utils.ts': 'export const screen = { getByText: (t: string): string => t };\nexport const render = (x: unknown): unknown => x;\n' } : {}),
       ...(markDeleted ? {} : { 'src/mark.ts': `${MARK.join('\n')}\n` }),
     });
     const diff = [
       ...PRICE_HUNK,
       'diff --git a/src/badge.spec.ts b/src/badge.spec.ts', '--- a/src/badge.spec.ts', '+++ b/src/badge.spec.ts',
-      LINE_2_REMOVED, "-import { Mark } from './mark.js';",
-      `@@ -4,${removedTest.length + neighbour.length} +2,0 @@`, ...[...removedTest, ...neighbour].map((l) => `-${l}`),
+      `@@ -2${removedImports.length > 1 ? `,${removedImports.length}` : ''} +1,0 @@`, ...removedImports.map((l) => `-${l}`),
+      `@@ -${3 + removedImports.length},${removedTest.length + neighbour.length} +2,0 @@`, ...[...removedTest, ...neighbour].map((l) => `-${l}`),
       ...(markDeleted ? deletionHunk('src/mark.ts', MARK) : []),
       '',
     ].join('\n');
@@ -341,6 +351,20 @@ describe('a removed test block that rendered a component the edit deletes', () =
 
   it('still reports it when the component stays', async () => {
     expect(await removedMarkTest(false)).toHaveLength(1);
+  });
+
+  it('reads the setup a removed describe block gave every test in it', async () => {
+    expect(await removedMarkTest(true, 'describe')).toEqual([]);
+    expect(await removedMarkTest(false, 'describe')).toHaveLength(1);
+  });
+
+  it('does not take a project test-utils re-export used as a receiver for the subject', async () => {
+    expect(await removedMarkTest(true, 'harness')).toEqual([]);
+    expect(await removedMarkTest(false, 'harness')).toHaveLength(1);
+  });
+
+  it('reads the import after an import-equals line', async () => {
+    expect(await removedMarkTest(true, 'import-equals')).toEqual([]);
   });
 
   it('still reports a neighbouring removed test that never used the component', async () => {
@@ -557,15 +581,16 @@ describe('a deleted test file whose subject the edit also deletes', () => {
    * src/price.ts, a project module that stays: imported on one line,
    * `'wrapped'` over several, or `'mocked'` with vi.mock.
    */
-  function deletedOtherNamedSpec(alsoImportsPrice: boolean | 'wrapped' | 'mocked'): Promise<Violation[]> {
+  function deletedOtherNamedSpec(alsoImportsPrice: boolean | 'wrapped' | 'mocked', tsconfig?: string): Promise<Violation[]> {
     const reachPrice = alsoImportsPrice === 'wrapped' ? ['import {', '  price,', "} from './price.js';"]
       : alsoImportsPrice === 'mocked' ? ["vi.mock('./price.js');"]
         : alsoImportsPrice ? [PRICE_IMPORT] : [];
-    // With another module reached, the assertion names nothing imported, so only
-    // the whole-file question (is every project module it reaches deleted?) decides.
-    const lines = reachPrice.length === 0 ? SPEC_LINES : [SPEC_LINES[0], ...reachPrice, SPEC_LINES[1], "it('l', () => {", '  expect(ready).toBe(true);', '});'];
+    // With another module reached (or a tsconfig to read), the assertion names
+    // nothing imported, so only the whole-file question (is every project module
+    // it reaches deleted?) decides.
+    const lines = reachPrice.length === 0 && !tsconfig ? SPEC_LINES : [SPEC_LINES[0], ...reachPrice, SPEC_LINES[1], "it('l', () => {", '  expect(ready).toBe(true);', '});'];
     return deletedTestAndSubject('ca-weak-subject-named-', {
-      files: { 'package.json': '{"name":"ws","type":"module"}\n', 'src/price.ts': PRICE_SOURCE },
+      files: { 'package.json': '{"name":"ws","type":"module"}\n', 'src/price.ts': PRICE_SOURCE, ...(tsconfig ? { 'tsconfig.json': tsconfig } : {}) },
       changed: 'src/price.ts', changedHunk: PRICE_HUNK,
       test: { path: 'src/month-view.spec.ts', lines },
       subject: { path: 'src/legacy.ts', lines: LEGACY_CLASS },
@@ -579,6 +604,10 @@ describe('a deleted test file whose subject the edit also deletes', () => {
 
   it('still reports it when it also imports a project module that stays', async () => {
     expect(await deletedOtherNamedSpec(true)).toHaveLength(1);
+  });
+
+  it('does not count every package as project code under a catch-all "*" path', async () => {
+    expect(await deletedOtherNamedSpec(false, '{"compilerOptions":{"baseUrl":".","paths":{"*":["src/*"]}}}\n')).toEqual([]);
   });
 
   it('sees a surviving module imported over several lines, or only mocked', async () => {

@@ -661,34 +661,41 @@ export function extractDeclarationsFromCSSAst(
 /** Selectors a custom property is declared on as the document's own value. */
 const BASE_SELECTORS = new Set([':root', 'html', ':host']);
 
+/** Whether a selector list is all base selectors; Svelte's `:global(:root)` is `:root`. */
+function allBaseSelectors(selectorList: string): boolean {
+  const parts = selectorList.split(',').map((s) => s.trim().replace(/^:global\((.*)\)$/, '$1').trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((s) => BASE_SELECTORS.has(s));
+}
+
+/** At-rules whose custom properties hold only under a condition: `@media`, `@supports`, `@container`, `@scope`, `@starting-style`. `@layer` and `@theme` do not. */
+const CONDITIONAL_AT_RULE = /^@?(?:media|supports|container|scope|starting-style)\b/;
+
 /**
  * Whether a custom-property declaration is a per-theme or conditional
  * override: inside a rule whose selectors are not all base selectors
- * (`.dark`, `[data-theme="x"]`), or inside `@media` / `@supports`. `@layer`
- * passes through; `@theme` (Tailwind v4) is a base definition.
+ * (`.dark`, `[data-theme="x"]`), or inside a conditional at-rule
+ * (CONDITIONAL_AT_RULE). `@layer` passes through; `@theme` (Tailwind v4) is a
+ * base definition.
  */
 function isThemeOverride(decl: ASTNode, adapter: LanguageAdapter, sourceCode: string): boolean {
   for (let n = adapter.getParent(decl); n; n = adapter.getParent(n)) {
     if (n.type === 'media_statement' || n.type === 'supports_statement') return true;
+    if (n.type === 'at_rule' && CONDITIONAL_AT_RULE.test(sourceCode.slice(n.range[0], n.range[1]).trimStart())) return true;
     if (n.type === 'rule_set') {
       const selectors = n.children?.find((c) => c.type === 'selectors');
       if (!selectors) continue;
-      const parts = getSelectorText(selectors, sourceCode).split(',').map((s) => s.trim()).filter(Boolean);
-      if (parts.length === 0 || parts.some((s) => !BASE_SELECTORS.has(s))) return true;
+      if (!allBaseSelectors(getSelectorText(selectors, sourceCode))) return true;
     }
   }
   return false;
 }
-
-/** At-rules a custom property passes through as a base value: `@layer` groups it, `@theme` (Tailwind v4) defines it. */
-const BASE_AT_RULE = /^(?:layer|theme)\b/;
 
 /**
  * The custom-property tokens among declarations read without an AST: a markup
  * component's `<style>` block, a CSS-in-JS template (`createGlobalStyle`). The
  * same tokens extractTokensFromCSSAst finds in a stylesheet, judged the same
  * way: an override when its rule's selectors are not all base selectors
- * (`.dark`), or when an at-rule other than `@layer` / `@theme` holds it.
+ * (`.dark`), or when a conditional at-rule holds it (CONDITIONAL_AT_RULE).
  *
  * @param declarations - The file's declarations, each with its selector and at-rule context.
  * @returns One token per custom property with a value.
@@ -699,9 +706,8 @@ export function tokensFromDeclarations(declarations: readonly StylesDeclaration[
     const name = d.property.trim();
     const value = d.rawValue.trim();
     if (!name.startsWith('--') || !value) continue;
-    const selectors = (d.context ?? '').split(',').map((s) => s.trim()).filter(Boolean);
     const atRules = (d.variantContext ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-    const override = selectors.length === 0 || selectors.some((s) => !BASE_SELECTORS.has(s)) || atRules.some((a) => !BASE_AT_RULE.test(a));
+    const override = !allBaseSelectors(d.context ?? '') || atRules.some((a) => CONDITIONAL_AT_RULE.test(a));
     tokens.push({ name, value, filePath: d.filePath, mechanism: 'css-custom-property', ...(override ? { themeOverride: true } : {}) });
   }
   return tokens;

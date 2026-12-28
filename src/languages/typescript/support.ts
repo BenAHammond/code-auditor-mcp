@@ -3,10 +3,12 @@
  * and call resolution, deprecation and dependency judges, imported-validator
  * and promise-returning surfaces, and how their test files are read.
  */
+import path from 'node:path';
 import type { LanguageSupport } from '../languageSupportTypes.js';
 import { resolveSpecifier, makeHeritageResolver } from './specifierResolution.js';
 import { extractTestFileRoot } from '../readers/functionIndex.js';
 import { isPackageSpecifier } from './moduleSpecifier.js';
+import { isTsconfigPathsAlias, nearestTsconfigAliases } from './importClassification.js';
 import { tsGuardSurface } from './importedGuards.js';
 import { TsDependencyJudge } from './dependencyJudge.js';
 import { TsDeprecationNotes } from './deprecationNotes.js';
@@ -37,6 +39,7 @@ export const TYPESCRIPT_SUPPORT: LanguageSupport = {
   dependencies: () => new TsDependencyJudge(),
   methodsReachableByName: false,
   isPackageSpecifier: (specifier) => isPackageSpecifier(specifier),
+  isPathsAlias: (specifier, importer) => isTsconfigPathsAlias(specifier, nearestTsconfigAliases(path.dirname(importer))),
   fillPackageConstants: (template) => template,
   guardSurface: (exportFacts, projectRoot, scoped) => tsGuardSurface(exportFacts, projectRoot, scoped),
   promiseReturning: (calls, projectRoot) => asyncFloatingCalls(calls, projectRoot),

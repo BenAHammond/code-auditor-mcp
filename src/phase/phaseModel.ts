@@ -1063,7 +1063,6 @@ async function analyzeAll(
       testDiffs,
       configDiffs,
       sourceEdits: infra?.sourceEdits,
-      aliasPatterns: Object.keys(infra?.tsconfigAliases?.paths ?? {}),
       deletedFiles: infra?.deletedFiles,
       testGlobs: infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
       // §15 — a rule that cannot run pushes its coverage diagnostic onto the

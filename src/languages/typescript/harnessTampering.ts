@@ -95,22 +95,33 @@ function isPolyfill(assign: ASTNode, target: string, parents: ReadonlyMap<ASTNod
 const LAUNCH_CHECK = /process\.argv(?:\[1\]|\.at\(1\))|import\.meta\.main\b|require\.main\b|\bBun\.main\b/;
 /** A read of the program's own command-line arguments: `process.argv.slice(2)`, `process.argv[2]`. */
 const ARGUMENTS_READ = /^process\.argv\s*(?:\.slice\(\s*2\s*\)|\[\s*[2-9]\s*\])$/;
-/** node:util's `parseArgs`, imported by name. */
-const PARSE_ARGS_IMPORT = /import\s*\{[^}]*\bparseArgs\b[^}]*\}\s*from\s*['"](?:node:)?util['"]/;
+/** node:util, imported or required in any form. */
+const UTIL_MODULE = /(?:from\s*|require\s*\(\s*)['"](?:node:)?util['"]/;
 
-/** Every node of a top-level statement that runs when the module loads: not inside a function, a method or a class body. */
+/** The callees that are node:util's `parseArgs` in this file: `parseArgs`, an alias (`parseArgs as parse`, `{ parseArgs: parse }`), or `util.parseArgs`. */
+function parseArgsCallees(source: string): Set<string> {
+  if (!UTIL_MODULE.test(source)) return new Set();
+  const out = new Set(['parseArgs']);
+  for (const m of source.matchAll(/\bparseArgs\s*(?:as|:)\s*([A-Za-z_$][\w$]*)/g)) out.add(m[1]);
+  return out;
+}
+
+/** Every node of a top-level statement that runs when the module loads: not a function, method or class body, nor inside one. */
 function* loadTime(n: ASTNode): Generator<ASTNode> {
+  if (TS_FUNCTION_SCOPES.has(n.type) || n.type === 'class_body') return;
   yield n;
-  for (const c of n.children ?? []) if (!TS_FUNCTION_SCOPES.has(c.type) && c.type !== 'class_body') yield* loadTime(c);
+  for (const c of n.children ?? []) yield* loadTime(c);
 }
 
 /** Whether the module reads its command-line arguments when it loads: `const [dir, port] = process.argv.slice(2)`, `parseArgs(…)` from node:util. */
 function readsArgumentsAtLoad(root: ASTNode, source: string): boolean {
-  const parseArgs = PARSE_ARGS_IMPORT.test(source);
-  return (root.children ?? []).some((stmt) => stmt.type !== 'export_statement' && [...loadTime(stmt)].some((n) => {
+  const parseArgs = parseArgsCallees(source);
+  return (root.children ?? []).some((stmt) => [...loadTime(stmt)].some((n) => {
     if (n.type !== 'call_expression' && n.type !== 'subscript_expression') return false;
-    const text = compact(nodeText(source, n));
-    return ARGUMENTS_READ.test(text) || (parseArgs && n.type === 'call_expression' && compact(nodeText(source, n.children?.[0] as ASTNode)) === 'parseArgs');
+    if (ARGUMENTS_READ.test(compact(nodeText(source, n)))) return true;
+    if (n.type !== 'call_expression' || parseArgs.size === 0) return false;
+    const callee = compact(nodeText(source, n.children?.[0] as ASTNode));
+    return parseArgs.has(callee) || /^[A-Za-z_$][\w$]*\.parseArgs$/.test(callee);
   }));
 }
 

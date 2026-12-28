@@ -396,10 +396,13 @@ export function nearestTsconfigAliases(fromDir: string): TsconfigAliases {
  *
  * @param specifier - The module specifier as written.
  * @param aliases - The governing tsconfig's aliases.
+ * A catch-all `"*"` names no project prefix: tsc tries it for every bare
+ * specifier and falls back to node_modules, so it makes no package project code.
+ *
  * @returns Whether any `paths` pattern matches the specifier.
  */
 export function isTsconfigPathsAlias(specifier: string, aliases: TsconfigAliases): boolean {
-  return aliases.pathPatterns.some((pattern) => matchesPathsPattern(specifier, pattern));
+  return aliases.pathPatterns.some((pattern) => pattern !== '*' && matchesPathsPattern(specifier, pattern));
 }
 
 function readTsconfigAt(configPath: string, visited: Set<string>): TsconfigAliases {

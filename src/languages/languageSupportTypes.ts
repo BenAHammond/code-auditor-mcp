@@ -299,6 +299,10 @@ export interface LanguageSupport {
   readonly methodsReachableByName: boolean;
   /** Whether an import specifier names a package rather than a project file. */
   isPackageSpecifier(specifier: string): boolean;
+  /** Whether a bare specifier is a project path alias the importing file's
+   *  config maps (tsconfig `paths`: `components/*`), so project code though it
+   *  is shaped like a package. Absent where the language has none. */
+  isPathsAlias?(specifier: string, importer: string): boolean;
   /** A SQL template with each package-constant mark replaced by that constant's
    *  text (Go: names a sibling file declares); unchanged where the language has none. */
   fillPackageConstants(template: string, constantSql: ReadonlyMap<string, string>): string;

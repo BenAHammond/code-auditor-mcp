@@ -224,7 +224,9 @@ function boundPromiseFunction(declarator: ASTNode): { name: ASTNode; call: ASTNo
 
 /**
  * The names a file exports: `export const f = …`, `export function f`,
- * `export { f, g as h }`, and CommonJS `module.exports = { f }` / `exports.f =`.
+ * `export { f, g as h }`, and CommonJS `module.exports = { f }` /
+ * `exports.f =`. (`export default f` is a use of `f` that is not a discarded
+ * call, which already keeps it from being excused.)
  * Their callers include other files, so how this file uses them proves nothing
  * about whether a value they return is read.
  */

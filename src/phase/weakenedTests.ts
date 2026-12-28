@@ -103,6 +103,8 @@ export function findWeakenings(diff: FileDiff): WeakenedTest[] {
 const IMPORT_LINE = /^\s*import\s+(?:type\s+)?(.+?)\s+from\s+['"]([^'"]+)['"]/;
 /** A called name, or the root of a called member chain (`ns` in `ns.fn(`). */
 const CALLED = /([A-Za-z_$][\w$]*)(?:\s*\.\s*[\w$]+)*\s*\(/g;
+/** A name called itself (`formatDate(`), not as the receiver of a member call (`screen.getByText(`). */
+const CALLED_DIRECTLY = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g;
 
 /** The local names an import clause binds. */
 function boundNames(clause: string): string[] {
@@ -120,9 +122,9 @@ function boundNames(clause: string): string[] {
 }
 
 /**
- * Each import statement in the lines, as one line of text: a statement wrapped
- * over consecutive lines (`import {\n  a,\n} from './x'`, Prettier's layout) is
- * joined up to the line that names its module.
+ * Each import statement in the lines, as one line of text: a brace list
+ * wrapped over consecutive lines (`import {\n  a,\n} from './x'`, Prettier's
+ * layout) is joined until the brace closes.
  */
 function importStatements(lines: readonly DiffLine[]): string[] {
   const out: string[] = [];
@@ -130,7 +132,7 @@ function importStatements(lines: readonly DiffLine[]): string[] {
     if (!/^\s*import\b(?!\s*\()/.test(lines[i].text)) continue;
     let text = lines[i].text;
     let j = i;
-    while (!/\bfrom\s+['"][^'"]+['"]|^\s*import\s+['"]/.test(text) && j + 1 < lines.length && lines[j + 1].line === lines[j].line + 1 && j - i < 40) {
+    while (/\{[^}]*$/.test(text) && j + 1 < lines.length && lines[j + 1].line === lines[j].line + 1 && j - i < 40) {
       j++;
       text += ` ${lines[j].text.trim()}`;
     }
@@ -160,12 +162,6 @@ function modulesIn(lines: readonly DiffLine[]): string[] {
   return [...out];
 }
 
-/** tsconfig `paths` patterns (`components/*`, `@app/*`, `config`): a bare specifier one matches is project code, not a package. */
-export type AliasPatterns = readonly string[];
-
-/** Whether a bare specifier is a tsconfig `paths` alias. */
-const isAlias = (specifier: string, patterns: AliasPatterns): boolean =>
-  patterns.some((p) => (p.endsWith('*') ? specifier.startsWith(p.slice(0, -1)) : specifier === p));
 
 /** Each name the lines import inside braces (`{ a, b as c }`): local name → the specifier and the name the module exports it as. */
 function namedImportsIn(lines: readonly DiffLine[]): Map<string, { specifier: string; imported: string }> {
@@ -250,7 +246,9 @@ export function testsDeletedCode(
   // lines of its own test built: `render(<SpaceMark …/>)` or `const months =
   // count(…)` above it. One that calls a kept import (`formatDate`) tests that.
   const keptImports = importsIn(afterLines(diff));
-  const callsKept = calledNames.some((name) => keptImports.has(name) && !support.isPackageSpecifier(keptImports.get(name) as string));
+  // A kept import counts only when the assertion calls it itself: `screen` from
+  // a project's `test-utils` re-export is the harness, not the subject.
+  const callsKept = [...weakening.text.matchAll(CALLED_DIRECTLY)].some(([, name]) => keptImports.has(name) && !support.isPackageSpecifier(keptImports.get(name) as string));
   const inTest = (): string[] => {
     const test = enclosingRemovedTest(diff, weakening.testLine).map((l) => l.text).join('\n');
     return [...removedImports.keys()].filter((name) => fromProject(name) && mentions(test, name));
@@ -272,25 +270,30 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const WORDS = /[A-Za-z_$][\w$]*/g;
 const STRING_LITERALS = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`]*`/g;
 
-/** The run of consecutive removed lines that holds `line`: the check as it was written. */
 /** The test file's lines after the edit, numbered. */
 const afterLines = (diff: FileDiff): DiffLine[] => (diff.after ?? '').split('\n').map((text, i) => ({ line: i + 1, text }));
 
 /**
- * The removed lines of the one test an assertion sat in: the run of removed
- * lines around it, cut at the test openers (`it(`, `test(`) before and after it,
- * so a neighbouring removed test is not read as its setup.
+ * The removed lines an assertion's test ran: its own test, cut at the test
+ * openers (`it(`, `test(`) before and after it so a neighbouring removed test
+ * is not read as its setup, plus the removed setup above the block's first test
+ * from its `describe(` / `beforeEach(` / `beforeAll(` on (`beforeEach(() =>
+ * render(<Mark />))`), which every test in it ran; not the imports above that.
  */
 function enclosingRemovedTest(diff: FileDiff, line: number): DiffLine[] {
   const block = removedBlock(diff, line);
   const at = block.findIndex((l) => l.line === line);
+  const firstTest = block.findIndex((l) => TEST_OPENER.test(l.text));
+  const firstSetup = block.findIndex((l) => SETUP_OPENER.test(l.text));
   let from = 0;
   for (let i = at; i >= 0; i--) if (TEST_OPENER.test(block[i].text)) { from = i; break; }
   let to = block.length;
   for (let i = at + 1; i < block.length; i++) if (TEST_OPENER.test(block[i].text)) { to = i; break; }
-  return block.slice(from, to);
+  const setup = firstSetup !== -1 && firstSetup < firstTest && firstTest <= from ? block.slice(firstSetup, firstTest) : [];
+  return [...setup, ...block.slice(from, to)];
 }
 
+/** The run of consecutive removed lines that holds `line`: the check as it was written. */
 function removedBlock(diff: FileDiff, line: number): DiffLine[] {
   const at = new Set(diff.removed.map((r) => r.line));
   let lo = line;
@@ -356,10 +359,9 @@ export function testsMovedIntoHelper(weakening: WeakenedTest, diff: FileDiff, he
  * @param diff - The deleted test file's diff (removed lines only).
  * @param deleted - The files the edit deletes (absolute).
  * @param projectRoot - The project root, for resolving the test's tsconfig path aliases.
- * @param aliases - The project's tsconfig `paths` patterns: a bare specifier one matches is project code.
  * @returns True when the test's named subject is among the deleted files.
  */
-export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>, projectRoot?: string, aliases: AliasPatterns = []): boolean {
+export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>, projectRoot?: string): boolean {
   if (!diff.deleted || deleted.size === 0) return false;
   const own = stem(diff.file);
   const dir = path.dirname(diff.file);
@@ -371,11 +373,13 @@ export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>
     specifier, gone: resolvesTo(specifier, diff.file, deleted, projectRoot) !== undefined,
   }));
   if (imports.some(({ specifier, gone }) => gone && stem(specifier) === own)) return true;
-  const fromProject = imports.filter(({ specifier, gone }) => gone || !support.isPackageSpecifier(specifier) || isAlias(specifier, aliases));
+  const fromProject = imports.filter(({ specifier, gone }) => gone || !support.isPackageSpecifier(specifier) || support.isPathsAlias?.(specifier, diff.file));
   return fromProject.length > 0 && fromProject.every(({ gone }) => gone);
 }
 
 const TEST_OPENER = /^\s*(?:test|it)(?:\.\w+)*\s*\(/;
+/** A suite or its shared setup: `describe(`, `beforeEach(`, `beforeAll(`. */
+const SETUP_OPENER = /^\s*(?:describe(?:\.\w+)*|beforeEach|beforeAll)\s*\(/;
 
 /** What the edit removed from and added to each audited source file, by absolute path. */
 export type SourceEdits = Readonly<Record<string, SourceEdit>>;

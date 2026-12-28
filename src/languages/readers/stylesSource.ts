@@ -26,7 +26,7 @@
 
 import type { ReaderFile } from '../readerFile.js';
 import type { StyleDeclarationsFile, TailwindThemeTokens } from '../../facts/styles.js';
-import { extractDeclarations } from '../css/styleDeclarations.js';
+import { extractDeclarations, STYLED_ELEMENT_CONTEXT } from '../css/styleDeclarations.js';
 import { extractClassUsage } from '../css/classUsage.js';
 import { tokensFromDeclarations } from '../css/cssAstExtractor.js';
 import { harvestCssInJsStyleClasses } from '../css/cssInJsHarvest.js';
@@ -45,8 +45,9 @@ export function readSourceStyles(
   const declarations = extractDeclarations(file.file, file.source, file.ast, tailwindTokens);
   return [{
     declarations,
-    // `createGlobalStyle\`:root { --ink: … }\`` declares tokens like a stylesheet.
-    tokens: tokensFromDeclarations(declarations),
+    // `createGlobalStyle\`:root { --ink: … }\`` declares tokens like a stylesheet;
+    // a custom property in one component's `styled.div` body is that element's own.
+    tokens: tokensFromDeclarations(declarations.filter((d) => d.context !== STYLED_ELEMENT_CONTEXT)),
     classUsage: extractClassUsage(file.file, file.source),
     // TS/JS source carries its defined classes in `definedClasses`, harvested by
     // routing each CSS-in-JS template body through the CSS parser

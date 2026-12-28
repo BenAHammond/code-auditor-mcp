@@ -29,13 +29,13 @@ export interface FileDiff {
   unreadable?: string;
 }
 
-/** One line of a diff: its line number on its own side and its text. */
 /** What an edit removed from and added to a source file, without its text after the edit. */
 export interface SourceEdit {
   removed: readonly DiffLine[];
   added: readonly DiffLine[];
 }
 
+/** One line of a diff: its line number on its own side and its text. */
 export interface DiffLine {
   line: number;
   text: string;

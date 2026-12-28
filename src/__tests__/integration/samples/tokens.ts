@@ -43,6 +43,8 @@ const ROOT_BRAND = { 'package.json': APP_MANIFEST, 'tokens.css': BRAND_TOKENS, '
 /** A token whose dark theme overrides its base value. */
 const THEMED_INK = { 'tokens.css': ':root {\n  --ink: #354150;\n}\n\n.dark {\n  --ink: white;\n}\n' };
 
+/** A page using raw white, the value of every dark override below. */
+const WHITE_PAGE = '.x {\n  color: white;\n}\n';
 /** A page repeating the ink token's value, and what token-bypass tells it. */
 const INK_PAGE = '.y {\n  color: #eef4f9;\n}\n';
 const OFFERS_INK = { count: 1, mentions: ['var(--ink)'] };
@@ -91,12 +93,26 @@ export const TOKEN_CASES: CaseSamples = {
         '<template><div class="uses" /></template>\n<style>\n.tokens {\n  --ink: #eef4f9;\n}\n.uses {\n  color: #eef4f9;\n}\n</style>\n', {}, OFFERS_INK),
       bypass('a token declared in a Vue component\'s style block is offered', 'page.css', INK_PAGE,
         { 'App.vue': '<template><div /></template>\n<style>\n:root {\n  --ink: #eef4f9;\n}\n</style>\n' }, OFFERS_INK),
+      bypass('Svelte\'s :global(:root) declares a base token', 'page.css', INK_PAGE,
+        { 'App.svelte': '<div />\n<style>\n:global(:root) {\n  --ink: #eef4f9;\n}\n</style>\n' }, OFFERS_INK),
+      bypass('a nested dark override leaves the base token in place', 'page.css', INK_PAGE,
+        { 'App.vue': '<template><div /></template>\n<style lang="scss">\n:root {\n  --ink: #eef4f9;\n  [data-theme=\'dark\'] & {\n    --ink: white;\n  }\n}\n</style>\n' }, OFFERS_INK),
       bypass('a token declared in a global style component is offered', 'page.css', INK_PAGE,
         { 'Global.tsx': "import { createGlobalStyle } from 'styled-components';\nexport const Global = createGlobalStyle`\n  :root {\n    --ink: #eef4f9;\n  }\n`;\n" },
         OFFERS_INK),
     ],
     valid: [
-      bypass('a raw value equal only to a .dark override in a Vue style block is not that token', 'page.css', '.x {\n  color: white;\n}\n',
+      bypass('a raw value equal only to a nested dark override is not that token', 'page.css', WHITE_PAGE,
+        { 'App.vue': '<template><div /></template>\n<style lang="scss">\n:root {\n  --ink: #354150;\n  [data-theme=\'dark\'] & {\n    --bg: black;\n    --ink: white;\n  }\n}\n</style>\n' }),
+      bypass('nor one equal only to Svelte\'s :global(.dark) override of a :global(:root) token', 'page.css', WHITE_PAGE,
+        { 'App.svelte': '<div />\n<style>\n:global(:root) {\n  --ink: #354150;\n}\n:global(.dark) {\n  --ink: white;\n}\n</style>\n' }),
+      bypass('nor one equal only to a dark override in a global style after an interpolation', 'page.css', WHITE_PAGE,
+        { 'Global.tsx': "import { createGlobalStyle } from 'styled-components';\nexport const Global = createGlobalStyle`\n  :root {\n    --ink: #354150;\n  }\n  @media (prefers-color-scheme: dark) {\n    body {\n      color: ${({ theme }) => theme.ink};\n    }\n    :root {\n      --ink: white;\n    }\n  }\n`;\n" }),
+      bypass('nor one equal only to a value set under @container', 'page.css', WHITE_PAGE,
+        { 'tokens.css': ':root {\n  --ink: #354150;\n}\n@container (min-width: 40em) {\n  :root {\n    --ink: white;\n  }\n}\n' }),
+      bypass('a custom property in one styled component\'s body is not a project token', 'page.css', '.x {\n  color: #0a0b0c;\n}\n',
+        { 'Row.tsx': "import styled from 'styled-components';\nexport const Row = styled.div`\n  --ink: #0a0b0c;\n  color: var(--ink);\n`;\n" }),
+      bypass('a raw value equal only to a .dark override in a Vue style block is not that token', 'page.css', WHITE_PAGE,
         { 'App.vue': '<template><div /></template>\n<style>\n:root {\n  --ink: #354150;\n}\n.dark {\n  --ink: white;\n}\n</style>\n' }),
       bypass('a separate Jekyll site (its own Gemfile) is not told the app\'s spacing token', 'site/memo.css', '.m {\n  inset: 3px;\n}\n', GAP_APP),
       bypass('a raw value equal only to a token\'s .dark override is not that token', 'page.css', '.x {\n  background-color: white;\n}\n', THEMED_INK),

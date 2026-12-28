@@ -154,8 +154,8 @@ function isTestDouble(opener: string): boolean {
 /** A test suite's own method (testify, gocheck): a test or its setup, not a fake's work. */
 const SUITE_METHOD = /^(?:Test|Benchmark|Fuzz|Example|Setup|SetUp|TearDown|BeforeTest|AfterTest|HandleStats)/;
 
-/** A negated call or emission matcher: `.not.toHaveBeenCalled()`, `.not.toHaveBeenCalledWith(`, `.not.toBeCalled()`. */
-const NEVER_CALLED = /\.not\.(?:toHaveBeen\w*Called\w*|toBeCalled\w*)\s*\(/;
+/** A check that a call never happened: `.not.toHaveBeenCalled()`, `.not.toBeCalled*(`, `.not.toHaveReturned()`, `.toHaveBeenCalledTimes(0)`. */
+const NEVER_CALLED = /\.not\.(?:toHaveBeen\w*Called\w*|toBeCalled\w*|toHaveReturned\w*)\s*\(|\.(?:toHaveBeenCalledTimes|toBeCalledTimes)\s*\(\s*0\s*\)/;
 
 /** A test assertion line, the expectation itself without `await` or a trailing `;`. */
 const EXPECTATION = /^\s*(?:await\s+)?(expect\b.*?);?\s*$/;
@@ -173,7 +173,7 @@ function checksAbsence(lines: readonly string[], sleepLine: number, from: number
   while (next < lines.length && /^\s*(?:\/\/.*)?$/.test(lines[next])) next++;
   const expectation = EXPECTATION.exec(lines[next] ?? '')?.[1];
   if (!expectation) return false;
-  // Only a check that something was never called or emitted: `.not.toBeInTheDocument()`
+  // Only a check that something was never called: `.not.toBeInTheDocument()`
   // after a sleep waits for a spinner to go away, the race waitFor fixes.
   if (NEVER_CALLED.test(expectation)) return true;
   for (let i = from; i < sleepLine - 1; i++) if (lines[i].includes(expectation)) return true;

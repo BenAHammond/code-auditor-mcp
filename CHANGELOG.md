@@ -17,6 +17,17 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 - **Every MCP audit path indexes and maps the same way.** `audit run`, `audit health`, `audit start` jobs, the UI's audit and `--auto-index` each carried their own copy of the function sync and code-map step. They now share one: the sync writes every file in one transaction (only jobs did before), and `audit health`'s code map goes to depth 10 like the others (it used 8).
 
 ### Fixed
+- **Second review of the edit-rule excuses and markup tokens.** A second independent review found more gaps, now fixed:
+  - harness-tampering read a top-level `function` body as running at load (its argv read hid a `process.exit`). It now recognises `parseArgs` however node:util is reached (`require`, `util.parseArgs`, an alias).
+  - weakened-test counts the setup a removed `describe`/`beforeEach` gave its tests. A project `test-utils` re-export used as a receiver (`screen.getByText`) is not the subject. An `import x = require()` line no longer swallows the imports after it.
+  - A catch-all tsconfig `"*"` path no longer makes every package project code; this also affects library-binding detection.
+  - A custom property in one `styled.div` body is that element's own, not a project token.
+  - A `${…}` interpolation holding braces no longer breaks a global style's rule structure.
+  - Nested SCSS/stylis rules (`[data-theme='dark'] & { … }`) are read as their own rules under the resolved selector, not merged into the parent.
+  - Svelte's `:global(:root)` is a base selector.
+  - `@container`, `@scope` and `@starting-style` mark a token as conditional on every path.
+  - flaky-mask's absence excuse also takes `.toHaveBeenCalledTimes(0)` and `.not.toHaveReturned()`.
+- **Case-style wire mismatches hidden by unrelated reads.** A TypeScript type declaring `RUN_ID` against a Go `json:"run_id"` was counted as converted whenever any TypeScript file read `.run_id`, even on an unrelated value. Now only a read in the file that declares the type, or in a file that names it (a type reference, import or re-export), counts as the conversion. Elsewhere, missing-field reports the pair.
 - **Design tokens declared outside a stylesheet.** A `:root { --ink: … }` in a Vue/Svelte/Astro `<style>` block, or in a styled-components `createGlobalStyle` (or `injectGlobal`), is now a token: token-bypass offers `var(--ink)` for a raw value that repeats it. A `.dark` or `@media` override there is not the token's base value, the same as in a stylesheet. A global style body is also read as the stylesheet it is: its rule sets keep their own selectors, instead of being flattened into one element's declarations. SCSS stylesheets already had their tokens.
 - **The new edit-rule excuses, tightened after review.** An independent review of the excuses above found eight shapes they wrongly cleared or missed, now fixed:
   - weakened-test reads a multi-line `import {…} from`, and counts `vi.mock`/`require`/`import()` and tsconfig-aliased modules, when deciding that every module a deleted test reaches is gone.

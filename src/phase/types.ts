@@ -902,8 +902,6 @@ export type AnalysisContext<N extends Needs> = {
   readonly testDiffs?: readonly import('../facts/edits.js').FileDiff[];
   /** The lines the audited edit removed from and added to each audited source file it changes; absent outside an edit. */
   readonly sourceEdits?: Readonly<Record<string, import('../facts/edits.js').SourceEdit>>;
-  /** The project's tsconfig `paths` patterns (`components/*`): a bare specifier one matches is project code. */
-  readonly aliasPatterns?: readonly string[];
   /** Both sides of every checker config file the audited edit changes; absent outside an edit. */
   readonly configDiffs?: readonly import('../facts/edits.js').FileDiff[];
   /** Every file the audited edit deletes (absolute); absent outside an edit. */
