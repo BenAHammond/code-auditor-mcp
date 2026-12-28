@@ -132,6 +132,22 @@ describe('unresolved-import on a scoped run resolves against the repository, not
     expect(names).toContain('database');
   });
 
+  it('an imported query wrapper keeps its SQL position and data result under any export name', () => {
+    // `q` runs its first argument as SQL and returns rows; importers reach it renamed or as the default.
+    const lib = "import Database from 'better-sqlite3';\nconst db = new Database(':memory:');\nfunction q(sql: string) {\n  return db.prepare(sql).all();\n}\n";
+    const forms: Array<[string, string, string]> = [
+      ['export { q as runQuery };', "import { runQuery } from '../db.js';", 'runQuery'],
+      ['export { q as default };', "import query from '../db.js';", 'query'],
+      ['export default q;', "import query from '../db.js';", 'query'],
+    ];
+    for (const [exportLine, importLine, local] of forms) {
+      const user = `${importLine}\nexport function f(id: string) {\n  return ${local}('SELECT * FROM t WHERE id=' + id);\n}\n`;
+      const { fact } = provenance([parsed(ANALYSIS, user), parsed(DB, `${lib}${exportLine}\n`)], false);
+      const evidence = fact.files.find((f) => f.file === ANALYSIS)?.provenance.find((p) => p.identifier === local);
+      expect({ exportLine, sqlParams: evidence?.sqlParams, data: evidence?.callResultIsData }).toEqual({ exportLine, sqlParams: [0], data: true });
+    }
+  });
+
   it('the call-site reason names the in-repo target instead of "names no module in this tree"', () => {
     // An admitted query site (keyword-led SQL argument) whose receiver root is
     // imported from an in-repo file outside the scope.

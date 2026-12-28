@@ -196,10 +196,20 @@ function exportedProvenancedNames(
   for (const ex of exports) {
     if (ex.file !== file) continue;
     if (ex.name === '*') continue; // export * is handled by the module-level star
-    // Provenance is the local binding's; importers ask by the exported name.
-    if (provenance.has(ex.name)) out.add(ex.exported ?? ex.name);
+    // Provenance is the local binding's; importers ask by the exported name
+    // (`export { q as runQuery }`), or by `default` for the default export.
+    if (!provenance.has(ex.name)) continue;
+    out.add(ex.exported ?? ex.name);
+    if (ex.isDefault) out.add('default');
   }
   return out;
+}
+
+/** The local binding a module exports as `name`: `export { q as runQuery }` exports
+ *  runQuery as q; `export default q` and `export { q as default }` export default as q. */
+function localBinding(exports: readonly ExportSymbolFact[], name: string): string {
+  const ex = exports.find((e) => !e.source && e.name !== '*' && ((e.exported ?? e.name) === name || (name === 'default' && e.isDefault)));
+  return ex?.name ?? name;
 }
 
 /** The cross-file fixed-point core. Re-derives `fileProvenance` / `fileExports` /
@@ -296,7 +306,7 @@ export function computeReceiverProvenance(
           const exportedName = spec.name;
           const exportKey = targetExports.has(exportedName) ? exportedName : spec.isDefault && targetExports.has('default') ? 'default' : null;
           if (exportKey !== null) {
-            const exported = fileProvenance.get(target.path)?.get(exportKey);
+            const exported = fileProvenance.get(target.path)?.get(localBinding(exportsByFile.get(target.path) ?? [], exportKey));
             if (!extraSeeds.has(localName)) extraSeeds.set(localName, moduleEvidence(localName, imp.source, exported));
           }
         }
