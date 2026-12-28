@@ -19,6 +19,15 @@ export async function loadMany(ids: number[]) {
 }
 `;
 
+/** A module exporting its query function only through clauses: as `find`, and as the default. */
+const ROWS = `import { Pool } from 'pg';
+const pool = new Pool();
+async function fetchRow(id: number) {
+  return pool.query('SELECT name FROM users WHERE id = $1', [id]);
+}
+export { fetchRow as find, fetchRow as default };
+`;
+
 /** A case in `api.ts`, audited beside the store module. */
 const withStore = (name: string, code: string, extra: Partial<CaseSample> = {}): CaseSample => ({
   name, path: 'api.ts', code, files: { 'store.ts': STORE }, ownProject: true, dependencies: PG, ...extra,
@@ -59,6 +68,18 @@ export async function each(ids: number[]) {
   }
 }
 `, { count: 1, mentions: ['loop at line 3', 'load, query at src/store.ts:4'] }),
+      // The module exports its query function only under other names: as `find`, and as its default.
+      withStore('a loop calling a function its module exports under another name names the query', `import { find } from './rows';
+import findDefault from './rows';
+export async function each(ids: number[]) {
+  for (const id of ids) {
+    await find(id);
+  }
+  for (const id of ids) {
+    await findDefault(id);
+  }
+}
+`, { count: 2, mentions: ['loop at line 4', 'loop at line 7', 'fetchRow, query at src/rows.ts:4'], files: { 'store.ts': STORE, 'rows.ts': ROWS } }),
       withStore('a helper calling an imported query function is followed', `import { load as fetchUser } from './store';
 async function user(id: number) { const r = await fetchUser(id); return r.rows[0]; }
 export async function each(ids: number[]) {

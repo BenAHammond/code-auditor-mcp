@@ -36,9 +36,16 @@ export function assertTable(...names: string[]): void {
 export function ensureTable(t: string): boolean {
   return t.length > 0;
 }
+
+/** Throws unless the column is an identifier; exported only under another name. */
+function checkIdent(c: string): void {
+  if (!/^[a-z_]+$/.test(c)) throw new Error(c);
+}
+
+export { checkIdent as assertColumn };
 `;
 
-const REEXPORT = `export { assertTable } from './guards';\n`;
+const REEXPORT = `export { assertTable } from './guards';\nexport { assertTable as assertName } from './guards';\n`;
 
 const REGISTRY = `const TABLES: Record<string, { ttl: number }> = {
   jobs: { ttl: 60 },
@@ -60,7 +67,8 @@ export function assertRegistered(table: string): void {
 const REPO = `import mysql from 'mysql2/promise';
 import { assertTable, ensureTable } from './guards';
 import * as g from './guards';
-import { assertTable as viaReexport } from './reexport';
+import { assertTable as viaReexport, assertName } from './reexport';
+import { assertColumn } from './guards';
 import { assertRegistered } from './registry';
 
 const pool = await mysql.createPool({ host: 'localhost', user: 'u', password: 'p', database: 'd' });
@@ -80,6 +88,18 @@ export async function purgeNamespace(table: string) {
 /** The same validator, through a re-exporting module. */
 export async function purgeReexported(table: string) {
   viaReexport(table);
+  await pool.query('DELETE FROM ' + table);
+}
+
+/** Validated by a function its module exports under another name. */
+export async function purgeRenamed(table: string) {
+  assertColumn(table);
+  await pool.query('DELETE FROM ' + table);
+}
+
+/** The same validator, through a module that re-exports it under another name. */
+export async function purgeRenamedReexport(table: string) {
+  assertName(table);
   await pool.query('DELETE FROM ' + table);
 }
 
@@ -160,6 +180,14 @@ describe('SQL values checked by an imported validator', () => {
 
   it('through a re-exporting module', () => {
     expect(rulesFor(full, 'purgeReexported')).toEqual([]);
+  });
+
+  it('a validator its module exports under another name (`export { checkIdent as assertColumn }`)', () => {
+    expect(rulesFor(full, 'purgeRenamed')).toEqual([]);
+  });
+
+  it('through a module that re-exports it under another name (`export { assertTable as assertName } from`)', () => {
+    expect(rulesFor(full, 'purgeRenamedReexport')).toEqual([]);
   });
 
   it('an imported check against a registry of constant names clears both', () => {

@@ -196,7 +196,8 @@ function exportedProvenancedNames(
   for (const ex of exports) {
     if (ex.file !== file) continue;
     if (ex.name === '*') continue; // export * is handled by the module-level star
-    if (provenance.has(ex.name)) out.add(ex.name);
+    // Provenance is the local binding's; importers ask by the exported name.
+    if (provenance.has(ex.name)) out.add(ex.exported ?? ex.name);
   }
   return out;
 }

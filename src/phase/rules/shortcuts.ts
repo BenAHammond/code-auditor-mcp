@@ -430,12 +430,12 @@ function helperBodies(functions: ReadonlyArray<{ file: string; name: string; bod
   return out;
 }
 
-/** Each module's exported names, from its export facts. */
+/** Each module's exported names, as its importers name them (`export { a as b }` exports b). */
 function exportsByModule(facts: readonly ExportSymbolFact[]): ExportsAfterEdit {
   const out = new Map<string, Set<string>>();
   for (const f of facts) {
     const names = out.get(f.file) ?? new Set<string>();
-    names.add(f.name);
+    names.add(f.exported ?? f.name);
     out.set(f.file, names);
   }
   return out;

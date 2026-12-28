@@ -577,14 +577,17 @@ describe('an assertion of a function the edit removes from a module that stays',
    * from ./legacy.js and the assertion calling it, and changes src/legacy.ts,
    * which stays. With `exportRemoved`, the edit removes `legacyCheck` from it
    * (it now exports only `current`); without, it renames the parameter and
-   * `legacyCheck` is still exported. `changed` audits both edited sources. The
+   * `legacyCheck` is still exported; with 'renamed', `legacyCheck` is still
+   * exported, as `export { check as legacyCheck }`. `changed` audits both edited sources. The
    * import is written as `specifier`; a non-relative one is a tsconfig `paths`
    * alias (`@/*` → `./src/*`).
    */
-  async function editedLegacyModule(exportRemoved: boolean, specifier = './legacy.js'): Promise<Violation[]> {
-    const after = exportRemoved
-      ? ['/** c */', 'export function current(n: number): boolean {', '  return n > 2;', '}']
-      : ['/** l */', 'export function legacyCheck(value: number): boolean {', '  return value > 1;', '}'];
+  async function editedLegacyModule(exportRemoved: boolean | 'renamed', specifier = './legacy.js'): Promise<Violation[]> {
+    const after = exportRemoved === 'renamed'
+      ? ['/** l */', 'function check(value: number): boolean {', '  return value > 1;', '}', 'export { check as legacyCheck };']
+      : exportRemoved
+        ? ['/** c */', 'export function current(n: number): boolean {', '  return n > 2;', '}']
+        : ['/** l */', 'export function legacyCheck(value: number): boolean {', '  return value > 1;', '}'];
     const dir = workspace('ca-weak-export-', {
       'package.json': '{"name":"we","type":"module"}\n',
       'src/price.ts': PRICE_SOURCE,
@@ -596,7 +599,7 @@ describe('an assertion of a function the edit removes from a module that stays',
       ...PRICE_HUNK,
       ...SPEC_HEADER,
       LINE_2_REMOVED, `-import { legacyCheck } from '${specifier}';`, '@@ -4 +2,0 @@', `-${LEGACY_ASSERTION}`,
-      'diff --git a/src/legacy.ts b/src/legacy.ts', '--- a/src/legacy.ts', '+++ b/src/legacy.ts', '@@ -1,4 +1,4 @@',
+      'diff --git a/src/legacy.ts b/src/legacy.ts', '--- a/src/legacy.ts', '+++ b/src/legacy.ts', `@@ -1,4 +1,${after.length} @@`,
       ...BEFORE.map((l) => `-${l}`), ...after.map((l) => `+${l}`),
       '',
     ].join('\n');
@@ -611,6 +614,10 @@ describe('an assertion of a function the edit removes from a module that stays',
   it('still reports it when the edited module still exports the function', async () => {
     const found = await editedLegacyModule(false);
     expect(found.map((v) => v.message.includes('expect(legacyCheck(1)).toBe(false);'))).toEqual([true]);
+  });
+
+  it('still reports it when the module still exports the function under a clause rename', async () => {
+    expect(await editedLegacyModule('renamed')).toHaveLength(1);
   });
 
   it('follows a tsconfig paths alias to the module: no report when it no longer exports the name, a report when it still does', async () => {

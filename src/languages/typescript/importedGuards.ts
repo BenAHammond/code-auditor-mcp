@@ -87,16 +87,17 @@ export function tsGuardSurface(
 
   const validates = (file: string, exportName: string, position: number, depth: number): boolean => {
     const facts = exportsOf(file);
-    const own = facts.find((f) => f.name === exportName && !f.source);
+    // Importers ask by the exported name (`export { check as validateId }`); `validates` is the local binding's.
+    const own = facts.find((f) => (f.exported ?? f.name) === exportName && !f.source);
     if (own) return own.validates?.includes(position) ?? false;
     if (depth >= MAX_REEXPORT_DEPTH) return false;
-    // `export { x } from './y'` or `export * from './y'`: follow to its module.
+    // `export { x } from './y'`, `export { x as y } from './z'` or `export * from './y'`: follow to its module, by the name it uses there.
     return facts
-      .filter((f) => f.source && (f.name === exportName || f.name === '*'))
+      .filter((f) => f.source && ((f.exported ?? f.name) === exportName || f.name === '*'))
       .some((f) => {
         if (!f.source) return false;
         const next = resolveSpecifier(f.source, file, files, projectRoot);
-        return next.kind === 'in-repo' && validates(next.path, exportName, position, depth + 1);
+        return next.kind === 'in-repo' && validates(next.path, f.name === '*' ? exportName : f.name, position, depth + 1);
       });
   };
 

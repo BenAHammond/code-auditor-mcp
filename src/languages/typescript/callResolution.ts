@@ -69,14 +69,21 @@ export function buildTsCallResolver(
       local.set(s.alias ?? s.name, { source: imp.source, imported: s.isDefault ? 'default' : s.name });
     }
   }
-  const defaultName = new Map<string, string>();
-  for (const e of exports) if (e.isDefault && !e.source) defaultName.set(e.file, e.name);
+  // Each file's exported names to the local bindings they export: `export { check as assertId }`
+  // maps assertId to check; `export default run` and `export { run as default }` map default to run.
+  const localOf = new Map<string, Map<string, string>>();
+  for (const e of exports) {
+    if (e.source || e.name === '*') continue;
+    const names = localOf.get(e.file) ?? new Map<string, string>();
+    names.set(e.isDefault ? 'default' : (e.exported ?? e.name), e.name);
+    localOf.set(e.file, names);
+  }
 
   const files = inRepoFileSet(new Set(ts.map((f) => f.file)), { projectRoot });
   const exported = (source: string, from: string, name: string | 'default'): FunctionIndexFact[] => {
     const target = resolveSpecifier(source, from, files, projectRoot);
     if (target.kind !== 'in-repo') return [];
-    const declared = name === 'default' ? defaultName.get(target.path) : name;
+    const declared = localOf.get(target.path)?.get(name) ?? (name === 'default' ? undefined : name);
     if (!declared) return [];
     return (plainByFile.get(target.path)?.get(declared) ?? []).filter((f) => f.isExported);
   };

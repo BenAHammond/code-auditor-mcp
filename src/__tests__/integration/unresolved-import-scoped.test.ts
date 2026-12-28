@@ -123,6 +123,15 @@ describe('unresolved-import on a scoped run resolves against the repository, not
     );
     expect(sources(fact.unresolvedImports)).toEqual(['../../../outside.js', './missing.js']);
   });
+  it('an import of a handle its module exports under another name is provenanced by that name', () => {
+    // `export { db as database }`: importers ask for `database`; the provenance is `db`'s.
+    const dbRenamed = "import Database from 'better-sqlite3';\nconst db = new Database(':memory:');\nexport { db as database };\n";
+    const user = "import { database } from '../db.js';\nexport function run() {\n  return database.prepare('SELECT id FROM users').all();\n}\n";
+    const { fact } = provenance([parsed(ANALYSIS, user), parsed(DB, dbRenamed)], false);
+    const names = fact.files.find((f) => f.file === ANALYSIS)?.provenance.map((p) => p.identifier) ?? [];
+    expect(names).toContain('database');
+  });
+
   it('the call-site reason names the in-repo target instead of "names no module in this tree"', () => {
     // An admitted query site (keyword-led SQL argument) whose receiver root is
     // imported from an in-repo file outside the scope.
