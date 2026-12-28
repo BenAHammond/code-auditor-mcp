@@ -157,6 +157,31 @@ function discardedExpression(statement: ASTNode, source: string): ASTNode | unde
   return undefined;
 }
 
+/**
+ * The promises a `waitUntil(…)` call is handed: Cloudflare Workers'
+ * `ctx.waitUntil`, a service worker's `event.waitUntil` and Vercel's
+ * `waitUntil` keep the work running past the response and ignore the
+ * promise's value, so a `.catch` default there is never read as a result.
+ * @param call - A call_expression.
+ * @param source - The file's source text.
+ * @returns The argument calls (and bare names), unwrapped from await and parentheses.
+ */
+function waitUntilArguments(call: ASTNode, source: string): ASTNode[] {
+  const callee = call.children?.[0];
+  const name = callee?.type === 'member_expression' ? callee.children?.[callee.children.length - 1] : callee;
+  if (!name || nodeText(source, name) !== 'waitUntil') return [];
+  const args = call.children?.find((c) => c.type === 'arguments')?.children ?? [];
+  const out: ASTNode[] = [];
+  for (const arg of args) {
+    let a: ASTNode | undefined = arg;
+    while (a && (a.type === 'await_expression' || a.type === 'parenthesized_expression')) {
+      a = a.children?.find((c) => !['await', '(', ')'].includes(c.type));
+    }
+    if (a && (a.type === 'call_expression' || a.type === 'identifier')) out.push(a);
+  }
+  return out;
+}
+
 /** The call a `const x = [await] call(…)` declarator binds, with the bound name. */
 function boundCall(declarator: ASTNode): { name: ASTNode; call: ASTNode } | undefined {
   const name = declarator.children?.[0];
@@ -207,6 +232,7 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
           pushTo(names, key, n);
         }
         if (n.type === 'call_expression') {
+          for (const arg of waitUntilArguments(n, source)) discarded.add(arg);
           const dropped = promiseCatch(n, source);
           if (dropped) {
             const entry = { line: dropped.value.location.start.line, column: dropped.value.location.start.column + 1, value: nodeText(source, dropped.value), io: dropped.io };

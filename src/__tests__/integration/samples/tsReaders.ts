@@ -113,6 +113,10 @@ export const TS_READER_CASES: CaseSamples = {
         + 'export async function b() { return Promise.all([link().catch(() => undefined), other()]); }\n'
         + 'export async function c() { const old = load().catch(() => undefined); await old; return old; }\n',
         { count: 3 }),
+      ts('a .catch default handed to any other call is still read',
+        'declare function schedule(p: Promise<unknown>): void;\ndeclare function bump(id: string): Promise<unknown>;\n'
+        + 'export function a(id: string): void { schedule(bump(id).catch(() => [])); }\n',
+        { count: 1, mentions: ['[]'] }),
     ],
     valid: [
       ts('a pure parse fallback, a used or rethrown error, or a non-default return',
@@ -145,6 +149,10 @@ export const TS_READER_CASES: CaseSamples = {
         + 'export const j = () => res.text().catch(() => null);\n'
         + 'export const k = () => load().then(() => []);\n'
         + 'export const l = () => load().then(ok, (e) => report(e));\n'),
+      ts('a .catch default handed to waitUntil, which runs it past the response and ignores its value',
+        'declare const ctx: { waitUntil(p: Promise<unknown>): void };\ndeclare function waitUntil(p: Promise<unknown>): void;\ndeclare function bump(id: string): Promise<unknown>;\n'
+        + 'export function a(id: string): void { ctx.waitUntil(bump(id).catch(() => undefined)); }\n'
+        + 'export function b(id: string): void { waitUntil(bump(id).catch(() => [])); }\n'),
     ],
   },
   'conditional-assertion': {
