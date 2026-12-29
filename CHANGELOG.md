@@ -18,6 +18,8 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 
 ### Fixed
 
+- Function index rows keep their signatures: each TypeScript and Go function's parameters (name, declared type, optional, default) and its declared return type. Every row was stored with no parameters and no return type, so search results and `search definition` showed none. A TypeScript parameter with a default (`c = 2`) now reads as optional.
+
 - Search applies excluded terms (`-word`) and a call's `filters` before it pages. They ran after LIMIT/OFFSET, so a page came back short or empty while later functions matched, and `totalCount` counted functions they drop.
 - A directory `index sync` (CLI and MCP) in which files failed to parse answers `success: false`, its message counts the files missing from the index, and the CLI exits 1. It answered `success: true`, "Synced N files".
 

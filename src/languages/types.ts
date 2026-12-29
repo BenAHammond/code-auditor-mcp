@@ -77,15 +77,9 @@ export interface FunctionInfo {
   visibility?: 'public' | 'private' | 'protected';
 }
 
-/**
- * Parameter information
- */
-export interface ParameterInfo {
-  name: string;
-  type?: string;
-  optional: boolean;
-  defaultValue?: string;
-}
+// A parameter is plain fact data (function-index facts carry it), so its type lives in facts.
+import type { ParameterInfo } from '../facts/functionIndex.js';
+export type { ParameterInfo };
 
 /**
  * Class information extracted from AST
@@ -337,6 +331,9 @@ export interface LanguageExtraction {
   extractClasses(ast: AST): ClassInfo[];
   /** A function or method node's parameters (name, declared type, optional, default); empty for anything else. */
   functionParameters(fn: ASTNode): ParameterInfo[];
+  /** A function or method node's declared return type as written (`Promise<User>`, Go's `(int, error)`);
+   *  undefined when it declares none. Absent for a language without return types (Lua, JSON, CSS). */
+  functionReturnType?(fn: ASTNode): string | undefined;
   /** A function or method node's largest top-level blocks (where it could be split); empty for anything else. */
   functionBlocks(fn: ASTNode): FunctionBlock[];
   extractImports(ast: AST): ImportInfo[];

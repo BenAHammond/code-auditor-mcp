@@ -56,6 +56,14 @@ export interface DeferredRelease {
  * diff-scoped content hash keys on. `is_exported` is a boolean here, not the
  * DB's 0/1.
  */
+/** A function's parameter: its name, declared type, whether a caller may omit it, and its default. */
+export interface ParameterInfo {
+  name: string;
+  type?: string;
+  optional: boolean;
+  defaultValue?: string;
+}
+
 export type FunctionIndexFact = {
   file: string;
   name: string;
@@ -69,8 +77,10 @@ export type FunctionIndexFact = {
   exportedAs?: string[];
   complexity: number;
   body: string | null;
-  /** The parameters' names, in order (the adapter's `functionParameters`); absent when not read. */
-  parameters?: string[];
+  /** The parameters in order, with their declared types (the adapter's `functionParameters`); absent when not read. */
+  parameters?: ParameterInfo[];
+  /** The declared return type as written (the adapter's `functionReturnType`); absent when it declares none. */
+  returnType?: string;
   /** The function's doc comment as the language writes it (a JSDoc block, Go
    *  `//` lines), from the adapter's `getDocumentation`; absent when it has none. */
   doc?: string;

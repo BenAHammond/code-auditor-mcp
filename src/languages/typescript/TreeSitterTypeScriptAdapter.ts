@@ -284,15 +284,10 @@ class TsTraversalHelpers {
       if (child.type === 'required_parameter' || child.type === 'optional_parameter') {
         const paramNode = child.childForFieldName?.('pattern');
         const name = paramNode?.text ?? child.firstNamedChild?.text;
-        const isOptional = child.type === 'optional_parameter';
         const typeNode = child.childForFieldName?.('type');
-        let defaultValue: string | undefined;
-
-        // Check for a default value
-        const valueNode = child.childForFieldName?.('value');
-        if (valueNode) {
-          defaultValue = valueNode.text;
-        }
+        const defaultValue = child.childForFieldName?.('value')?.text;
+        // A caller may leave out a `b?` and a `c = 2` alike.
+        const isOptional = child.type === 'optional_parameter' || defaultValue !== undefined;
 
         if (name) {
           params.push({
@@ -573,6 +568,15 @@ class TsExtraction extends TsNameDocumentation {
    */
   functionParameters(fn: ASTNode): ParameterInfo[] {
     return this.extractParameters(getRawNode(fn));
+  }
+
+  /**
+   * A TypeScript function or method's declared return type.
+   * @param fn - The function node.
+   * @returns The annotation's text without its colon, or undefined.
+   */
+  functionReturnType(fn: ASTNode): string | undefined {
+    return getRawNode(fn).childForFieldName?.('return_type')?.text.replace(/^:\s*/, '').trim() || undefined;
   }
 
   /**

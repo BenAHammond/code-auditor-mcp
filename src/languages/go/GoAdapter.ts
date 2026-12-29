@@ -282,6 +282,15 @@ class GoAnalysis extends GoTraversalHelpers {
   }
 
   /**
+   * A Go function or method's declared result list.
+   * @param fn - The function node.
+   * @returns The result as written (`error`, `(int, error)`), or undefined.
+   */
+  functionReturnType(fn: ASTNode): string | undefined {
+    return this.getReturnType(getRawNode(fn)) ?? undefined;
+  }
+
+  /**
    * A Go function or method's largest top-level blocks.
    *
    * @param fn - A function or method node.

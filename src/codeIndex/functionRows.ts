@@ -26,7 +26,7 @@ import { formatFor } from '../phase/formats.js';
  * the index-only fields a language may supply (complexity, parameters and
  * docs; a component's props, hooks and child elements).
  */
-export type FunctionRow = FunctionMetadata & Partial<Pick<EnhancedFunctionMetadata, 'complexity' | 'parameters' | 'jsDoc'>> & {
+export type FunctionRow = FunctionMetadata & Partial<Pick<EnhancedFunctionMetadata, 'complexity' | 'parameters' | 'returnType' | 'jsDoc'>> & {
   props?: readonly unknown[];
   hooks?: readonly unknown[];
   jsxElements?: readonly string[];
@@ -117,6 +117,8 @@ function rowOf(
     body: fact.body ?? undefined,
     ...(fact.doc ? { jsDoc: { description: fact.doc } } : {}),
     complexity: fact.complexity,
+    ...(fact.parameters ? { parameters: fact.parameters } : {}),
+    ...(fact.returnType ? { returnType: fact.returnType } : {}),
     ...componentFields,
     metadata: {
       entityType: fact.entityType,

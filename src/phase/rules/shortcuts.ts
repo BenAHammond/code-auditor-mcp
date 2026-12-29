@@ -422,10 +422,10 @@ export function detectWeakenedTests(
 }
 
 /** The test files' functions, by name: where an added helper call is followed. */
-function helperBodies(functions: ReadonlyArray<{ file: string; name: string; body: string | null; parameters?: string[] }>): HelperBodies {
+function helperBodies(functions: ReadonlyArray<{ file: string; name: string; body: string | null; parameters?: ReadonlyArray<{ name: string }> }>): HelperBodies {
   const out = new Map<string, TestHelper[]>();
   for (const f of functions) {
-    if (f.body) out.set(f.name, [...(out.get(f.name) ?? []), { file: f.file, parameters: f.parameters ?? [], body: f.body }]);
+    if (f.body) out.set(f.name, [...(out.get(f.name) ?? []), { file: f.file, parameters: (f.parameters ?? []).map((p) => p.name), body: f.body }]);
   }
   return out;
 }

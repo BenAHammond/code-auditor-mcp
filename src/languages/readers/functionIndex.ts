@@ -121,7 +121,8 @@ function row(
     // The language's own count: the one solid/method-complexity reads.
     complexity: ctx.adapter.getComplexity(node),
     body: body ?? null,
-    parameters: ctx.adapter.functionParameters(node).map((p) => p.name),
+    parameters: ctx.adapter.functionParameters(node),
+    ...withReturnType(ctx.adapter.functionReturnType?.(node)),
     ...(doc ? { doc } : {}),
     errorHandlingShape: syntax.errorHandlingShape(node),
     functionCalls: [...new Set(calls.map((c) => c.callee))],
@@ -164,6 +165,11 @@ function usedImportNames(node: ASTNode, adapter: LanguageAdapter, sourceCode: st
 /** `exportedAs` only when the declaration is exported under clause names. */
 function withExportedAs(names: string[] | undefined): { exportedAs?: string[] } {
   return names ? { exportedAs: names } : {};
+}
+
+/** The fact's `returnType` field: absent when the function declares none. */
+function withReturnType(type: string | undefined): { returnType?: string } {
+  return type ? { returnType: type } : {};
 }
 
 function scanContext(file: ReaderFile, lang: string, indexer: FunctionIndexer): Parameters<typeof row>[4] {
