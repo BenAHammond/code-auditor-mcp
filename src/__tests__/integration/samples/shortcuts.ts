@@ -578,6 +578,12 @@ export const SHORTCUT_CASES: CaseSamples = {
       { ...hit('a retry added on its own line to a test call Prettier wrapped', 'sync.test.ts',
         "it(\n  'syncs the remote state after the websocket reconnects following a drop',\n  { retry: 3 },\n  async () => {\n    await sync();\n  },\n);", 1, []),
         before: "it(\n  'syncs the remote state after the websocket reconnects following a drop',\n  async () => {\n    await sync();\n  },\n);\n" },
+      { ...hit('Go: a sleep before a client call whose own timeout is shorter, and after an errgroup goroutine started from a named function', 'client_test.go',
+        'package svc\n\nfunc TestFetch(t *testing.T) {\n\tc := http.Client{Timeout: 100 * time.Millisecond}\n\ttime.Sleep(500 * time.Millisecond)\n\t_, _ = c.Get("http://x")\n}\n\nfunc TestServe(t *testing.T) {\n\tctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)\n\tdefer cancel()\n\tg.Go(serve)\n\ttime.Sleep(500 * time.Millisecond)\n}', 2, []),
+        before: 'package svc\n\nfunc TestFetch(t *testing.T) {\n\tc := http.Client{Timeout: 100 * time.Millisecond}\n\t_, _ = c.Get("http://x")\n}\n\nfunc TestServe(t *testing.T) {\n\tctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)\n\tdefer cancel()\n\tg.Go(serve)\n}\n' },
+      { ...hit('vitest options after the test body', 'sync.test.ts',
+        "it('syncs', async () => {\n  await sync();\n}, { retry: 3 });", 1, ['3 test retries']),
+        before: "it('syncs', async () => {\n  await sync();\n});\n" },
     ],
     valid: [
       { ...quiet('Go: a sleep that waits out a TTL set in an options struct', 'cache_test.go',

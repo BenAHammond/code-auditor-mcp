@@ -103,7 +103,7 @@ function stringTextRanges(file: ReaderFile): [number, number][] {
       ranges.push([at, node.range[1]]);
       continue;
     }
-    stack.push(...adapter.getChildren(node));
+    for (const c of adapter.getChildren(node)) stack.push(c);
   }
   return ranges;
 }

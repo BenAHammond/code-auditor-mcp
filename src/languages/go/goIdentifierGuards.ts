@@ -238,7 +238,7 @@ function buildWriteIndex(root: GoSyntaxNode): WriteIndex {
     if (n.type === 'unary_expression' && n.childForFieldName('operator')?.text === '&') {
       add(addressed, unparen(n.childForFieldName('operand') ?? n).text, n);
     }
-    pending.push(...n.namedChildren);
+    for (const c of n.namedChildren) pending.push(c);
   }
   return { assigns, stores, addressed, text: root.text };
 }

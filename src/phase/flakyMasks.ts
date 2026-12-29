@@ -87,12 +87,14 @@ const RUNNER_RETRY_CONTEXT = /\b(?:it|test|describe|suite|bench)(?:\.\w+)*\s*\(|
  * opens it inside a call it makes (`setDefaultOptions({ mutations: { retry: 1 } })`).
  * An object standing alone on the key's line is an argument of a call an earlier
  * line opens (Prettier's `it(\n  'long name',\n  { retry: 3 },`): then that call's
- * line. One assigned or set as a property (`const policy = { retries: 3 }`) is a
- * value the test builds, not a call's options.
+ * line, or after the closers ending an earlier argument (`}, { retry: 3 });`). One
+ * assigned or set as a property (`const policy = { retries: 3 }`) is a value the
+ * test builds, not a call's options.
  */
 function objectOpener(lines: readonly string[], n: number, code: string): string {
   const own = /\{[^}]*\b(?:retry|retries)\s*:/.exec(code);
-  if (own) return code.slice(0, own.index).trim() === '' ? callOpener(lines, n) : '';
+  // Only closers may precede it: `}, { retry: 3 });` is the options after a test's body.
+  if (own) return /^[\s)}\],]*$/.test(code.slice(0, own.index)) ? callOpener(lines, n) : '';
   let depth = 0;
   for (let i = n - 2; i >= 0 && i >= n - 8; i--) {
     const text = unquoted(lines[i]);
@@ -224,12 +226,13 @@ const POLL_INTERVAL = /\btime\.(?:NewTicker|Tick)\s*\(|\b(?:Eventually|Eventuall
  * same function passes a shorter duration to a call (`Claim(…, time.Millisecond, …)`
  * then `time.Sleep(50 * time.Millisecond)`, or an options struct's `Config{TTL: …}`),
  * so the sleep lets that expiry pass, which is what the test is about, rather than
- * hiding a race. A goroutine the function starts before the sleep (`go Start(addr)`,
- * an errgroup's or WaitGroup's `g.Go(func…)`) is what the sleep waits for: the race.
+ * hiding a race. A client's timeout (`http.Client{Timeout: …}`) bounds its calls,
+ * not an expiry. A goroutine the function starts before the sleep (`go Start(addr)`,
+ * an errgroup's or WaitGroup's `g.Go(…)`) is what the sleep waits for: the race.
  */
 function waitsOutOwnDeadline(lines: readonly string[], from: number, sleepLine: number, sleep: number | undefined): boolean {
   if (sleep === undefined) return false;
-  if (lines.slice(from, sleepLine - 1).some((l) => /^\s*go\s+[\w.]+\s*\(|^\s*go\s+func\b|\.Go\s*\(\s*func\b/.test(unquoted(l)))) return false;
+  if (lines.slice(from, sleepLine - 1).some((l) => /^\s*go\s+[\w.]+\s*\(|^\s*go\s+func\b|\.Go\s*\(/.test(unquoted(l)))) return false;
   for (let i = from; i < sleepLine - 1; i++) {
     if (/\btime\.Sleep\s*\(/.test(lines[i])) continue;
     const poll = POLL_INTERVAL.exec(lines[i]);
@@ -243,7 +246,9 @@ function waitsOutOwnDeadline(lines: readonly string[], from: number, sleepLine: 
       }
       continue;
     }
-    if (goDurations(unquoted(lines[i])).some((d) => d < sleep)) return true;
+    // A client's own timeout (`http.Client{Timeout: …}`) bounds its calls; it is no expiry the test waits out.
+    const code = unquoted(lines[i]).replace(/\bClient\s*\{[^}]*\}/g, '');
+    if (goDurations(code).some((d) => d < sleep)) return true;
   }
   return false;
 }

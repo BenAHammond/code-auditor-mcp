@@ -9,7 +9,7 @@ import { parseFile } from '../adapterBridge.js';
 import { LanguageRegistry } from '../LanguageRegistry.js';
 
 /**
- * `source` with the text of every comment and template literal blanked to spaces, newlines kept,
+ * `source` with the text of every comment, template literal and multi-line string blanked to spaces, newlines kept,
  * so a line that begins inside one (generated code, a code sample, commented-out imports) is never
  * read as an import and every line number is unchanged. The parse tree says what is text: a hand
  * scan cannot tell a backtick in JSX text (`<kbd>`</kbd>`) or a regex after `)` from a template's
@@ -25,12 +25,17 @@ export function maskNonCode(source: string, ast: AST, adapter: LanguageAdapter):
   const stack = [ast.root];
   for (let n = stack.pop(); n !== undefined; n = stack.pop()) {
     if (adapter.isComment(n)) { blank(n.range[0], n.range[1]); continue; }
+    // A string that spans lines without interpolating (Go's raw `…`) is text throughout.
+    if (adapter.isStringLiteral(n) && !adapter.isTemplateLiteral(n)) {
+      if (source.slice(n.range[0], n.range[1]).includes('\n')) blank(n.range[0], n.range[1]);
+      continue;
+    }
     if (adapter.isTemplateLiteral(n)) {
       // Its text fragments, not its substitutions.
       for (const c of adapter.getChildren(n)) if (adapter.isStringContent(c)) blank(c.range[0], c.range[1]); else stack.push(c);
       continue;
     }
-    stack.push(...adapter.getChildren(n));
+    for (const c of adapter.getChildren(n)) stack.push(c); // not a spread: a 100k-element array overflows the call
   }
   return out.join('');
 }

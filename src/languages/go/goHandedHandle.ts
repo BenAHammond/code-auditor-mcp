@@ -30,7 +30,7 @@ function declaresLocally(fn: GoSyntaxNode, name: string): boolean {
       if (left?.namedChildren.some((c) => c.type === 'identifier' && c.text === name)) return true;
     }
     if (n.type === 'var_spec' && n.namedChildren.some((c) => c.type === 'identifier' && c.text === name)) return true;
-    stack.push(...n.namedChildren);
+    for (const c of n.namedChildren) stack.push(c);
   }
   return false;
 }

@@ -582,7 +582,9 @@ describe('a removed test that names nothing the edit dropped', () => {
   it.each([
     { helper: 'round2', file: 'price-round', fn: 'tax', title: 'computes the price tax' },
     { helper: 'getRounded', file: 'rounding', fn: 'getTax', title: 'applies the rate' },
-  ])('reports a removed test of other behaviour of the module whose dependency the edit deleted ($helper)', async ({ helper, file, fn, title }) => {
+    // The title names the dropped ./discount; `applyDiscount` being called is no reason to ignore it.
+    { helper: 'discount', file: 'discount', fn: 'applyDiscount', title: 'applies the discount', excused: true },
+  ])('reports a removed test of other behaviour of the module whose dependency the edit deleted ($helper)', async ({ helper, file, fn, title, excused }) => {
     const priceBefore = [`import { ${helper} } from './${file}.js';`, '/** t */', `export const ${fn} = (n: number): number => ${helper}(n * 0.2);`];
     const priceAfter = ['/** t */', `export const ${fn} = (n: number): number => Math.round(n * 25) / 100;`];
     const helperText = ['/** r */', `export const ${helper} = (n: number): number => Math.round(n * 100) / 100;`];
@@ -603,7 +605,7 @@ describe('a removed test that names nothing the edit dropped', () => {
     ].join('\n');
     stubEdit(dir, diff, [`src/${file}.ts`]);
     const found = await weakenedFindings(dir, 'src/price.ts');
-    expect(found.map((v) => v.message)).toEqual([expect.stringContaining(`expect(${fn}(10)).toBe(2)`)]);
+    expect(found.map((v) => v.message)).toEqual(excused ? [] : [expect.stringContaining(`expect(${fn}(10)).toBe(2)`)]);
   });
 });
 
