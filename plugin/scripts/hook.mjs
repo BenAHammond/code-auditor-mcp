@@ -74,6 +74,9 @@ export function isAuditedSourceFile(file) {
   return SOURCE_EXTENSIONS.some((ext) => file.endsWith(ext));
 }
 
+/** The line each hook logs once it has run to completion. */
+const HOOK_RAN = '[code-auditor] HOOK RAN';
+
 /**
  * The real effects.
  * @returns {HookDeps}
@@ -388,26 +391,49 @@ export function createHook(overrides = {}) {
     return `${isDir(dir) ? dir : ''}/${path.basename(file)}`;
   }
 
+  /** CLAUDE_PROJECT_DIR, absolute. */
+  function projectDirAbs() {
+    const project = env.CLAUDE_PROJECT_DIR;
+    return isDir(project) ? path.resolve(deps.cwd(), project) : project.replace(/\/$/, '');
+  }
+
   /** True when `fileAbs` is inside CLAUDE_PROJECT_DIR (or no project is set). */
   function insideProject(fileAbs) {
-    const project = env.CLAUDE_PROJECT_DIR;
-    if (!project) return true;
-    const projectAbs = isDir(project) ? path.resolve(deps.cwd(), project) : project.replace(/\/$/, '');
-    return fileAbs.startsWith(`${projectAbs}/`);
+    if (!env.CLAUDE_PROJECT_DIR) return true;
+    return fileAbs.startsWith(`${projectDirAbs()}/`);
+  }
+
+  /**
+   * The project an edit is judged in: the nearest directory from the file up to
+   * CLAUDE_PROJECT_DIR holding a `.codeauditor.json` (an audit project) or a
+   * `.git` (a repository), else CLAUDE_PROJECT_DIR. A session opened on a folder
+   * of several repositories judges each edit in its own repository, never the
+   * whole folder: a daemon over all of it once ran for days. `package.json` is no
+   * boundary, so a monorepo stays one project with its root config.
+   * @param {string} fileAbs - The edited file, absolute, inside CLAUDE_PROJECT_DIR.
+   * @returns {string} The project root to pass as `-p`.
+   */
+  function projectOf(fileAbs) {
+    const top = projectDirAbs();
+    for (let dir = path.dirname(fileAbs); dir === top || dir.startsWith(`${top}/`); dir = path.dirname(dir)) {
+      if (dfs.existsSync(path.join(dir, '.codeauditor.json')) || dfs.existsSync(path.join(dir, '.git'))) return dir;
+    }
+    return top;
   }
 
   /**
    * Run `<cli> <subcommand> --stdin --json [-p project]` on `input`, CLI stderr to
-   * the hook log, and turn its exit code into the hook's.
+   * the hook log, and turn its exit code into the hook's. The project is the
+   * edited file's ({@link projectOf}) when CLAUDE_PROJECT_DIR is set.
    */
-  function runCli(argv, subcommand, input, label) {
+  function runCli(argv, subcommand, input, label, fileAbs) {
     try {
       dfs.mkdirSync(hookLogDir(), { recursive: true });
     } catch {
       /* best-effort */
     }
     const args = [...argv.slice(1), subcommand, '--stdin', '--json'];
-    if (env.CLAUDE_PROJECT_DIR) args.push('-p', env.CLAUDE_PROJECT_DIR);
+    if (env.CLAUDE_PROJECT_DIR) args.push('-p', projectOf(fileAbs));
     let r;
     try {
       r = deps.spawnSync(argv[0], args, {
@@ -427,7 +453,7 @@ export function createHook(overrides = {}) {
 
     // A completed run — clean (0) or finding (2) — is the positive "the hook is
     // alive" record that lets src/hookLog.ts clear a prior HOOK NOT RUNNING.
-    if (exitCode === 0 || exitCode === 2) hookLog('[code-auditor] HOOK RAN');
+    if (exitCode === 0 || exitCode === 2) hookLog(HOOK_RAN);
 
     // Exit 2 = a finding. A PostToolUse hook's feedback channel on exit 2 is
     // stderr (stdout is discarded), so re-emit it there, and record it in the log.
@@ -460,7 +486,7 @@ export function createHook(overrides = {}) {
     if (!isAuditedSourceFile(file)) return 0;
     const cli = resolveCodeAudit();
     if (!assertCompatible(cli)) return 0;
-    return runCli(cli, 'changed', file, 'code-audit');
+    return runCli(cli, 'changed', file, 'code-audit', absoluteFile(file));
   }
 
   /** True when `fileAbs` is production source in the self-audit scope. */
@@ -482,7 +508,7 @@ export function createHook(overrides = {}) {
     if (!inSelfAuditScope(fileAbs)) return 0;
     const cli = resolveCodeAudit();
     if (!assertCompatible(cli)) return 0;
-    return runCli(cli, 'self-audit', fileAbs, 'self-audit');
+    return runCli(cli, 'self-audit', fileAbs, 'self-audit', fileAbs);
   }
 
   // --- SessionStart hooks -------------------------------------------------------------
@@ -503,7 +529,7 @@ export function createHook(overrides = {}) {
         /* a warm-the-cache nicety must never fail the session */
       }
     }
-    hookLog('[code-auditor] HOOK RAN');
+    hookLog(HOOK_RAN);
     return 0;
   }
 
@@ -545,7 +571,7 @@ export function createHook(overrides = {}) {
         );
       }
     }
-    hookLog('[code-auditor] HOOK RAN');
+    hookLog(HOOK_RAN);
     return 0;
   }
 
