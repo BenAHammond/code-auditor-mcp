@@ -89,7 +89,6 @@ function tsLoopBinds(loop: SyntaxNode): Set<string> {
   return names;
 }
 
-/** True when the node is, or within two wrappers holds, a JSX element or fragment. */
 /**
  * Whether an import statement is `import type …`: the anonymous `type` keyword
  * sits on the statement itself (distinct from `import { type X }`, whose `type`
@@ -100,6 +99,7 @@ function isTypeOnlyImport(node: SyntaxNode): boolean {
   return node.children.some((child) => !child.isNamed && child.type === 'type');
 }
 
+/** True when the node is, or within two wrappers holds, a JSX element or fragment. */
 function holdsJsx(node: SyntaxNode, depth = 0): boolean {
   if (/^jsx_(element|self_closing_element|fragment)$/.test(node.type)) return true;
   return depth < 2 && node.namedChildren.some((c) => c !== null && holdsJsx(c, depth + 1));

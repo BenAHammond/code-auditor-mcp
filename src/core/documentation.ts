@@ -114,11 +114,16 @@ export function isExempt(name: string, patterns: readonly string[], root?: strin
 
 // ── Substance ─────────────────────────────────────────────────────────────────
 
-// A placeholder marker opens a line: an all-caps tag (`TODO`, `FIXME: …`), or any case followed by a
-// colon or nothing (`todo:`, `@todo`). "Placeholder constants for …" is prose, not a marker.
-const PLACEHOLDER_TAG = /^@?\s*(?:TODO|FIXME|XXX|TBD|WIP|STUB|PLACEHOLDER)\b/;
-const PLACEHOLDER_WORD = /^@?\s*(?:todo|fixme|xxx|tbd|wip|stub|placeholder)\s*(?::|$)/i;
-const isPlaceholderLine = (line: string): boolean => PLACEHOLDER_TAG.test(line) || PLACEHOLDER_WORD.test(line);
+// A placeholder marker opens a line. `TODO`, `FIXME`, `XXX` and `HACK` in capitals mark one whatever
+// follows; `WIP`, `TBD`, `STUB` and `PLACEHOLDER` are also ordinary words and acronyms ("WIP builds
+// are skipped …"), so they mark one only before a colon, a parenthesis or the line's end, as any
+// marker in any case does (`todo:`, `Placeholder`). `@todo` is JSDoc's placeholder tag.
+const PLACEHOLDER_TAG = /^(?:TODO|FIXME|XXX|HACK)\b/;
+const PLACEHOLDER_WORD = /^(?:todo|fixme|xxx|hack|wip|tbd|stub|placeholder)\s*(?:[:(]|$)/i;
+const PLACEHOLDER_JSDOC = /^@todo\b/i;
+const isPlaceholderLine = (line: string): boolean => PLACEHOLDER_TAG.test(line) || PLACEHOLDER_WORD.test(line) || PLACEHOLDER_JSDOC.test(line);
+/** A line that ends a sentence: what follows it starts afresh. */
+const ENDS_SENTENCE = /[.?!;]$/;
 
 const DOC_STOP_WORDS = new Set([
   'the', 'a', 'an', 'this', 'that', 'these', 'those', 'and', 'or', 'of', 'to',
@@ -134,13 +139,18 @@ const DOC_STOP_WORDS = new Set([
  * @returns Whether the comment says something.
  */
 export function isSubstantiveDoc(doc: string): boolean {
-  // A placeholder line (`TODO: …`) says nothing; the lines beside it still may.
-  const trimmed = doc
-    .replace(/\/\*\*?|\*\//g, ' ')
-    .split('\n')
-    .map((line) => line.replace(/^\s*(\/\/+|\*+)?\s?/, '').trim())
-    .filter((line) => line && !isPlaceholderLine(line))
-    .join(' ');
+  // A placeholder (`TODO: …`) says nothing, and neither does its wrapped continuation: a line it
+  // runs on to before ending a sentence. The lines after it still may.
+  const kept: string[] = [];
+  let inPlaceholder = false;
+  for (const raw of doc.replace(/\/\*\*?|\*\//g, ' ').split('\n')) {
+    const line = raw.replace(/^\s*(\/\/+|\*+)?\s?/, '').trim();
+    if (!line || line.startsWith('@')) inPlaceholder = false;
+    if (line && isPlaceholderLine(line)) inPlaceholder = true;
+    if (line && !inPlaceholder) kept.push(line);
+    if (inPlaceholder && ENDS_SENTENCE.test(line)) inPlaceholder = false;
+  }
+  const trimmed = kept.join(' ');
   if (!trimmed) return false;
   const prose = trimmed
     .replace(/@\w+\s*(\{[^}]*\})?/g, ' ')

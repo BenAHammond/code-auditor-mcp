@@ -236,7 +236,9 @@ type Declared = { file: string; name: string };
  * question, never on which file an audit reaches first. Modules resolve
  * through the language's resolver (aliases included), so a render counts
  * toward the component its file actually reaches, whatever the importer calls
- * it. An import nothing resolves is left as it was.
+ * it. An import of an in-repo module whose exports give nothing for its name
+ * gets no candidates, so no component takes its renders; one whose module the
+ * run read no export facts for is left as it was.
  */
 function withResolvedImports(results: ComponentScanResult[], exportSymbols: readonly ExportSymbolFact[], projectRoot: string | undefined): ComponentScanResult[] {
   const files = new Set([...results.map((r) => r.filePath), ...exportSymbols.map((e) => e.file)]);
@@ -269,16 +271,31 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
     return candidates.find(isComponent) ?? candidates[0];
   };
   const exportedAs = (e: ExportSymbolFact): string => (e.isDefault ? 'default' : (e.exported ?? e.name));
-  // Each re-export with its target module resolved once: `export { … } from` and `export *`.
-  type Edge = { readonly fact: ExportSymbolFact; readonly target: string };
-  const explicitOf = new Map<string, Edge[]>();
-  const starsOf = new Map<string, Edge[]>();
+  // Each module's exports indexed once, the first of a name winning: its own by exported name, its
+  // `export { … } from` by exported name with the target module (none when it is no in-repo file),
+  // and its `export *` targets in order.
+  const ownOf = new Map<string, Map<string, ExportSymbolFact>>();
+  const explicitOf = new Map<string, Map<string, { readonly fact: ExportSymbolFact; readonly target: string | undefined }>>();
+  const starsOf = new Map<string, string[]>();
+  const indexOf = <V,>(byFile: Map<string, Map<string, V>>, file: string): Map<string, V> => {
+    let byName = byFile.get(file);
+    if (byName === undefined) byFile.set(file, (byName = new Map()));
+    return byName;
+  };
   for (const [file, facts] of factsOf) {
     for (const fact of facts) {
-      const target = fact.source === undefined ? undefined : resolve(fact.source, file);
-      if (target === undefined) continue;
-      const edges = fact.name === '*' ? starsOf : explicitOf;
-      edges.set(file, [...(edges.get(file) ?? []), { fact, target }]);
+      if (fact.source === undefined) {
+        if (fact.name !== '*' && !indexOf(ownOf, file).has(exportedAs(fact))) indexOf(ownOf, file).set(exportedAs(fact), fact);
+        continue;
+      }
+      const target = resolve(fact.source, file);
+      if (fact.name !== '*') {
+        if (!indexOf(explicitOf, file).has(exportedAs(fact))) indexOf(explicitOf, file).set(exportedAs(fact), { fact, target });
+      } else if (target !== undefined) {
+        const stars = starsOf.get(file);
+        if (stars) stars.push(target);
+        else starsOf.set(file, [target]);
+      }
     }
   }
 
@@ -299,12 +316,34 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
     const facts = factsOf.get(file);
     if (facts === undefined) for (const c of scanOf.get(file)?.components ?? []) if (c.isExported) offer(file, c.name);
     for (const e of facts ?? []) if (e.name !== '*') offer(file, exportedAs(e));
-    for (const { target } of starsOf.get(file) ?? []) importersOf.set(target, [...(importersOf.get(target) ?? []), file]);
+    for (const target of starsOf.get(file) ?? []) {
+      const importers = importersOf.get(target);
+      if (importers) importers.push(file);
+      else importersOf.set(target, [file]);
+    }
   }
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [file, name] = next;
     if (name !== 'default') for (const importer of importersOf.get(file) ?? []) offer(importer, name);
   }
+  // A module's `export *` targets that could provide a name, in source order: a wide barrel asks
+  // only those, not every target.
+  const providersOf = new Map<string, Map<string, string[]>>();
+  const starTargets = (file: string, name: string): readonly string[] => {
+    let byName = providersOf.get(file);
+    if (byName === undefined) {
+      providersOf.set(file, (byName = new Map()));
+      for (const target of starsOf.get(file) ?? []) {
+        for (const provided of possible.get(target) ?? []) {
+          if (provided === 'default') continue;
+          const targets = byName.get(provided);
+          if (targets) targets.push(target);
+          else byName.set(provided, [target]);
+        }
+      }
+    }
+    return byName.get(name) ?? [];
+  };
 
   // ECMAScript's ResolveExport, literally: one question's resolve set is every (module, name) it
   // has asked, never popped, and asking one again answers null; an ambiguity propagates up.
@@ -315,10 +354,9 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
     const key = `${file}\0${name}`;
     if (asked.has(key)) return null;
     asked.add(key);
-    const facts = factsOf.get(file);
     // A run that read no export facts for the module: its exported components, as themselves.
-    if (facts === undefined) return { file, name };
-    const own = facts.find((e) => e.source === undefined && e.name !== '*' && exportedAs(e) === name);
+    if (!factsOf.has(file)) return { file, name };
+    const own = ownOf.get(file)?.get(name);
     if (own) {
       const local = bindingOf(own);
       // A binding the module imports is what it reaches there; one that is no component here and
@@ -327,11 +365,12 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
       const target = imp && importTarget(imp, file);
       return imp === undefined || target === undefined ? { file, name: local } : resolveIn(target, imp.imported ?? imp.name, asked);
     }
-    const explicit = explicitOf.get(file)?.find(({ fact }) => exportedAs(fact) === name);
-    if (explicit) return resolveIn(explicit.target, explicit.fact.name, asked);
+    // An explicit re-export answers for its name, even from outside the repo (then: unresolved).
+    const explicit = explicitOf.get(file)?.get(name);
+    if (explicit) return explicit.target === undefined ? null : resolveIn(explicit.target, explicit.fact.name, asked);
     if (name === 'default') return null;
     let starred: Declared | null = null;
-    for (const { target } of starsOf.get(file) ?? []) {
+    for (const target of starTargets(file, name)) {
       const found = resolveIn(target, name, asked);
       if (found === AMBIGUOUS) return AMBIGUOUS;
       if (found === null) continue;
@@ -361,10 +400,12 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
       imports: (r.imports ?? []).map((imp) => {
         const target = importTarget(imp, r.filePath);
         const asked = imp.imported ?? imp.name;
-        // A default nothing resolves (none read for that module): attribution reads the file's one component.
+        // A default of a module the run read no export facts for: attribution reads the file's one component.
         const found = target === undefined ? undefined
-          : resolveExport(target, asked) ?? (asked === 'default' && scanOf.has(target) ? { file: target, name: 'default' } : undefined);
-        return found === undefined ? imp : { ...imp, candidates: [found.file], imported: found.name };
+          : resolveExport(target, asked) ?? (asked === 'default' && scanOf.has(target) && !factsOf.has(target) ? { file: target, name: 'default' } : undefined);
+        if (found !== undefined) return { ...imp, candidates: [found.file], imported: found.name };
+        // A module whose exports were read and give nothing for the name: no file takes its renders.
+        return target !== undefined && factsOf.has(target) ? { ...imp, candidates: [] } : imp;
       }),
     };
   });

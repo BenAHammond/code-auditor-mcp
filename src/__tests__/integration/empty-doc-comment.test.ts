@@ -66,6 +66,19 @@ describe('a doc comment that says nothing', () => {
     expect(found.find((v) => v.message.includes("function 'f'"))?.message).toContain('says nothing ("TODO: `x`")');
   }, 60_000);
 
+  it.each([
+    ['a TODO wrapped onto a second line', '/**\n * TODO: remove this once the migration\n * to the v2 client is complete.\n */', 'TODO: remove this once the migration to the v2 client is co…'],
+    ['a JSDoc @todo with text', '/** @todo implement caching */', '@todo implement caching'],
+  ])('says nothing when it is %s', async (_label, doc, shown) => {
+    const found = await docFindings('src/a.ts', `${doc}\nexport function f(): number {\n  return 1;\n}\n`, TS);
+    expect(found.find((v) => v.message.includes("function 'f'"))?.message).toContain(`says nothing (\`${shown}\`)`);
+  }, 60_000);
+
+  it('is documentation when a sentence opens with an acronym that is also a marker', async () => {
+    const found = await docFindings('src/a.ts', '/** WIP builds are skipped by the release job, so this returns early. */\nexport function f(): number {\n  return 1;\n}\n', TS);
+    expect(found.filter((v) => /function 'f' (lacks|has a doc comment that says nothing)/.test(v.message))).toEqual([]);
+  }, 60_000);
+
   it('is still missing when there is no comment', async () => {
     const found = await docFindings('src/a.ts', 'export function f(): number {\n  return 1;\n}\n', TS);
     expect(found.find((v) => v.message.includes("function 'f'"))?.message).toMatch(/^exported function 'f' lacks a documentation comment\. Add a `\/\*\* … \*\/` JSDoc block/);

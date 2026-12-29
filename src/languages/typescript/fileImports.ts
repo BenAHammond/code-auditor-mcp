@@ -128,9 +128,11 @@ function collectFileInfo(
 /** A raw tree-sitter node: the bridge AST drops the `type` keyword this walk needs. */
 type RawNode = SyntaxNode;
 
-/** The module specifier of an import/export statement's `source` string. */
+/** The module specifier of an import/export statement's `source` string, or of the string
+ *  in `import db = require('./db')`. */
 function rawSpecifier(node: RawNode): string | null {
-  const source = node.childForFieldName('source');
+  const source = node.childForFieldName('source')
+    ?? node.children.find((c) => c.type === 'import_require_clause')?.children.find((c) => c.type === 'string');
   return source ? source.text.replace(/^['"`]|['"`]$/g, '') : null;
 }
 

@@ -92,6 +92,8 @@ export function getImports(root: ASTNode, sourceCode: string): ImportInfo[] {
           specifiers: [{ name: getNodeText(id, sourceCode), isDefault: true, isNamespace: false }],
           location: node.location,
           isImportEquals: true,
+          // `import type T = require('./t')`: the anonymous `type` keyword sits on the statement.
+          ...((node.children ?? []).some((c) => c.type === 'type') ? { isTypeOnly: true } : {}),
         });
       }
       continue;

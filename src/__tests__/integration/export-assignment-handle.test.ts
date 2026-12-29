@@ -81,6 +81,14 @@ describe('an import x = require() statement', () => {
     expect(dup[0].suggestion).not.toContain('import fs,');
   }, 60_000);
 
+  it('is an import edge: two modules requiring each other are a cycle', async () => {
+    const found = await audit({
+      'src/a.ts': "import b = require('./b');\n/** The first half of the pair, doubled. */\nexport const a = 1;\n/** Reads the other half. */\nexport function readB(): unknown {\n  return b;\n}\n",
+      'src/b.ts': "import a = require('./a');\n/** The second half of the pair. */\nexport const b = 2;\n/** Reads the other half. */\nexport function readA(): unknown {\n  return a;\n}\n",
+    });
+    expect(found.filter((v) => v.rule === 'circular-dependency').map((v) => v.file)).toHaveLength(1);
+  }, 60_000);
+
   it('makes the module it requires referenced', async () => {
     const found = await audit({ 'src/d.ts': 'const value = 1;\nexport = value;\n', 'src/e.ts': "import d = require('./d');\n/** Doubles the shared value for display. */\nexport function f(): number {\n  return d * 2;\n}\n" });
     expect(found.filter((v) => v.rule === 'unreferenced-module').map((v) => v.file)).toEqual(['src/e.ts']);

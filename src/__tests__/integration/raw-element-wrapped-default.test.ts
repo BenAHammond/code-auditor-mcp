@@ -232,6 +232,31 @@ describe('raw-element through barrels that cycle, collide or wrap an imported co
     expect(found.some((v) => v.message.includes('kit/Button.tsx, rendered in 3 files'))).toBe(false);
   }, 120_000);
 
+  // A barrel's default that resolves to nothing (its import names what the module lacks) credits
+  // no component: not the barrel's one other exported component, PrimaryButton.
+  it('credits a default that resolves to nothing to no component', async () => {
+    const found = await rawElementFindings({
+      'src/kit/Base.tsx': '/** Other. */\nexport function Other() {\n  return null;\n}\n',
+      'src/kit/index.tsx': `import { Base } from './Base';\nexport default Base;\n${button('ui').replace('Button', 'PrimaryButton')}`,
+      // Named apart from every component, so only attribution could credit PrimaryButton with these renders.
+      ...Object.fromEntries([1, 2, 3].map((i) => [`src/pages/Page${i}.tsx`, `import Thing from '../kit';\n\n/** Page ${i}. */\nexport function Page${i}() {\n  return <Thing />;\n}\n`])),
+      ...RAW_BUTTONS,
+    });
+    expect(found.some((v) => v.message.includes('kit/index.tsx'))).toBe(false);
+  }, 120_000);
+
+  // An explicit re-export from a package answers for its name: an `export *` beside it does not.
+  it('leaves a name re-exported from a package to the package', async () => {
+    const found = await rawElementFindings({
+      'src/ui/Button.tsx': button('ui'),
+      'src/kit/index.ts': "export { Button } from '@mui/material';\nexport * from '../ui/Button';\n",
+      ...DOCS,
+      ...users(KIT_IMPORT),
+      ...RAW_BUTTONS,
+    });
+    expect(found.some((v) => v.message.includes('ui/Button.tsx, rendered in 3 files'))).toBe(false);
+  }, 120_000);
+
   it('treats a name two export * provide as ambiguous: it reaches neither', async () => {
     const found = await rawElementFindings({
       'src/a/Button.tsx': button('a'),
