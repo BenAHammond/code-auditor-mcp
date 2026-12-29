@@ -4204,12 +4204,13 @@ daemonCmd
 
       if (options.foreground) {
         const { runDaemonForeground } = await import('./daemon/main.js');
-        await runDaemonForeground({ projectRoot, configName: options.config, foreground: true });
+        // `daemon start` is an explicit retry: it runs even after a recent stall.
+        await runDaemonForeground({ projectRoot, configName: options.config, foreground: true, retry: true });
         return;
       }
 
       const { startDaemonDetached } = await import('./daemon/resolve.js');
-      startDaemonDetached(projectRoot, options.config);
+      startDaemonDetached(projectRoot, options.config, true);
       console.log(chalk.green('✓ Daemon started (detached).'));
       console.log(chalk.gray(`  Socket: ${socketPath}`));
       console.log(chalk.gray('  It indexes on startup — `code-audit daemon status` to watch.'));

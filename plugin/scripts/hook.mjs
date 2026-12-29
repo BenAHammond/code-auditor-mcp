@@ -404,19 +404,21 @@ export function createHook(overrides = {}) {
   }
 
   /**
-   * The project an edit is judged in: the nearest directory from the file up to
-   * CLAUDE_PROJECT_DIR holding a `.codeauditor.json` (an audit project) or a
-   * `.git` (a repository), else CLAUDE_PROJECT_DIR. A session opened on a folder
-   * of several repositories judges each edit in its own repository, never the
-   * whole folder: a daemon over all of it once ran for days. `package.json` is no
-   * boundary, so a monorepo stays one project with its root config.
+   * The project an edit is judged in. CLAUDE_PROJECT_DIR when it is a project (it
+   * holds a `.codeauditor.json` or a `.git`): a repository session is judged as a
+   * whole, its submodules and nested clones under its root config as before.
+   * When it is a plain folder of several repositories, the nearest directory from
+   * the file up holding either marker, else the folder: a daemon over a whole such
+   * folder once ran for days. `package.json` is no boundary.
    * @param {string} fileAbs - The edited file, absolute, inside CLAUDE_PROJECT_DIR.
    * @returns {string} The project root to pass as `-p`.
    */
   function projectOf(fileAbs) {
     const top = projectDirAbs();
-    for (let dir = path.dirname(fileAbs); dir === top || dir.startsWith(`${top}/`); dir = path.dirname(dir)) {
-      if (dfs.existsSync(path.join(dir, '.codeauditor.json')) || dfs.existsSync(path.join(dir, '.git'))) return dir;
+    const isProject = (dir) => dfs.existsSync(path.join(dir, '.codeauditor.json')) || dfs.existsSync(path.join(dir, '.git'));
+    if (isProject(top)) return top;
+    for (let dir = path.dirname(fileAbs); dir.startsWith(`${top}/`); dir = path.dirname(dir)) {
+      if (isProject(dir)) return dir;
     }
     return top;
   }

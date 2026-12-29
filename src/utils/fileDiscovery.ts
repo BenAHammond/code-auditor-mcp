@@ -692,15 +692,14 @@ export function isDiscoverable(
   if (DEFAULT_EXCLUDED_FILES.has(path.basename(filePath))) return false;
   if (!ALL_EXTENSIONS.includes(sourceExtensionOf(filePath))) return false;
   if (classifyExcludedDir(filePath, DEFAULT_EXCLUDED_DIRS, root)) return false;
-  // The nearest repository at or below the root governs what is disowned, as in the walk.
-  for (let dir = path.dirname(filePath); ; dir = path.dirname(dir)) {
-    if (existsSync(path.join(dir, '.git'))) {
-      const index = gitIgnoreIndexFor(dir);
-      if (index && isIgnoredByGit(path.relative(dir, filePath), index)) return false;
-      break;
-    }
-    if (dir === root || path.dirname(dir) === dir) break;
+  // The nearest repository below the root governs what is disowned, else the
+  // root's own answer (git run there applies an enclosing repo's rules), as in the walk.
+  let gitRoot = root;
+  for (let dir = path.dirname(filePath); dir !== root && dir.startsWith(`${root}${path.sep}`); dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, '.git'))) { gitRoot = dir; break; }
   }
+  const index = gitIgnoreIndexFor(gitRoot);
+  if (index && isIgnoredByGit(path.relative(gitRoot, filePath), index)) return false;
   return filterFiles([filePath], { ...options, rootDir: root }).length === 1;
 }
 

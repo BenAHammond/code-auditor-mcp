@@ -57,7 +57,8 @@ Extension Development Host.
 
 - The daemon binds a Unix socket for agents/CLI too (`code-audit daemon status`),
   so a single running daemon serves both the editor and any agent hooks.
-- The daemon exits after 5 minutes with no client contact, even mid-audit
-  (configurable via `daemon.idleTimeoutMs`); an editor reconnect restarts it. A
+- The daemon exits after 5 minutes with no client contact once its first audit
+  is done (configurable via `daemon.idleTimeoutMs`); file changes it re-audits do
+  not keep it alive, and an editor reconnect restarts it. A
   first audit still running after 15 minutes (`daemon.seedTimeoutMs`) is stopped
   and reported, naming the root to narrow with `includePaths`/`excludePaths`.

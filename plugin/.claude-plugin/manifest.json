@@ -9,7 +9,7 @@
     "scripts/hook-log-path.mjs": "06cecf0b46bf25a41c720bb4feec24c319e9800f71916e8d34375952b49847ea",
     "scripts/hook-self-audit.sh": "c5c42af0b2af17666e8c2f7a1714450383a9be3695a64351396957818f5fdd5a",
     "scripts/hook-warm.sh": "878c09a0f8bfaa3b5239161d42161f2e266ced1b65bb7cee3fc1a01c11ab5f65",
-    "scripts/hook.mjs": "af0be496b8dca797d5dc917d69fa50ca8da4ede74389014f4c00e9d90b14b5c3",
+    "scripts/hook.mjs": "a07e9d36249ea94107c074829a291b93cf809ba0cb211153b6d0020b6ec63a0e",
     "skills/code-auditor/SKILL-RULE-KINDS.md": "5e89bcdbcfda908c185f446239fba5761d075d81c95255dbd4e51f3de1ddf9cf",
     "skills/code-auditor/SKILL-SEARCH.md": "95d2df4474995bc5b18e14cc55ac55fb828024541463f109239567e2aa5ab7b0",
     "skills/code-auditor/SKILL.md": "f1c28b7fab6021620547f5c6e004f4bfc737328f2a074ed6e5155c682fff5892"

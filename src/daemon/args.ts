@@ -24,6 +24,8 @@ Options:
   --idle-timeout-ms <n>      idle timeout override (ms)
   --foreground               log state transitions to stderr
   --lsp                      also serve the LSP face over stdio
+  --retry                    start even after a recent stall (an explicit retry;
+                             an editor's or hook's start refuses until it expires)
   -h, --help                 print this help and exit
   -v, --version              print the version and exit
 `;
@@ -34,6 +36,7 @@ export interface DaemonArgs {
   idleTimeoutMs?: number;
   foreground: boolean;
   lsp: boolean;
+  retry: boolean;
   help: boolean;
   version: boolean;
 }
@@ -51,6 +54,7 @@ export function parseArgs(argv: string[], cwd: string = process.cwd()): DaemonAr
   let idleTimeoutMs: number | undefined;
   let foreground = false;
   let lsp = false;
+  let retry = false;
   let help = false;
   let version = false;
   for (let i = 0; i < argv.length; i++) {
@@ -63,7 +67,8 @@ export function parseArgs(argv: string[], cwd: string = process.cwd()): DaemonAr
     else if (a === '--idle-timeout-ms') idleTimeoutMs = Number(argv[++i]);
     else if (a === '--foreground') foreground = true;
     else if (a === '--lsp') lsp = true;
+    else if (a === '--retry') retry = true;
     else if (!a.startsWith('--')) projectRoot = a;
   }
-  return { projectRoot: path.resolve(projectRoot), configName, idleTimeoutMs, foreground, lsp, help, version };
+  return { projectRoot: path.resolve(projectRoot), configName, idleTimeoutMs, foreground, lsp, retry, help, version };
 }

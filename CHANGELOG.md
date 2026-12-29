@@ -18,11 +18,10 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 
 ### Fixed
 
-- The plugin's audit hook judges an edit in the project holding the file (the nearest `.codeauditor.json` or `.git` up to the session's folder), not the whole folder the session opened: a session on a folder of several repositories rooted the daemon at all of them.
+- When a session is opened on a plain folder of several repositories (no `.git` or `.codeauditor.json` of its own), the plugin's audit hook judges an edit in the repository holding the file instead of the whole folder, which rooted the daemon at all of them. A session on a repository is unchanged.
 - A file the daemon's watcher sees change while a re-audit is already running is queued for the next one; before, it was dropped, and the hook kept reading the file as stale and passing silently.
 - **The daemon no longer pegs the CPU indefinitely.** Three defects combined to keep a daemon at 100% CPU for days on a large root:
   - Only client contact (a hook's request, a socket or LSP connection) now resets its idle timer. File changes it watches and its own audits no longer do, so a daemon nobody asks exits at `daemon.idleTimeoutMs`, even while its tree keeps changing.
-  - The idle timeout also applies while the first audit is still running. Before, a daemon never timed out until its seed finished.
   - The first audit now has a limit, `daemon.seedTimeoutMs` (default 15 minutes). Past it the run is recorded as a stall, and hooks report it as a broken run naming the root and how to narrow it with `includePaths`/`excludePaths`. No new daemon is started into it.
   - The watcher counts only files the audit actually reads, by the same rules as discovery: build output such as `dist/`, gitignored trees and excluded globs no longer trigger re-audits.
 

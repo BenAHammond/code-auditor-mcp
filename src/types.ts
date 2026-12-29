@@ -1087,12 +1087,11 @@ true satisfies _MissingKey extends never ? true : never;
  * by config validation rather than silently ignored. A daemon is started by
  * `code-audit daemon start`, or by a hook's `changed` when none is running.
  *
- * `idleTimeoutMs` (default 5 min): the daemon exits after this much time with no
- * client contact (a hook's request, a socket or LSP connection), whatever it is
- * doing: still seeding, or re-auditing files the watcher saw change. File changes
- * and its own work are not contact, so a daemon nobody asks never outlives this.
- * Recorded decision: exit-after-inactivity beats a lingering process the user
- * forgot; the next hook or editor request starts it again.
+ * `idleTimeoutMs` (default 5 min): once its first audit has finished, the daemon
+ * exits after this much time with no client contact (a hook's request, a socket or
+ * LSP connection). File changes the watcher re-audits are not contact, so a daemon
+ * nobody asks never outlives this. Recorded decision: exit-after-inactivity beats
+ * a lingering process the user forgot; the next hook or editor request starts it.
  *
  * `seedTimeoutMs` (default 15 min): the longest the first full audit may run. A
  * seed past it is abandoned and recorded as a stall, so hooks report it (naming

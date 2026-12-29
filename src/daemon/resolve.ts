@@ -110,6 +110,21 @@ export function describeDaemonStall(stall: DaemonStall): string {
   );
 }
 
+/**
+ * Why an automatic start (an editor's language client, a hook) must not run: a
+ * recent stall, whose audit would only overrun again. An editor restarts a server
+ * that exits, so without this an overrunning seed would loop for as long as the
+ * editor is open. An explicit retry (`daemon start`) always runs.
+ * @param projectRoot - The project root the daemon serves.
+ * @param retry - Whether this start is an explicit retry.
+ * @returns The stall's report, or null to start.
+ */
+export function stallRefusal(projectRoot: string, retry: boolean): string | null {
+  if (retry) return null;
+  const stall = readDaemonStall(projectRoot);
+  return stall ? describeDaemonStall(stall) : null;
+}
+
 /** Entrypoint for the detached daemon process (mirrors `resolveJobRunnerEntrypoint`). */
 function resolveDaemonEntrypoint(): string {
   const current = fileURLToPath(import.meta.url);
@@ -179,10 +194,12 @@ export async function requestDaemonShutdown(socketPath: string): Promise<boolean
  * parent, not the other way around.
  * @param projectRoot - The project root to serve.
  * @param configName - Optional config name to pass to the daemon.
+ * @param retry - An explicit retry (`daemon start`): start even after a recent stall.
  */
-export function startDaemonDetached(projectRoot: string, configName?: string): void {
+export function startDaemonDetached(projectRoot: string, configName?: string, retry = false): void {
   const args = [resolveDaemonEntrypoint(), path.resolve(projectRoot)];
   if (configName) args.push('--config', configName);
+  if (retry) args.push('--retry');
   // Redirect stderr to a per-project log (mirrors the Spec 41 `--detach` job log,
   // which uses `['ignore', 'ignore', logFd]`). `stdio: 'ignore'` (stderr →
   // `/dev/null`) crashes the detached seed on macOS, and a silent daemon is

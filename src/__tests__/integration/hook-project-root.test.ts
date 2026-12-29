@@ -3,7 +3,8 @@
  * nearest directory up to CLAUDE_PROJECT_DIR with a `.codeauditor.json` or a
  * `.git`. A session opened on a folder of several repositories must not root the
  * daemon at the whole folder (one such daemon ran at 100% CPU for days); a file
- * under no marker, and a single-repository session, still use CLAUDE_PROJECT_DIR.
+ * under no marker still uses CLAUDE_PROJECT_DIR, and so does every edit in a
+ * session on a repository, submodules included.
  *
  * Integration suite: the real hook logic with the CLI answered by a fake `npx`.
  */
@@ -18,18 +19,18 @@ let folder: string;
 
 beforeAll(() => {
   folder = realpathSync(mkdtempSync(join(tmpdir(), 'ca-hook-root-')));
-  for (const dir of ['repo-a/.git', 'repo-a/src', 'repo-b/pkg/src', 'loose']) mkdirSync(join(folder, dir), { recursive: true });
+  for (const dir of ['repo-a/.git', 'repo-a/src', 'repo-b/pkg/src', 'loose', 'repo-a/vendor/sub/.git']) mkdirSync(join(folder, dir), { recursive: true });
   writeFileSync(join(folder, 'repo-b/pkg/.codeauditor.json'), '{"rules":[]}');
-  for (const f of ['repo-a/src/a.ts', 'repo-b/pkg/src/b.ts', 'loose/c.ts']) writeFileSync(join(folder, f), 'export const x = 1;\n');
+  for (const f of ['repo-a/src/a.ts', 'repo-b/pkg/src/b.ts', 'loose/c.ts', 'repo-a/vendor/sub/d.ts']) writeFileSync(join(folder, f), 'export const x = 1;\n');
 });
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-/** The `-p` the audit hook passes to `changed` for an edit of `rel`. */
-function projectPassedFor(rel: string): string | undefined {
+/** The `-p` the audit hook passes to `changed` for an edit of `rel`, in a session on `session`. */
+function projectPassedFor(rel: string, session = folder): string | undefined {
   const version = createHook(fakeHookDeps().deps).pluginVersion();
   const npx: FakeProgram = (args) => ({ status: 0, stdout: args.includes('--version') ? `${version}\n` : '' });
   const h = fakeHookDeps({
-    env: { CLAUDE_PROJECT_DIR: folder, XDG_CACHE_HOME: join(folder, '.no-cache') },
+    env: { CLAUDE_PROJECT_DIR: session, XDG_CACHE_HOME: join(folder, '.no-cache') },
     stdin: JSON.stringify({ tool_input: { file_path: join(folder, rel) } }),
     programs: { npx },
   });
@@ -49,5 +50,9 @@ describe('the audit hook\'s project root', () => {
 
   it('is CLAUDE_PROJECT_DIR for a file under no marker', () => {
     expect(projectPassedFor('loose/c.ts')).toBe(folder);
+  });
+
+  it('is the session\'s repository for a submodule edit, when the session is a repository', () => {
+    expect(projectPassedFor('repo-a/vendor/sub/d.ts', join(folder, 'repo-a'))).toBe(join(folder, 'repo-a'));
   });
 });

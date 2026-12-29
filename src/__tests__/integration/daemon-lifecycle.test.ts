@@ -17,8 +17,10 @@ import { setTimeout as sleep } from 'timers/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { DaemonCore, isSourcePath } from '../../daemon/core.js';
-import { readDaemonStall, describeDaemonStall } from '../../daemon/resolve.js';
+import { readDaemonStall, describeDaemonStall, stallRefusal } from '../../daemon/resolve.js';
+import { parseArgs } from '../../daemon/args.js';
 import { resolveDaemonStallPath } from '../../dataPaths.js';
+import { fakeGit, resetGit } from '../../../test/hermetic/git.js';
 
 const SRC = '/** Doubles a number. */\nexport function double(n: number): number {\n  return n * 2;\n}\n';
 
@@ -63,6 +65,10 @@ describe('daemon lifecycle', () => {
     const stall = readDaemonStall(dir) ?? expect.unreachable('no stall recorded');
     expect(stall).toMatchObject({ reason: 'seed', projectRoot: dir });
     expect(describeDaemonStall(stall)).toContain('`includePaths` or `excludePaths`');
+    // An editor or hook start refuses to seed into it (an editor restarts a server
+    // that exits, so it would loop); an explicit `daemon start` (--retry) runs.
+    expect(stallRefusal(dir, parseArgs(['--lsp', dir]).retry)).toContain('broken run');
+    expect(stallRefusal(dir, parseArgs(['--retry', dir]).retry)).toBeNull();
   }, 30_000);
 
   it('keeps a change that arrives while a re-audit runs, for the next one', async () => {
@@ -85,5 +91,14 @@ describe('daemon lifecycle', () => {
     expect(isSourcePath('/p/node_modules/x/index.js', root)).toBe(false);
     expect(isSourcePath('/p/vendor/a.ts', root, { excludePaths: ['vendor/**'] })).toBe(false);
     expect(isSourcePath('/p/src/a.ts', root, { includePaths: ['lib/**'] })).toBe(false);
+  });
+
+  // A root inside a repository (a monorepo package) has no `.git` of its own: git
+  // run at the root answers with the enclosing repository's rules, as discovery reads them.
+  it('reads .gitignore from git at a root that is inside a repository', () => {
+    fakeGit(({ args, cwd }) => (args.includes('ls-files') && cwd === '/mono/pkg' ? 'gen/\0' : undefined));
+    cleanup.push(async () => resetGit());
+    expect(isSourcePath('/mono/pkg/gen/out.ts', '/mono/pkg')).toBe(false);
+    expect(isSourcePath('/mono/pkg/src/a.ts', '/mono/pkg')).toBe(true);
   });
 });

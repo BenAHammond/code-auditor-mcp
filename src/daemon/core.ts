@@ -391,14 +391,19 @@ export class DaemonCore extends EventEmitter {
     rmSync(resolveDaemonStallPath(this.projectRoot), { force: true });
 
     this.status = 'ready';
+    // A finished seed is worth an idle window of its own, or a long one is lost the moment it ends.
+    this.markActivity();
     this.emitState();
     this.startWatcher();
   }
 
-  // No client contact for the idle timeout: exit, whatever the daemon is doing.
+  // No client contact for the idle timeout: exit. A seed still running is left to
+  // finish (or reach its SeedDeadline): abandoning it and seeding again on the next
+  // request would loop on any project whose seed outlasts the gap between edits.
   private checkIdle(): void {
     if (this.shutdownRequested) return;
     if (this.activeConnections > 0) return;
+    if (this.status !== 'ready') return;
     if (Date.now() - this.lastActivityAt < this.idleTimeoutMs) return;
     void this.shutdown('idle timeout');
   }

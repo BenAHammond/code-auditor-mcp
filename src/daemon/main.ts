@@ -29,6 +29,7 @@ import { resolveProjectConfig } from '../config/configLoader.js';
 import { PACKAGE_VERSION } from '../constants.js';
 import { parseArgs, USAGE } from './args.js';
 import { startStallWatchdog } from './stallWatchdog.js';
+import { stallRefusal } from './resolve.js';
 
 const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 /** The longest a first full audit may run before it is abandoned as a stall. */
@@ -95,6 +96,8 @@ export interface DaemonRunOptions {
   configName?: string;
   idleTimeoutMs?: number;
   seedTimeoutMs?: number;
+  /** An explicit retry (`daemon start`): start even after a recent stall. */
+  retry?: boolean;
   /** Log state transitions to stderr (foreground) instead of running silent. */
   foreground?: boolean;
   /** Serve the LSP face over stdio (Face A) in addition to the socket face. */
@@ -124,6 +127,12 @@ export async function runDaemonForeground(options: DaemonRunOptions): Promise<vo
   if (socketOwned && !lsp) {
     if (foreground) console.error('[code-auditor-daemon] already running for this project; exiting');
     process.exit(0);
+  }
+
+  const refusal = stallRefusal(projectRoot, !!options.retry);
+  if (refusal) {
+    console.error(refusal);
+    process.exit(1);
   }
 
   // Durations: CLI arg → env → config → default. No/invalid config falls through to the default.
@@ -203,6 +212,7 @@ async function main(): Promise<void> {
     idleTimeoutMs: opts.idleTimeoutMs,
     foreground: opts.foreground,
     lsp: opts.lsp,
+    retry: opts.retry,
   });
 }
 
