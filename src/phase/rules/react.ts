@@ -231,12 +231,14 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
   const declares = new Map(results.map((r) => [r.filePath, new Set(r.components.filter((c) => c.isExported).map((c) => c.name))]));
   const reexports = new Map<string, ExportSymbolFact[]>();
   // Each file's own default-exported binding (`export default Table`, `export { run as default }`):
-  // of a wrapping call's candidates, the first that is a component here, else the first.
+  // of a wrapping call's candidates, the first that is a component the file declares (exported or
+  // not: `withLoading(LinkButton, Button)` wraps the local LinkButton), else the first.
+  const components = new Map(results.map((r) => [r.filePath, new Set(r.components.map((c) => c.name))]));
   const defaults = new Map<string, string>();
   for (const e of exportSymbols) {
     if (e.source === undefined && (e.isDefault || e.exported === 'default')) {
       const candidates = e.wraps ?? [e.name];
-      defaults.set(e.file, candidates.find((c) => declares.get(e.file)?.has(c)) ?? candidates[0]);
+      defaults.set(e.file, candidates.find((c) => components.get(e.file)?.has(c)) ?? candidates[0]);
     }
     if (e.source === undefined) continue;
     const list = reexports.get(e.file);

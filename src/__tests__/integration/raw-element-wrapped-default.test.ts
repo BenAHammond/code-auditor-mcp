@@ -79,10 +79,13 @@ describe('raw-element when a file\'s default is a different component from its B
     ['an anonymous arrow', 'export default () => <a href="#" />;'],
     ['memo(() => …)', 'export default memo(() => <a href="#" />);'],
     ['forwardRef((props, ref) => …)', "import { forwardRef } from 'react';\nexport default forwardRef((props, ref) => <a href=\"#\" />);"],
+    // The wrapped component is the local LinkButton, though the exported Button is a later candidate.
+    ['withLoading(LinkButton, Button) with LinkButton local', 'declare const withLoading: any;\nexport default withLoading(LocalLink, Button);'],
+    ['withLayout(Button)(LinkButton) with LinkButton local', 'declare const withLayout: any;\nexport default withLayout(Button)(LocalLink);'],
   ])('names kit/Button.tsx when the default is %s', async (_label, defaultLine) => {
     const found = await rawElementFindings({
       'src/kit/Button.tsx': '/** The kit button. */\nexport function Button() {\n  return <button className="kit" />;\n}\n',
-      'src/ui/Button.tsx': `import { memo } from 'react';\n\n/** Unused. */\nexport function Button() {\n  return <button className="ui" />;\n}\n\n/** A link styled as a button. */\nexport function LinkButton() {\n  return <a href="#" />;\n}\n\n${defaultLine}\n`,
+      'src/ui/Button.tsx': `import { memo } from 'react';\n\n/** Unused. */\nexport function Button() {\n  return <button className="ui" />;\n}\n\n/** A link styled as a button. */\nexport function LinkButton() {\n  return <a href="#" />;\n}\n\n/** A local link, not exported. */\nfunction LocalLink() {\n  return <a href="#" />;\n}\n\n${defaultLine}\n`,
       ...Object.fromEntries([1, 2].map((i) => [`src/Kit${i}.tsx`, `import { Button } from './kit/Button';\n\n/** Kit ${i}. */\nexport function Kit${i}() {\n  return <Button />;\n}\n`])),
       ...Object.fromEntries([1, 2, 3].map((i) => [`src/Link${i}.tsx`, `import Button from './ui/Button';\n\n/** Link ${i}. */\nexport function Link${i}() {\n  return <Button />;\n}\n`])),
       ...RAW_BUTTONS,
