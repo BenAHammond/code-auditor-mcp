@@ -631,8 +631,8 @@ function renderCounts(scanResults: ComponentScanResult[]): Map<string, number> {
  */
 function attributedRenders(scanResults: ComponentScanResult[]): Map<string, Set<string>> {
   const declared = new Set(scanResults.flatMap((r) => r.components.map((c) => `${r.filePath}::${c.name}`)));
-  // A default import no binding named (unresolved, or `export default memo(Button)`) is the file's
-  // one exported component, or else the component the importer's tag names.
+  // A default import whose file's default no export fact records (unresolved, or outside a
+  // scoped run) is the file's one exported component, or else the component the importer's tag names.
   const soleExport = new Map<string, string>();
   for (const r of scanResults) {
     const exported = r.components.filter((c) => c.isExported);

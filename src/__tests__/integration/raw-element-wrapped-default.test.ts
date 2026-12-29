@@ -18,18 +18,11 @@ afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
-/** ui/Button.tsx with `defaultLine`, an unused docs/Button.tsx, five default importers and six raw buttons. */
-async function rawButtons(defaultLine: string, button: string): Promise<Violation[]> {
+/** Write `files` into a fresh project and return its raw-element findings. */
+async function rawElementFindings(files: Record<string, string>): Promise<Violation[]> {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'ca-wrapped-default-')));
   dirs.push(dir);
-  const files: Record<string, string> = {
-    'package.json': '{"name":"w","type":"module","dependencies":{"react":"*"}}\n',
-    'src/ui/Button.tsx': `import { memo, forwardRef } from 'react';\n\n/** The button. */\n${button}\n/** A group. */\nexport function ButtonGroup() {\n  return <div />;\n}\n\n${defaultLine}\n`,
-    'src/docs/Button.tsx': '/** A docs button. */\nexport function Button() {\n  return <button className="doc" />;\n}\n',
-    ...Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`src/Page${i}.tsx`, `import Button from './ui/Button';\n\n/** Page ${i}. */\nexport function Page${i}() {\n  return <Button />;\n}\n`])),
-    ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [`src/Raw${i}.tsx`, `/** Raw ${i}. */\nexport function Raw${i}() {\n  return <button type="button">${i}</button>;\n}\n`])),
-  };
-  for (const [rel, content] of Object.entries(files)) {
+  for (const [rel, content] of Object.entries({ 'package.json': '{"name":"w","type":"module","dependencies":{"react":"*"}}\n', ...files })) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), content);
   }
@@ -39,6 +32,19 @@ async function rawButtons(defaultLine: string, button: string): Promise<Violatio
   return (Object.values(report.analyzerResults) as Array<{ violations?: Violation[] }>)
     .flatMap((r) => r.violations ?? [])
     .filter((v) => v.rule === 'raw-element');
+}
+
+/** Six components rendering a raw `<button>`. */
+const RAW_BUTTONS = Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [`src/Raw${i}.tsx`, `/** Raw ${i}. */\nexport function Raw${i}() {\n  return <button type="button">${i}</button>;\n}\n`]));
+
+/** ui/Button.tsx with `defaultLine`, an unused docs/Button.tsx, five default importers and six raw buttons. */
+async function rawButtons(defaultLine: string, button: string): Promise<Violation[]> {
+  return rawElementFindings({
+    'src/ui/Button.tsx': `import { memo, forwardRef } from 'react';\n\n/** The button. */\n${button}\n/** A group. */\nexport function ButtonGroup() {\n  return <div />;\n}\n\n${defaultLine}\n`,
+    'src/docs/Button.tsx': '/** A docs button. */\nexport function Button() {\n  return <button className="doc" />;\n}\n',
+    ...Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`src/Page${i}.tsx`, `import Button from './ui/Button';\n\n/** Page ${i}. */\nexport function Page${i}() {\n  return <Button />;\n}\n`])),
+    ...RAW_BUTTONS,
+  });
 }
 
 describe('raw-element with a wrapped default export beside other components', () => {
@@ -52,5 +58,26 @@ describe('raw-element with a wrapped default export beside other components', ()
     const found = await rawButtons(defaultLine, button);
     expect(found).toHaveLength(7);
     expect(found.every((v) => v.message.includes('ui/Button.tsx, rendered in 5 files'))).toBe(true);
+  }, 120_000);
+});
+
+describe('raw-element when a file\'s default is a different component from its Button', () => {
+  // ui/Button.tsx exports an unused Button and a LinkButton; its default is LinkButton (or anonymous).
+  // Three files import that default and call it Button: those renders are not ui's Button's, so
+  // kit/Button (imported by name in two files) is the wrapper, not tied with ui's.
+  it.each([
+    ['memo(LinkButton)', 'export default memo(LinkButton);'],
+    ['an anonymous arrow', 'export default () => <a href="#" />;'],
+  ])('names kit/Button.tsx when the default is %s', async (_label, defaultLine) => {
+    const found = await rawElementFindings({
+      'src/kit/Button.tsx': '/** The kit button. */\nexport function Button() {\n  return <button className="kit" />;\n}\n',
+      'src/ui/Button.tsx': `import { memo } from 'react';\n\n/** Unused. */\nexport function Button() {\n  return <button className="ui" />;\n}\n\n/** A link styled as a button. */\nexport function LinkButton() {\n  return <a href="#" />;\n}\n\n${defaultLine}\n`,
+      ...Object.fromEntries([1, 2].map((i) => [`src/Kit${i}.tsx`, `import { Button } from './kit/Button';\n\n/** Kit ${i}. */\nexport function Kit${i}() {\n  return <Button />;\n}\n`])),
+      ...Object.fromEntries([1, 2, 3].map((i) => [`src/Link${i}.tsx`, `import Button from './ui/Button';\n\n/** Link ${i}. */\nexport function Link${i}() {\n  return <Button />;\n}\n`])),
+      ...RAW_BUTTONS,
+    });
+    // Six raw buttons and ui's unused Button's own.
+    expect(found).toHaveLength(7);
+    expect(found.every((v) => v.message.includes('kit/Button.tsx, rendered in 2 files'))).toBe(true);
   }, 120_000);
 });

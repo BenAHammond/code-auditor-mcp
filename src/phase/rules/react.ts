@@ -262,8 +262,10 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
         if (found !== undefined) return found;
       }
     }
-    // A default no binding names (`export default () => …`) is still this file's.
-    return name === 'default' && declares.has(file) ? { file, name } : undefined;
+    // A default whose binding is no component here (`*default*` for `export default () => …`)
+    // is still this file's, under that binding: no other component takes its renders. With no
+    // default seen at all it stays `default`, for attribution to read the file's one component.
+    return name === 'default' && declares.has(file) ? { file, name: local ?? name } : undefined;
   };
   return results.map((r) => ({
     ...r,

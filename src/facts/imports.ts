@@ -166,6 +166,8 @@ export type ExportSymbolFact = {
   /** The re-export source (`export … from '…'`); absent for a local export. */
   source?: string;
   isDefault: boolean;
+  // `name` of a default export is its binding: through a wrapping call the wrapped one
+  // (`export default memo(Button)` → Button), and `*default*` when none names it.
   /** The name importers use when the clause renames it (`{ Button as LegacyButton }` →
    *  LegacyButton, `{ default as Button }` → Button); absent when it is `name`. */
   exported?: string;

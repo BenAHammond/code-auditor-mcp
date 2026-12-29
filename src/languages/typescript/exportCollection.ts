@@ -4,6 +4,7 @@
  */
 
 import { getRawNode } from '../tree-sitter/rawNode.js';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { walkASTNodes } from '../astWalk.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { unquote } from '../../core/quotes.js';
@@ -34,6 +35,32 @@ function collectNodes(root: ASTNode, pred: (n: ASTNode) => boolean): ASTNode[] {
 function firstIdentifierText(node: ASTNode, adapter: LanguageAdapter, sourceCode: string): string | null {
   const id = collectNodes(node, (n) => n.type === 'identifier' || n.type === 'property_identifier')[0];
   return id ? adapter.getNodeText(id, sourceCode) : null;
+}
+
+/** The spec's name for a default export no binding names (`export default () => …`). */
+export const ANONYMOUS_DEFAULT = '*default*';
+
+/** The wrappers a default value is read through to the expression inside. */
+const TRANSPARENT = new Set(['parenthesized_expression', 'as_expression', 'satisfies_expression', 'non_null_expression']);
+
+/**
+ * The binding `export default <value>` exports: an identifier's name; through
+ * a wrapping call, the wrapped value's (`memo(Button)`, `forwardRef(function
+ * Button …)`, `connect(map)(Panel)`); a named function or class expression's
+ * name; otherwise the anonymous default.
+ */
+function defaultBinding(value: SyntaxNode): string {
+  if (value.type === 'identifier') return value.text;
+  if (TRANSPARENT.has(value.type)) return value.namedChildren[0] ? defaultBinding(value.namedChildren[0]) : ANONYMOUS_DEFAULT;
+  if (value.type === 'call_expression') {
+    const args = value.childForFieldName('arguments');
+    const first = args?.type === 'arguments' ? args.namedChildren[0] : undefined;
+    return first ? defaultBinding(first) : ANONYMOUS_DEFAULT;
+  }
+  if (['function_expression', 'function', 'generator_function', 'class'].includes(value.type)) {
+    return value.childForFieldName('name')?.text ?? ANONYMOUS_DEFAULT;
+  }
+  return ANONYMOUS_DEFAULT;
 }
 
 /**
@@ -85,13 +112,14 @@ export function collectExports(
     if (decl) {
       const name = adapter.getNodeName(decl);
       if (name) out.push({ name, source, isDefault });
+      else if (isDefault) out.push({ name: ANONYMOUS_DEFAULT, source, isDefault: true });
       continue;
     }
 
-    // `export default <identifier>` (no declaration).
+    // `export default <expression>` (no declaration).
     if (isDefault) {
-      const value = children.find((c) => c.type === 'identifier');
-      if (value) out.push({ name: adapter.getNodeText(value, sourceCode), source, isDefault: true });
+      const value = getRawNode(stmt)?.childForFieldName?.('value');
+      if (value) out.push({ name: defaultBinding(value), source, isDefault: true });
     }
 
     // `export * from '…'`.
