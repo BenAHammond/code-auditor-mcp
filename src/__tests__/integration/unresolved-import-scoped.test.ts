@@ -139,6 +139,8 @@ describe('unresolved-import on a scoped run resolves against the repository, not
       ['export { q as runQuery };', "import { runQuery } from '../db.js';", 'runQuery'],
       ['export { q as default };', "import query from '../db.js';", 'query'],
       ['export default q;', "import query from '../db.js';", 'query'],
+      // A default named like the renamed export does not shadow it.
+      ['const r = 1;\nexport default r;\nexport { q as r };', "import { r } from '../db.js';", 'r'],
     ];
     for (const [exportLine, importLine, local] of forms) {
       const user = `${importLine}\nexport function f(id: string) {\n  return ${local}('SELECT * FROM t WHERE id=' + id);\n}\n`;
@@ -146,6 +148,15 @@ describe('unresolved-import on a scoped run resolves against the repository, not
       const evidence = fact.files.find((f) => f.file === ANALYSIS)?.provenance.find((p) => p.identifier === local);
       expect({ exportLine, sqlParams: evidence?.sqlParams, data: evidence?.callResultIsData }).toEqual({ exportLine, sqlParams: [0], data: true });
     }
+  });
+
+  it('a default export wrapping a handle in a call is not the handle (`export default createCache(db)`)', () => {
+    // The within-file policy: a call's result is not its argument's provenance; the export boundary agrees.
+    const lib = "import Database from 'better-sqlite3';\nconst db = new Database(':memory:');\nfunction createCache<T>(src: T) {\n  return new Map<string, T>();\n}\nexport default createCache(db);\n";
+    const user = "import cache from '../db.js';\nexport function get(k: string) {\n  return cache.get(k);\n}\n";
+    const { fact } = provenance([parsed(ANALYSIS, user), parsed(DB, lib)], false);
+    const names = fact.files.find((f) => f.file === ANALYSIS)?.provenance.map((p) => p.identifier) ?? [];
+    expect(names).not.toContain('cache');
   });
 
   it('the call-site reason names the in-repo target instead of "names no module in this tree"', () => {

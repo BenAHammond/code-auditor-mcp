@@ -85,10 +85,15 @@ export function tsGuardSurface(
     return facts;
   };
 
+  /** Whether a module exports `f` as `name`: `default` is the default fact; a named
+   *  lookup never takes it (`export default assertTable` beside `export { assertTable }`). */
+  const exportsAs = (f: ExportSymbolFact, name: string): boolean =>
+    name === 'default' ? f.isDefault || f.exported === 'default' : !f.isDefault && (f.exported ?? f.name) === name;
+
   const validates = (file: string, exportName: string, position: number, depth: number): boolean => {
     const facts = exportsOf(file);
     // Importers ask by the exported name (`export { check as validateId }`); `validates` is the local binding's.
-    const own = facts.find((f) => (f.exported ?? f.name) === exportName && !f.source);
+    const own = facts.find((f) => !f.source && exportsAs(f, exportName));
     if (own) return own.validates?.includes(position) ?? false;
     if (depth >= MAX_REEXPORT_DEPTH) return false;
     // `export { x } from './y'`, `export { x as y } from './z'` or `export * from './y'`: follow to its module, by the name it uses there.

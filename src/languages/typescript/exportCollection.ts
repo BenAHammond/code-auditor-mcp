@@ -43,24 +43,44 @@ export const ANONYMOUS_DEFAULT = '*default*';
 /** The wrappers a default value is read through to the expression inside. */
 const TRANSPARENT = new Set(['parenthesized_expression', 'as_expression', 'satisfies_expression', 'non_null_expression']);
 
+/** Function and class expressions, whose own name (if any) is their binding. */
+const FUNCTION_LIKE = new Set(['function_expression', 'function', 'generator_function', 'arrow_function', 'class']);
+
 /**
- * The binding `export default <value>` exports: an identifier's name; through
- * a wrapping call, the wrapped value's (`memo(Button)`, `forwardRef(function
- * Button …)`, `connect(map)(Panel)`); a named function or class expression's
- * name; otherwise the anonymous default.
+ * What `export default <value>` binds, for every consumer: an identifier's
+ * name, a named function or class expression's name, `*default*` for an
+ * anonymous one. Any other expression (a call, `new`, an assignment) binds
+ * nothing a consumer can name: `name` is undefined, and a call may still
+ * record the binding it `wraps`, which only a renderer reads.
  */
-function defaultBinding(value: SyntaxNode): string {
-  if (value.type === 'identifier') return value.text;
-  if (TRANSPARENT.has(value.type)) return value.namedChildren[0] ? defaultBinding(value.namedChildren[0]) : ANONYMOUS_DEFAULT;
+function defaultBinding(value: SyntaxNode): { name?: string; wraps?: string } {
+  if (TRANSPARENT.has(value.type)) return value.namedChildren[0] ? defaultBinding(value.namedChildren[0]) : {};
+  if (value.type === 'identifier') return { name: value.text };
+  if (FUNCTION_LIKE.has(value.type)) return { name: value.childForFieldName('name')?.text ?? ANONYMOUS_DEFAULT };
   if (value.type === 'call_expression') {
-    const args = value.childForFieldName('arguments');
-    const first = args?.type === 'arguments' ? args.namedChildren[0] : undefined;
-    return first ? defaultBinding(first) : ANONYMOUS_DEFAULT;
+    const wraps = wrappedBinding(value);
+    return wraps === undefined ? {} : { wraps };
   }
-  if (['function_expression', 'function', 'generator_function', 'class'].includes(value.type)) {
-    return value.childForFieldName('name')?.text ?? ANONYMOUS_DEFAULT;
-  }
-  return ANONYMOUS_DEFAULT;
+  return {};
+}
+
+/**
+ * The binding a wrapping call wraps: its first argument's (`memo(Button)`,
+ * `forwardRef(function Button …)`), else its callee call's (`styled(Button)\`…\``,
+ * `styled(Button)({ … })`); `connect(map)(Panel)` wraps Panel.
+ */
+function wrappedBinding(call: SyntaxNode): string | undefined {
+  const args = call.childForFieldName('arguments');
+  let first = args?.type === 'arguments' ? args.namedChildren[0] : undefined;
+  while (first && TRANSPARENT.has(first.type)) first = first.namedChildren[0];
+  const fromArg = !first ? undefined
+    : first.type === 'identifier' ? first.text
+    : FUNCTION_LIKE.has(first.type) ? first.childForFieldName('name')?.text
+    : first.type === 'call_expression' ? wrappedBinding(first)
+    : undefined;
+  if (fromArg !== undefined) return fromArg;
+  const callee = call.childForFieldName('function');
+  return callee?.type === 'call_expression' ? wrappedBinding(callee) : undefined;
 }
 
 /**
@@ -82,8 +102,8 @@ export function collectExports(
   ast: AST,
   adapter: LanguageAdapter,
   sourceCode: string,
-): Array<{ name: string; source?: string; isDefault: boolean; exported?: string }> {
-  const out: Array<{ name: string; source?: string; isDefault: boolean; exported?: string }> = [];
+): Array<{ name: string; source?: string; isDefault: boolean; exported?: string; wraps?: string }> {
+  const out: Array<{ name: string; source?: string; isDefault: boolean; exported?: string; wraps?: string }> = [];
   const stmts = adapter.findNodes(ast, { type: 'export_statement' });
 
   for (const stmt of stmts) {
@@ -119,7 +139,9 @@ export function collectExports(
     // `export default <expression>` (no declaration).
     if (isDefault) {
       const value = getRawNode(stmt)?.childForFieldName?.('value');
-      if (value) out.push({ name: defaultBinding(value), source, isDefault: true });
+      const binding = value ? defaultBinding(value) : {};
+      if (binding.name !== undefined) out.push({ name: binding.name, source, isDefault: true });
+      else if (binding.wraps !== undefined) out.push({ name: ANONYMOUS_DEFAULT, source, isDefault: true, wraps: binding.wraps });
     }
 
     // `export * from '…'`.

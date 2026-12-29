@@ -166,11 +166,15 @@ export type ExportSymbolFact = {
   /** The re-export source (`export … from '…'`); absent for a local export. */
   source?: string;
   isDefault: boolean;
-  // `name` of a default export is its binding: through a wrapping call the wrapped one
-  // (`export default memo(Button)` → Button), and `*default*` when none names it.
+  // `name` of a default export is its binding: an identifier or a named function or class
+  // expression; `*default*` when nothing names it (an anonymous function, or a wrapping call).
   /** The name importers use when the clause renames it (`{ Button as LegacyButton }` →
    *  LegacyButton, `{ default as Button }` → Button); absent when it is `name`. */
   exported?: string;
+  /** For a default export that is a wrapping call, the binding it wraps (`memo(Button)`,
+   *  `styled(Button)\`…\``, `connect(map)(Panel)` → Panel): what a renderer of the default
+   *  renders. Only a renderer reads it; `name` stays `*default*`. */
+  wraps?: string;
   /** For a function the file declares and exports under its own name: the
    *  argument positions it throws for unless they are identifier text
    *  (`validatedPositions`). A SQL site in another file that passes a value

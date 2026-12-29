@@ -208,7 +208,8 @@ function exportedProvenancedNames(
 /** The local binding a module exports as `name`: `export { q as runQuery }` exports
  *  runQuery as q; `export default q` and `export { q as default }` export default as q. */
 function localBinding(exports: readonly ExportSymbolFact[], name: string): string {
-  const ex = exports.find((e) => !e.source && e.name !== '*' && ((e.exported ?? e.name) === name || (name === 'default' && e.isDefault)));
+  const ex = exports.find((e) => !e.source && e.name !== '*'
+    && (name === 'default' ? e.isDefault || e.exported === 'default' : !e.isDefault && (e.exported ?? e.name) === name));
   return ex?.name ?? name;
 }
 

@@ -45,6 +45,26 @@ function checkIdent(c: string): void {
 export { checkIdent as assertColumn };
 `;
 
+/** checkTable exported as the default first and by name after; `wrapTable` likewise through a wrapping default. */
+const DEFAULT_FIRST = `/** Throws unless the name is an identifier. */
+function checkTable(t: string): void {
+  if (!/^[a-z_]+$/.test(t)) throw new Error(t);
+}
+
+export default checkTable;
+export { checkTable };
+`;
+
+const WRAPPED_FIRST = `/** Throws unless the name is an identifier. */
+function wrapTable(t: string): void {
+  if (!/^[a-z_]+$/.test(t)) throw new Error(t);
+}
+
+const wrap = <T,>(f: T): T => f;
+export default wrap(wrapTable);
+export { wrapTable };
+`;
+
 const REEXPORT = `export { assertTable } from './guards';\nexport { assertTable as assertName } from './guards';\n`;
 
 const REGISTRY = `const TABLES: Record<string, { ttl: number }> = {
@@ -69,6 +89,8 @@ import { assertTable, ensureTable } from './guards';
 import * as g from './guards';
 import { assertTable as viaReexport, assertName } from './reexport';
 import { assertColumn } from './guards';
+import { checkTable } from './defaultFirst';
+import { wrapTable } from './wrappedFirst';
 import { assertRegistered } from './registry';
 
 const pool = await mysql.createPool({ host: 'localhost', user: 'u', password: 'p', database: 'd' });
@@ -100,6 +122,18 @@ export async function purgeRenamed(table: string) {
 /** The same validator, through a module that re-exports it under another name. */
 export async function purgeRenamedReexport(table: string) {
   assertName(table);
+  await pool.query('DELETE FROM ' + table);
+}
+
+/** A validator its module also exports as the default, before the named export. */
+export async function purgeDefaultFirst(table: string) {
+  checkTable(table);
+  await pool.query('DELETE FROM ' + table);
+}
+
+/** A validator its module also exports wrapped as the default, before the named export. */
+export async function purgeWrappedFirst(table: string) {
+  wrapTable(table);
   await pool.query('DELETE FROM ' + table);
 }
 
@@ -145,6 +179,8 @@ describe('SQL values checked by an imported validator', () => {
     writeFileSync(path.join(proj, 'package.json'), JSON.stringify({ name: 'p', type: 'module', dependencies: { mysql2: '*' } }));
     writeFileSync(path.join(proj, 'src/guards.ts'), GUARDS);
     writeFileSync(path.join(proj, 'src/reexport.ts'), REEXPORT);
+    writeFileSync(path.join(proj, 'src/defaultFirst.ts'), DEFAULT_FIRST);
+    writeFileSync(path.join(proj, 'src/wrappedFirst.ts'), WRAPPED_FIRST);
     writeFileSync(path.join(proj, 'src/registry.ts'), REGISTRY);
     writeFileSync(path.join(proj, 'src/repo.ts'), REPO);
     const out = path.join(dir, 'full');
@@ -188,6 +224,14 @@ describe('SQL values checked by an imported validator', () => {
 
   it('through a module that re-exports it under another name (`export { assertTable as assertName } from`)', () => {
     expect(rulesFor(full, 'purgeRenamedReexport')).toEqual([]);
+  });
+
+  it('a validator its module exports as the default before the named export (`export default checkTable; export { checkTable }`)', () => {
+    expect(rulesFor(full, 'purgeDefaultFirst')).toEqual([]);
+  });
+
+  it('a validator its module exports wrapped as the default before the named export', () => {
+    expect(rulesFor(full, 'purgeWrappedFirst')).toEqual([]);
   });
 
   it('an imported check against a registry of constant names clears both', () => {

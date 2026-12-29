@@ -38,11 +38,11 @@ async function rawElementFindings(files: Record<string, string>): Promise<Violat
 const RAW_BUTTONS = Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [`src/Raw${i}.tsx`, `/** Raw ${i}. */\nexport function Raw${i}() {\n  return <button type="button">${i}</button>;\n}\n`]));
 
 /** ui/Button.tsx with `defaultLine`, an unused docs/Button.tsx, five default importers and six raw buttons. */
-async function rawButtons(defaultLine: string, button: string): Promise<Violation[]> {
+async function rawButtons(defaultLine: string, button: string, local = 'Button'): Promise<Violation[]> {
   return rawElementFindings({
     'src/ui/Button.tsx': `import { memo, forwardRef } from 'react';\n\n/** The button. */\n${button}\n/** A group. */\nexport function ButtonGroup() {\n  return <div />;\n}\n\n${defaultLine}\n`,
     'src/docs/Button.tsx': '/** A docs button. */\nexport function Button() {\n  return <button className="doc" />;\n}\n',
-    ...Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`src/Page${i}.tsx`, `import Button from './ui/Button';\n\n/** Page ${i}. */\nexport function Page${i}() {\n  return <Button />;\n}\n`])),
+    ...Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`src/Page${i}.tsx`, `import ${local} from './ui/Button';\n\n/** Page ${i}. */\nexport function Page${i}() {\n  return <${local} />;\n}\n`])),
     ...RAW_BUTTONS,
   });
 }
@@ -53,9 +53,15 @@ describe('raw-element with a wrapped default export beside other components', ()
     ['memo', 'export default memo(Button);', BUTTON],
     ['an HOC', 'export default withTheme(Button);\n\nfunction withTheme<T>(c: T): T {\n  return c;\n}', BUTTON],
     ['forwardRef(function Button …)', 'export default forwardRef(function Button() {\n  return <button className="ui" />;\n});', ''],
-  ])('names ui/Button.tsx through %s', async (_label, defaultLine, button) => {
+    // styled-components and emotion wrap through the callee call (the template or the style object is the
+    // outer argument); the importers call it StyledButton, so only the recorded binding can name Button.
+    ['styled(Button)`…`', 'declare const styled: any;\nexport default styled(Button)`color: red;`;', BUTTON, 'StyledButton'],
+    ['styled(Button)({ … })', "declare const styled: any;\nexport default styled(Button)({ color: 'red' });", BUTTON, 'StyledButton'],
+    // A default no binding names at all: the tag decides, as before.
+    ['new Store(Button)', 'declare const Store: any;\nexport default new Store(Button);', BUTTON],
+  ])('names ui/Button.tsx through %s', async (_label, defaultLine, button, local?: string) => {
     // Six raw buttons and the unused docs Button's own.
-    const found = await rawButtons(defaultLine, button);
+    const found = await rawButtons(defaultLine, button, local);
     expect(found).toHaveLength(7);
     expect(found.every((v) => v.message.includes('ui/Button.tsx, rendered in 5 files'))).toBe(true);
   }, 120_000);

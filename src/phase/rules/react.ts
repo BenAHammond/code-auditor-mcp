@@ -233,7 +233,8 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
   // Each file's own default-exported binding (`export default Table`, `export { run as default }`).
   const defaults = new Map<string, string>();
   for (const e of exportSymbols) {
-    if (e.source === undefined && (e.isDefault || e.exported === 'default')) defaults.set(e.file, e.name);
+    // A wrapped default (`export default memo(Button)`) renders what it wraps.
+    if (e.source === undefined && (e.isDefault || e.exported === 'default')) defaults.set(e.file, e.wraps ?? e.name);
     if (e.source === undefined) continue;
     const list = reexports.get(e.file);
     if (list) list.push(e);
