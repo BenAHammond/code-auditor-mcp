@@ -90,6 +90,7 @@ import { logMcpDebug, logMcpInfo, mcpDebugStderr, mcpTraceStderr } from './mcpDi
 import { resolveAuditTarget, formatMcpToolErrorPayload, assertAuditRan } from './mcpToolErrors.js';
 import { ToolRegistry, type ActionDefinition, type ToolParameter } from './tool-registry.js';
 import { initParsers } from './languages/index.js';
+import { deepSyncReport } from './codeIndex/syncReport.js';
 import { storedAuditSettings } from './mcp-tools/storedAuditSettings.js';
 
 // ── Console / logging setup ──────────────────────────────────────────────────
@@ -727,35 +728,11 @@ function registerIndexTool(registry: ToolRegistry): void {
               };
             }
             // Directory — deep sync from the specified path
-            const syncResult = await db.deepSync(resolved);
-            const dirResult: any = {
-              mode: 'sync',
-              success: true,
-              path: resolved,
-              syncedFiles: syncResult.syncedFiles,
-              addedFunctions: syncResult.addedFunctions,
-              updatedFunctions: syncResult.updatedFunctions,
-              removedFunctions: syncResult.removedFunctions,
-              errors: syncResult.errors,
-              message: `Synced ${syncResult.syncedFiles} files: ${syncResult.addedFunctions} added, ${syncResult.updatedFunctions} updated, ${syncResult.removedFunctions} removed`,
-            };
-            return dirResult;
+            return deepSyncReport(await db.deepSync(resolved), resolved);
           }
 
           // No path provided — deep sync from cwd
-          const syncResult = await db.deepSync(root);
-          const result: any = {
-            mode: 'sync',
-            success: true,
-            syncedFiles: syncResult.syncedFiles,
-            addedFunctions: syncResult.addedFunctions,
-            updatedFunctions: syncResult.updatedFunctions,
-            removedFunctions: syncResult.removedFunctions,
-            errors: syncResult.errors,
-            message: `Synced ${syncResult.syncedFiles} files: ${syncResult.addedFunctions} added, ${syncResult.updatedFunctions} updated, ${syncResult.removedFunctions} removed`,
-          };
-
-          return result;
+          return deepSyncReport(await db.deepSync(root));
         },
       },
       {

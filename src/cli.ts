@@ -1955,25 +1955,18 @@ indexCmd
         result = await db.synchronizeFile(targetPath);
         result = { mode: 'sync', success: true, path: targetPath, ...(result || { message: 'File not found' }) };
       } else {
-        const syncResult = await db.deepSync(targetPath);
-        result = {
-          mode: 'sync',
-          success: true,
-          syncedFiles: syncResult.syncedFiles,
-          addedFunctions: syncResult.addedFunctions,
-          updatedFunctions: syncResult.updatedFunctions,
-          removedFunctions: syncResult.removedFunctions,
-          errors: syncResult.errors,
-          message: `Synced ${syncResult.syncedFiles} files: ${syncResult.addedFunctions} added, ${syncResult.updatedFunctions} updated, ${syncResult.removedFunctions} removed`,
-        };
+        const { deepSyncReport } = await import('./codeIndex/syncReport.js');
+        result = deepSyncReport(await db.deepSync(targetPath));
       }
 
       if (options.json) {
         process.stdout.write(JSON.stringify(result, null, 2) + '\n');
       } else {
-        console.log(chalk.green(result.success ? '✓ Index sync complete' : '✗ Index sync failed'));
+        console.log(result.success ? chalk.green('✓ Index sync complete') : chalk.red('✗ Index sync failed'));
         if (result.message) console.log(chalk.gray(result.message));
       }
+      // Files missing from the index: a broken run, not a pass.
+      if (!result.success) process.exit(1);
     } catch (error) {
       console.error(chalk.red('Error:'), error);
       process.exit(1);

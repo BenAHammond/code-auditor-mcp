@@ -179,44 +179,13 @@ export class SearchIndex {
       sql += ` AND (${clause})`;
     }
 
-    // Ordering
+    // Ordering. No LIMIT here: excluded terms and the filters SQL does not
+    // compile are applied below, and a page cut before them came back short (or
+    // empty while later rows matched) with a total that counted rows they drop.
+    // Filter, count what survives, then page.
     sql += ` ORDER BY ${compiled.orderBy}`;
 
-    // Limit/offset
-    sql += ` LIMIT ${compiled.limit} OFFSET ${compiled.offset}`;
-
     const rows = this.db.prepare(sql).all(params) as any[];
-
-    // Get total count (without limit)
-    let totalCount = rows.length;
-    try {
-      let countSql: string;
-      let countAfterFrom = '';
-      for (const join of compiled.joinClauses) {
-        countAfterFrom += ` ${join}`;
-      }
-      if (compiled.ftsMatch) {
-        countSql = `SELECT COUNT(*) as cnt FROM functions f
-          JOIN functions_fts ON functions_fts.rowid = f.id${countAfterFrom}
-          WHERE functions_fts MATCH @_ftsMatch`;
-      } else {
-        countSql = `SELECT COUNT(*) as cnt FROM functions f${countAfterFrom} WHERE 1=1`;
-      }
-      for (const clause of compiled.whereClauses) {
-        countSql += ` AND (${clause})`;
-      }
-      const countParams = { ...params };
-      delete countParams['_ftsMatch'];
-      if (compiled.ftsMatch) {
-        countParams['_ftsMatch'] = compiled.ftsMatch;
-      }
-      const countResult = this.db.prepare(countSql).get(countParams) as any;
-      totalCount = countResult?.cnt ?? rows.length;
-    } catch {
-      // Fall back to results length
-    }
-
-    // Convert rows to FunctionDocument, applying excluded terms
     let docs = rows.map((r: any) => this.rowToFunctionDoc(r));
 
     if (parsedQuery.excludedTerms.length > 0) {
@@ -226,6 +195,9 @@ export class SearchIndex {
     // Apply in-memory filters (for filters not handled by compileToSQL)
     const combinedFilters = this.mergeFilters(options.filters, parsedQuery.filters);
     docs = this.applyFilters(docs, combinedFilters);
+
+    const totalCount = docs.length;
+    docs = docs.slice(compiled.offset, compiled.offset + compiled.limit);
 
     const functions = docs.map(doc => ({
       ...doc,

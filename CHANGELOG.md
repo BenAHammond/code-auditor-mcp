@@ -18,6 +18,9 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 
 ### Fixed
 
+- Search applies excluded terms (`-word`) and a call's `filters` before it pages. They ran after LIMIT/OFFSET, so a page came back short or empty while later functions matched, and `totalCount` counted functions they drop.
+- A directory `index sync` (CLI and MCP) in which files failed to parse answers `success: false`, its message counts the files missing from the index, and the CLI exits 1. It answered `success: true`, "Synced N files".
+
 - MCP `audit run`, `audit health`, `audit start` and the shared audit tool refuse a run that did not complete: when the pipeline threw, or `.codeauditor.json` holds an invalid rule, they now answer with a tool error naming the cause. Before, they answered `success` with the partial findings and a health score; the CLI already exits 1 for both.
 - An analyzer setting of the wrong kind (`"30"` where a number belongs, a string where a list of patterns belongs) is refused by `.codeauditor.json` loading, `analyzerConfigs` on a call and MCP `config set`, naming the key, the kind it takes and its default. Before, it was stored and then silently replaced by the default, or crashed the analyzer.
 
