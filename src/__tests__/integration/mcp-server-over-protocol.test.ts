@@ -123,6 +123,31 @@ describe('the MCP server over the protocol', () => {
     expect(again.body.skipped).toBe(scoped.body.created + all.body.created);
   }, 120_000);
 
+  // A file path audits that file alone, from its project's root so the project's config applies;
+  // taken as the project root itself it would discover no files and report a clean empty run.
+  /** Audit one file through `action` and parse the reply. */
+  async function auditFile(action: 'run' | 'health'): Promise<{
+    summary?: { totalFiles: number };
+    metrics?: { filesAnalyzed: number };
+    violations?: Record<string, { violations?: Array<{ file: string; rule?: string }> }>;
+  }> {
+    const res = (await client.callTool({ name: 'audit', arguments: { action, path: join(project, 'src/bad.ts'), indexFunctions: false, generateCodeMap: false } })) as ToolResult;
+    expect(res.isError).toBeFalsy();
+    return JSON.parse(res.content[0].text);
+  }
+
+  it('audit run of one file audits that file alone, under the project config', async () => {
+    const body = await auditFile('run');
+    expect(body.summary?.totalFiles).toBe(1);
+    const found = Object.values(body.violations ?? {}).flatMap((a) => a.violations ?? []);
+    // The project's .codeauditor.json applies: the file is audited from the project root.
+    expect(found.filter((v) => v.rule === 'no-lodash').map((v) => v.file.replace(/.*\/src\//, 'src/'))).toEqual(['src/bad.ts']);
+  });
+
+  it('audit health of one file audits that file alone', async () => {
+    expect((await auditFile('health')).metrics?.filesAnalyzed).toBe(1);
+  });
+
   it('the guide\'s recommended config steps are accepted by the config tool', async () => {
     const { body } = await call('guide', { action: 'get' });
     const steps = Object.values(body.workflows ?? {})

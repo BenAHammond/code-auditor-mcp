@@ -87,7 +87,7 @@ import { getAuditJobStatus, getAuditResultsPage, getAuditResultsAsSarif, startAu
 import { CodeIndexDB } from './codeIndexDB.js';
 import { errorMessage } from './utils/errorMessage.js';
 import { logMcpDebug, logMcpInfo, mcpDebugStderr, mcpTraceStderr } from './mcpDiagnostics.js';
-import { assertAuditPathExists, formatMcpToolErrorPayload } from './mcpToolErrors.js';
+import { resolveAuditTarget, formatMcpToolErrorPayload } from './mcpToolErrors.js';
 import { ToolRegistry, type ActionDefinition, type ToolParameter } from './tool-registry.js';
 import { initParsers } from './languages/index.js';
 import { storedAuditSettings } from './mcp-tools/storedAuditSettings.js';
@@ -297,8 +297,7 @@ const auditActions: ActionDefinition[] = [
     ],
     handler: async (args, signal) => {
       return withAbortSignal(signal, 'audit.run', async () => {
-        const auditPath = path.resolve((args.path as string) || process.cwd());
-        await assertAuditPathExists(auditPath);
+        const { projectRoot: auditPath, includePaths } = await resolveAuditTarget(args.path as string | undefined);
         const minSeverity = ((args.minSeverity as string) || 'high') as Severity;
         const indexFunctions = (args.indexFunctions as boolean) !== false;
 
@@ -314,6 +313,7 @@ const auditActions: ActionDefinition[] = [
           minSeverity,
           verbose: false,
           indexFunctions,
+          ...(includePaths && { includePaths }),
           scope: scope !== 'all' ? (scope as AuditScope) : undefined,
           ...settings,
         }).run();
@@ -508,8 +508,7 @@ const auditActions: ActionDefinition[] = [
       },
     ],
     handler: async (args) => {
-      const auditPath = path.resolve((args.path as string) || process.cwd());
-      await assertAuditPathExists(auditPath);
+      const { projectRoot: auditPath, includePaths } = await resolveAuditTarget(args.path as string | undefined);
       const configMin = await loadMinHealthScore(auditPath);
       const threshold = resolveHealthThreshold(args, configMin);
       const indexFunctions = (args.indexFunctions as boolean) !== false;
@@ -520,6 +519,7 @@ const auditActions: ActionDefinition[] = [
         minSeverity: 'high' as Severity,
         verbose: false,
         indexFunctions,
+        ...(includePaths && { includePaths }),
         ...(await storedAuditSettings(auditPath, args)),
         progressCallback: (p) => {
           if (

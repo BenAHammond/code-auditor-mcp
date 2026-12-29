@@ -13,8 +13,7 @@ import { CodeIndexDB } from './codeIndexDB.js';
 import { errorMessage } from './utils/errorMessage.js';
 import { buildDiscoveryQueries, normalizeDialect } from './mcp-tools/discoveryQueries.js';
 
-import path from 'node:path';
-import { assertAuditPathExists } from './mcpToolErrors.js';
+import { resolveAuditTarget } from './mcpToolErrors.js';
 import { storedAuditSettings } from './mcp-tools/storedAuditSettings.js';
 import { indexAuditFunctions, auditCodeMap } from './mcpAuditIndexing.js';
 
@@ -410,19 +409,15 @@ export class ToolHandlers {
    * @returns The audit summary, violations, and optional indexing/code-map results.
    */
   static async handleAudit(args: any): Promise<any> {
-    const auditPath = path.resolve((args.path as string) || process.cwd());
     const indexFunctions = (args.indexFunctions as boolean) !== false; // Default true
     const generateCodeMap = (args.generateCodeMap as boolean) !== false; // Default true
-    
-    const { isFile } = await assertAuditPathExists(auditPath);
-    
-    const projectRoot = isFile ? path.dirname(auditPath) : auditPath;
+    const { projectRoot, includePaths } = await resolveAuditTarget(args.path as string | undefined);
     const options: AuditRunnerOptions = {
       projectRoot,
       minSeverity: ((args.minSeverity as string) || 'high') as Severity,
       verbose: false,
       indexFunctions,
-      ...(isFile && { includePaths: [auditPath] }),
+      ...(includePaths && { includePaths }),
       ...(await storedAuditSettings(projectRoot, args)),
     };
 

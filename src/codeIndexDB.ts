@@ -175,7 +175,7 @@ export class CodeIndexDB {
    *
    * @param dbPath - Optional explicit database file path.
    * @param projectRoot - The project root the store is scoped to.
-   * @returns The singleton index instance.
+   * @returns The open index for that database file.
    */
   static getInstance(dbPath?: string, projectRoot?: string): CodeIndexDB {
     let resolved: string;

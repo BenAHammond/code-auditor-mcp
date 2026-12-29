@@ -10,7 +10,7 @@ import type {
 } from './types.js';
 import type { SqliteDatabase } from './sqlite/types.js';
 import { CodeIndexDB } from './codeIndexDB.js';
-import { assertAuditPathExists, ContextualError } from './mcpToolErrors.js';
+import { resolveAuditTarget, ContextualError } from './mcpToolErrors.js';
 import { assertCallAnalyzerConfigs } from './config/configLoader.js';
 import { createAuditJob, getAuditJob, patchAuditJob, setAuditJobProgress } from './services/auditJobService.js';
 import {
@@ -222,9 +222,7 @@ export async function startAuditJob(args: any, defaults: StartAuditDefaults): Pr
   status: 'queued';
   path: string;
 }> {
-  const auditPath = path.resolve((args.path as string) || process.cwd());
-  const { isFile } = await assertAuditPathExists(auditPath);
-  const projectRoot = isFile ? path.dirname(auditPath) : auditPath;
+  const { auditPath, projectRoot } = await resolveAuditTarget(args.path as string | undefined);
   // Refused at the call, not as a failed job the caller has to poll for.
   assertCallAnalyzerConfigs(args.analyzerConfigs);
 
@@ -283,9 +281,7 @@ export async function runAuditJob(jobId: string, args: any, defaults: StartAudit
   const getJobDb = (): SqliteDatabase => db!.rawDb;
 
   try {
-    const auditPath = path.resolve((args.path as string) || process.cwd());
-    const { isFile } = await assertAuditPathExists(auditPath);
-    const projectRoot = isFile ? path.dirname(auditPath) : auditPath;
+    const { projectRoot, includePaths } = await resolveAuditTarget(args.path as string | undefined);
 
     // Open the per-project DB so a detached child resolves the same DB as the
     // parent, not the child's cwd.
@@ -330,7 +326,7 @@ export async function runAuditJob(jobId: string, args: any, defaults: StartAudit
       verbose: false,
       indexFunctions,
       abortSignal: ac.signal,
-      ...(isFile && { includePaths: [auditPath] }),
+      ...(includePaths && { includePaths }),
       ...(await storedAuditSettings(projectRoot, args)),
       ...(args.scope && args.scope !== 'all' && { scope: args.scope as AuditScope }),
       progressCallback: (p) => {
@@ -374,7 +370,7 @@ export async function runAuditJob(jobId: string, args: any, defaults: StartAudit
 
     let codeMapResult: any = null;
     if (generateCodeMap && indexingResult && indexingResult.success) {
-      codeMapResult = await generateJobCodeMap(auditResult, isFile, auditPath, ac.signal);
+      codeMapResult = await generateJobCodeMap(auditResult, projectRoot, ac.signal);
     }
 
     const projectRootForStore = projectRoot;
@@ -468,8 +464,7 @@ async function indexJobFunctions(
  */
 async function generateJobCodeMap(
   auditResult: AuditResult,
-  isFile: boolean,
-  auditPath: string,
+  projectRoot: string,
   signal: AbortSignal,
 ): Promise<any> {
   if (signal.aborted) {
@@ -477,7 +472,7 @@ async function generateJobCodeMap(
       ? signal.reason
       : new Error(String(signal.reason || 'Audit job was cancelled before code map generation'));
   }
-  const map = await auditCodeMap(isFile ? path.dirname(auditPath) : auditPath, auditResult);
+  const map = await auditCodeMap(projectRoot, auditResult);
   if (!map.success) mcpDebugStderr(chalk.yellow('[WARN]'), 'Code map generation failed in background audit:', map.error);
   return map.success ? map : null;
 }

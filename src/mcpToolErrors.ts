@@ -4,6 +4,8 @@
  */
 
 import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { discoverProjectRoot } from './dataPaths.js';
 
 /** Error with structured `context` for MCP JSON responses */
 export class ContextualError extends Error {
@@ -34,6 +36,32 @@ export function getErrnoCode(err: unknown): string | undefined {
     return typeof c === 'string' ? c : undefined;
   }
   return undefined;
+}
+
+/** What an audit call's `path` asks for: the project to run in and, for a file, that file alone. */
+export interface AuditTarget {
+  /** The path as resolved. */
+  readonly auditPath: string;
+  /** The directory the audit runs in: the path itself, or for a file the project root above it
+   *  (its nearest git root, package.json or go.mod directory), whose `.codeauditor.json` applies. */
+  readonly projectRoot: string;
+  /** For a file, the file: the audit reads only it. */
+  readonly includePaths?: string[];
+}
+
+/**
+ * Resolve an audit call's `path` (the working directory when none) to what the audit runs on. A
+ * file audits that file alone from its project's root, so the project's config applies; it is
+ * never taken as the project root itself, which would discover no files and report a clean run
+ * that analyzed nothing.
+ * @param requested - The `path` argument, when given.
+ * @returns The audit target.
+ * @throws ContextualError when the path does not exist or is neither a file nor a directory.
+ */
+export async function resolveAuditTarget(requested: string | undefined): Promise<AuditTarget> {
+  const auditPath = path.resolve(requested || process.cwd());
+  const { isFile } = await assertAuditPathExists(auditPath);
+  return isFile ? { auditPath, projectRoot: discoverProjectRoot(path.dirname(auditPath)), includePaths: [auditPath] } : { auditPath, projectRoot: auditPath };
 }
 
 /**

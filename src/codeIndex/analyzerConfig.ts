@@ -38,7 +38,42 @@ export class AnalyzerConfigIndex {
    * Wrap the shared SQLite handle that holds project configs.
    * @param db the SQLite database handle.
    */
-  constructor(private db: SqliteDatabase) {}
+  constructor(private db: SqliteDatabase) {
+    this.rekeyLegacyProjects();
+  }
+
+  /**
+   * Re-key project configs stored under a path other than the project's root (an index written
+   * before configs were keyed by root kept the path as given: a symlinked spelling, a
+   * subdirectory), so audits and resets of that project find them. Where the root already has a
+   * config for the analyzer (stored since, or from a newer spelling), that one stands and the
+   * older row is dropped.
+   */
+  private rekeyLegacyProjects(): void {
+    // Newest first: of two old spellings of one project, the later-stored config stands.
+    const stored = this.db.prepare(
+      'SELECT project_path, MAX(updated_at) AS latest FROM analyzer_configs WHERE is_global = 0 GROUP BY project_path ORDER BY latest DESC',
+    ).all() as Array<{ project_path: string }>;
+    const moves = stored
+      .map(({ project_path: stale }) => ({ stale, root: discoverProjectRoot(path.resolve(stale)) }))
+      .filter(({ stale, root }) => root !== stale);
+    if (moves.length === 0) return;
+    // One statement per step over every move at once (a VALUES table, newest spelling first by
+    // `rank`): first drop each old row the root, or a newer spelling of it, already covers, then
+    // re-key the rest. Done row-free in SQL, not per path, so a large legacy index is one pass.
+    const values = moves.map(() => '(?, ?, ?)').join(', ');
+    const params = moves.flatMap(({ stale, root }, rank) => [stale, root, rank]);
+    const withMoves = `WITH moves(stale, root, rank) AS (VALUES ${values})`;
+    this.db.prepare(`${withMoves}
+      DELETE FROM analyzer_configs AS old WHERE old.is_global = 0 AND EXISTS (
+        SELECT 1 FROM moves m WHERE m.stale = old.project_path AND EXISTS (
+          SELECT 1 FROM analyzer_configs keep WHERE keep.is_global = 0 AND keep.analyzer_name = old.analyzer_name
+            AND (keep.project_path = m.root
+              OR keep.project_path IN (SELECT n.stale FROM moves n WHERE n.root = m.root AND n.rank < m.rank))))`).run(...params);
+    this.db.prepare(`${withMoves}
+      UPDATE analyzer_configs SET project_path = (SELECT root FROM moves WHERE stale = project_path)
+      WHERE is_global = 0 AND project_path IN (SELECT stale FROM moves)`).run(...params);
+  }
 
   /**
    * Upsert an analyzer configuration.
