@@ -372,8 +372,8 @@ export function computeReceiverProvenance(
  * or `export`, `export {}` included) or it appears in the `import-specifiers` or
  * `export-symbols` facts. A module's declarations are module-scoped and must
  * never leak into the ambient map (that would be a guessed clean, the exact
- * failure this project pins against). Only a global script's `interfaceFields`
- * contribute.
+ * failure this project pins against): a global script contributes all its
+ * `interfaceFields`, a module only those its `declare global {}` declares.
  *
  * @param withinFacts the `within-file-provenance` facts (one per code file)
  * @param importFacts the `import-specifiers` facts (one per import statement)
@@ -393,8 +393,11 @@ export function computeAmbientInterfaceFields(
   const out = new Map<string, ReadonlyMap<string, string>>();
   for (const fact of withinFacts) {
     const fileScoped = fileScopedProjection(fact);
-    if (!fileScoped || fileScoped.isModule || moduleFiles.has(fact.file)) continue;
+    if (!fileScoped) continue;
+    // A module contributes only what its `declare global {}` declares; a script, every interface.
+    const global = fileScoped.isModule || moduleFiles.has(fact.file) ? new Set(fileScoped.globalInterfaces ?? []) : undefined;
     for (const iface of fileScoped.interfaceFields) {
+      if (global !== undefined && !global.has(iface.name)) continue;
       if (out.has(iface.name)) continue; // first-wins across the corpus
       out.set(iface.name, new Map(iface.fields.map((f) => [f.name, f.typeText])));
     }

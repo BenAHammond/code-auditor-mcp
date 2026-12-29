@@ -806,10 +806,20 @@ export function extractTsWithinFileProvenance(
     wrapperClasses.push({ name, classCalls });
   }
 
-  // A top-level import or export statement (`export {}` included) makes the file a module.
-  const isModule = (getRawNode(ast.root)?.namedChildren ?? []).some((c) => c.type === 'import_statement' || c.type === 'export_statement');
+  // A top-level import or export statement (`export {}` included) makes the file a module; what a
+  // top-level `declare global {}` declares is global all the same.
+  const topLevel = getRawNode(ast.root)?.namedChildren ?? [];
+  const isModule = topLevel.some((c) => c.type === 'import_statement' || c.type === 'export_statement');
+  const globalInterfaces = topLevel
+    .filter((c) => c.type === 'ambient_declaration' && c.namedChildren[0]?.type === 'statement_block')
+    .flatMap((c) => c.namedChildren[0].namedChildren)
+    .filter((d) => d.type === 'interface_declaration' || d.type === 'type_alias_declaration')
+    .flatMap((d) => {
+      const name = d.childForFieldName('name');
+      return name ? [name.text] : [];
+    });
 
-  return { seeds, bindings, localFunctions, propagationRules, wrapperFunctions, wrapperClasses, returningFunctions, interfaceFields, isModule };
+  return { seeds, bindings, localFunctions, propagationRules, wrapperFunctions, wrapperClasses, returningFunctions, interfaceFields, isModule, globalInterfaces };
 }
 
 // ── Reverse assignment graph (receiver inference, R2) ────────────────────────

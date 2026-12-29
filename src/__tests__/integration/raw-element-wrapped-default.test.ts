@@ -179,6 +179,23 @@ describe('raw-element through barrels that cycle, collide or wrap an imported co
     expect(found.every((v) => v.message.includes('a/Button.tsx, rendered in 3 files'))).toBe(true);
   }, 120_000);
 
+  // a → b ⇄ p, a → d → p: b pops provisional before a builds d at b's old depth, so what was
+  // provisional on b must carry b's own reach, not a depth number d is about to reuse.
+  it('follows a four-barrel export * cycle whose stack depths are reused', async () => {
+    const found = await rawElementFindings({
+      'src/a/index.ts': "export * from '../b';\nexport * from '../d';\n",
+      'src/b/Button.tsx': button('ui'),
+      'src/b/index.ts': "export * from '../p';\nexport * from '../a';\nexport * from './Button';\n",
+      'src/p/index.ts': "export * from '../b';\n",
+      'src/d/index.ts': "export * from '../p';\n",
+      ...DOCS,
+      ...users("import { Button } from './d';"),
+      ...RAW_BUTTONS,
+    });
+    expect(found).toHaveLength(7);
+    expect(found.every((v) => v.message.includes('b/Button.tsx, rendered in 3 files'))).toBe(true);
+  }, 120_000);
+
   it('treats a name two export * provide as ambiguous: it reaches neither', async () => {
     const found = await rawElementFindings({
       'src/a/Button.tsx': button('a'),

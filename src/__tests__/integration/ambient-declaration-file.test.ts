@@ -3,7 +3,8 @@
  * (wrangler's worker-configuration.d.ts) only when that file is a global script:
  * a top-level export or import makes it a module, whose `Env` is module-scoped.
  * An `export` inside `declare module 'x' {}` or a namespace belongs to that
- * module or namespace, not to the file, so it leaves the file a script.
+ * module or namespace, not to the file, so it leaves the file a script; what a
+ * module's `declare global {}` declares is global all the same.
  * Hermetic: in-memory project.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -61,6 +62,25 @@ describe('an ambient declaration file', () => {
     ['a declare namespace with exports', 'declare namespace Cloudflare {\n  export function helper(): void;\n  export const version: string;\n}\n'],
   ])('is a script with %s: Env is ambient and the query is a database call', async (_label, extra) => {
     expect(await injectionFound(extra)).toBe(true);
+  }, 60_000);
+
+  // `declare global {}` declares globals even in a module: wrangler-style augmentation files.
+  it.each([
+    ['export {}', 'export {};\n'],
+    ['an import', "import type { Fetcher } from '@cloudflare/workers-types';\n"],
+  ])('is a module with %s whose declare global Env is still ambient', async (_label, marker) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-ambient-global-')));
+    dirs.push(dir);
+    mkdirSync(join(dir, 'src'));
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'w', type: 'module', devDependencies: { '@cloudflare/workers-types': '4.0.0' } }));
+    writeFileSync(join(dir, 'src/env.d.ts'), `${marker}declare global {\n  interface Env {\n    DB: D1Database;\n  }\n}\n`);
+    writeFileSync(join(dir, 'src/index.ts'), HANDLER);
+    const result = await runAudit({ projectRoot: dir } as never);
+    const rules = Object.values((result as { analyzerResults?: Record<string, { violations?: Violation[] }> }).analyzerResults ?? {})
+      .flatMap((a) => a.violations ?? [])
+      .filter((v) => v.file.endsWith('src/index.ts'))
+      .map((v) => v.rule);
+    expect(rules).toContain('sql-injection-risk');
   }, 60_000);
 
   it.each([

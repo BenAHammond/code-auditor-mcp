@@ -81,6 +81,21 @@ export function getImports(root: ASTNode, sourceCode: string): ImportInfo[] {
   const importNodes = findNodes(root, n => n.type === 'import_statement');
 
   for (const node of importNodes) {
+    // `import db = require('./db')`: the binding takes the module's `export =`, its default.
+    const requireClause = findChildOfType(node, 'import_require_clause');
+    if (requireClause) {
+      const id = findChildOfType(requireClause, 'identifier');
+      const required = findChildOfType(requireClause, 'string');
+      if (id && required) {
+        imports.push({
+          source: getNodeText(required, sourceCode).replace(/^["']|["']$/g, ''),
+          specifiers: [{ name: getNodeText(id, sourceCode), isDefault: true, isNamespace: false }],
+          location: node.location,
+        });
+      }
+      continue;
+    }
+
     // Module specifier (the string literal at the end)
     const moduleNode = findChildOfType(node, 'string');
     if (!moduleNode) continue;

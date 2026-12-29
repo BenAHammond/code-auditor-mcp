@@ -152,22 +152,19 @@ function unquoteText(text: string): string {
 }
 
 /** export-symbols — count the exported names the producer emits, mirroring
- *  `collectExports` (one fragment per named / default / star-reexported name,
- *  over the file's own top-level statements: an `export` inside `declare module`
- *  or a namespace is not the file's).
- *  A raw `export_statement` count is neither an upper nor a lower bound here: it
- *  under-counts multi-name `export { a, b, c }` (one statement, three names) and
- *  over-counts the empty `export {}` (one statement, zero names). So this counts
- *  the same units the producer does: named `export_specifier`s carrying a leading
- *  identifier, one declaration-wrapped name, one default identifier, and the
- *  `export * from '…'` star re-export.
+ *  `collectExports` over the file's own top-level statements (an `export` inside
+ *  `declare module` or a namespace is not the file's): each named
+ *  `export_specifier`, each name an exported declaration binds (one per
+ *  identifier declarator; a destructuring pattern counts none, so this stays a
+ *  lower bound there; overloads once), one per default, `export =` included,
+ *  and each `export * from '…'`. A raw `export_statement` count is no bound:
+ *  `export { a, b, c }` is three names and `export {}` none.
  *
  * @param file The parsed file to count over.
  * @returns The number of exported names `collectExports` would emit.
  */
 export function countExportSymbols(file: ReaderFile): number {
-  const astFile = file;
-  const { ast, adapter, source } = astFile;
+  const { ast, adapter, source } = file;
   let n = 0;
   const stmts = adapter.findNodes(ast, { type: 'export_statement' }).filter((s) => getRawNode(s)?.parent?.type === 'program');
   const declared = new Set<string>();

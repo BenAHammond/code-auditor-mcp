@@ -113,6 +113,7 @@ export function extractWithinFileProvenance(file: ReaderFile): WithinFileProvena
             }),
           ),
           ...(extract.projection.isModule ? { isModule: true as const } : {}),
+          ...(extract.projection.globalInterfaces?.length ? { globalInterfaces: [...extract.projection.globalInterfaces] } : {}),
         },
       },
     ];

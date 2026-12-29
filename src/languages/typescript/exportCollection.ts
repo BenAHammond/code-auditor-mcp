@@ -54,9 +54,10 @@ function declaredNames(decl: SyntaxNode): string[] {
     return alias?.type === 'identifier' ? [alias.text] : [];
   }
   const name = decl.childForFieldName('name');
-  // `namespace A.B {}` exports A; `declare module 'x' {}` names no binding.
-  if (name?.type === 'nested_identifier') return name.namedChildren[0]?.type === 'identifier' ? [name.namedChildren[0].text] : [];
-  return name && name.type !== 'string' ? [name.text] : [];
+  // `namespace A.B.C {}` exports A, its leftmost name; `declare module 'x' {}` names no binding.
+  let root = name;
+  while (root && root.type !== 'identifier' && root.type !== 'string' && root.namedChildren.length > 0) root = root.namedChildren[0];
+  return root?.type === 'identifier' ? [root.text] : [];
 }
 
 /** The identifiers a binding pattern introduces (`{ a, b: c, d = 1, ...r }`, `[e, [f]]`). */

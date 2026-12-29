@@ -342,6 +342,12 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
       for (const f of provisionalOrder.splice(provisionalFrom)) provisional.delete(f);
       reach = outerReach;
     } else {
+      // What was provisional on this module now depends, through it, on what it read: a depth
+      // number freed by this pop must not stand for whichever module takes it next.
+      for (const f of provisionalOrder.slice(provisionalFrom)) {
+        const p = provisional.get(f);
+        if (p && p.reach > reach) p.reach = reach;
+      }
       provisional.set(file, { map: out, reach });
       provisionalOrder.push(file);
       reach = Math.min(outerReach, reach);

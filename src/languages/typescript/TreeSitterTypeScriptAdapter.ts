@@ -676,6 +676,19 @@ class TsExtraction extends TsNameDocumentation {
     node: SyntaxNode,
     _sourceCode: string
   ): ImportInfo | null {
+    // `import db = require('./db')`: the binding takes the module's `export =`, its default.
+    const requireClause = node.namedChildren.find((c) => c.type === 'import_require_clause');
+    if (requireClause) {
+      const id = requireClause.namedChildren.find((c) => c.type === 'identifier');
+      const required = requireClause.namedChildren.find((c) => c.type === 'string');
+      if (!id || !required) return null;
+      return {
+        source: required.text.slice(1, -1),
+        specifiers: [{ name: id.text, isDefault: true, isNamespace: false }],
+        location: toSourceLocation(node),
+      };
+    }
+
     // import source
     const sourceNode = node.childForFieldName?.('source');
     if (!sourceNode) return null;
