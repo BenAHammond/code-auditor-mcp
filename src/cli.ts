@@ -4249,7 +4249,26 @@ function isEntryScript(): boolean {
   }
 }
 
+/**
+ * Make stdout and stderr write synchronously. On macOS (and any POSIX but Linux) a pipe is
+ * written asynchronously, and the commands end in `process.exit`, which drops what has not
+ * drained: `changed --json | hook` received the first 64 KB of the report, cut off mid-JSON,
+ * exactly when it exits 2 for a blocking finding. A file or a TTY is already synchronous.
+ */
+function writeStdioSynchronously(): void {
+  for (const stream of [process.stdout, process.stderr]) {
+    const handle: unknown = Reflect.get(stream, '_handle');
+    if (canSetBlocking(handle)) handle.setBlocking(true);
+  }
+}
+
+/** Whether a stream's native handle (a pipe's, a TTY's) offers `setBlocking`; a file's has none. */
+function canSetBlocking(handle: unknown): handle is { setBlocking(blocking: boolean): void } {
+  return typeof handle === 'object' && handle !== null && typeof Reflect.get(handle, 'setBlocking') === 'function';
+}
+
 if (isEntryScript()) {
+  writeStdioSynchronously();
   main(process.argv).catch((error) => {
     console.error(chalk.red('Error:'), error);
     process.exit(1);

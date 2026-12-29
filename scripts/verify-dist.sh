@@ -226,6 +226,33 @@ else
   fail "code-audit changed exited $CHANGED_RC without the clear better-sqlite3 error — bootstrap or napi load failed at runtime"
 fi
 
+# --- Guard 5b: a large `changed --json` report survives a pipe -----------------
+# Hooks read the report through a pipe, and the CLI ends in process.exit: on
+# macOS a pipe is written asynchronously, so a report past 64 KB used to arrive
+# cut off mid-JSON exactly when the gate exited 2. Only meaningful when the
+# native chain loaded (Guard 5 exit 0).
+if [ "$CHANGED_RC" -eq 0 ]; then
+  echo ""
+  echo "Checking a large changed --json report through a pipe..."
+  BIG="$SCRATCH/big-report"
+  mkdir -p "$BIG/src"
+  echo '{"name":"big-report","version":"1.0.0"}' > "$BIG/package.json"
+  echo '{"rules":[{"id":"no-lodash","kind":"import-ban","severity":"critical","module":"lodash","message":"Use the standard library"}]}' > "$BIG/.codeauditor.json"
+  for i in $(seq 1 400); do
+    printf "import { chunk } from 'lodash';\n\n/** Splits a list. */\nexport function split%s(xs: number[]): number[][] {\n  return chunk(xs, %s);\n}\n" "$i" "$i" > "$BIG/src/f$i.ts"
+  done
+  set +e
+  PIPED=$(cd "$BIG" && XDG_CACHE_HOME="$SCRATCH/cache" node "$SCRATCH/node_modules/code-auditor-mcp/dist/cli.js" changed --json src/*.ts 2>/dev/null \
+    | node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>{try{const r=JSON.parse(s);console.log(s.length+" "+r.violations.filter((v)=>v.rule==="no-lodash").length)}catch(e){console.log(s.length+" unparseable");process.exit(1)}})'; echo " ${PIPESTATUS[0]}")
+  set -e
+  read -r PIPED_BYTES PIPED_FINDINGS PIPED_RC <<< "$(echo $PIPED)"
+  if [ "$PIPED_FINDINGS" = "400" ] && [ "$PIPED_RC" = "2" ]; then
+    pass "a ${PIPED_BYTES}-byte changed --json report arrives whole through a pipe (400 findings, exit 2)"
+  else
+    fail "changed --json through a pipe: ${PIPED_BYTES} bytes, findings '${PIPED_FINDINGS}', exit ${PIPED_RC} (want 400 findings, exit 2) — the report is cut off before process.exit"
+  fi
+fi
+
 # --- Guard 6: web-tree-sitter WASM loadable -----------------------------------
 echo ""
 echo "Checking web-tree-sitter WASM..."
