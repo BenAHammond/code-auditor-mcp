@@ -82,6 +82,9 @@ ${body}
 }
 `;
 
+/** What an import-form finding tells a default import of a named-import module to do. */
+const USE_NAMED = 'use named import';
+
 /** Reader cases by rule ID. */
 export const READER_CASES: CaseSamples = {
   'duplicate-string-literal': {
@@ -180,7 +183,7 @@ export const READER_CASES: CaseSamples = {
       files: IMPORT_FORM_CORPUS,
       ownProject: true,
       count: 1,
-      mentions: ['use named import'],
+      mentions: [USE_NAMED],
       at: { line: 6 },
     }, {
       name: 'a regex literal holding a comment opener or a backtick hides no import after it',
@@ -189,8 +192,26 @@ export const READER_CASES: CaseSamples = {
       files: IMPORT_FORM_CORPUS,
       ownProject: true,
       count: 1,
-      mentions: ['use named import'],
+      mentions: [USE_NAMED],
       at: { line: 5 },
+    }, {
+      name: 'a backtick in JSX text hides no require after it',
+      path: 'keys.tsx',
+      code: "/** The key hint. */\nexport const Hint = () => <p>Press <kbd>`</kbd> to open</p>;\nconst path = require('node:path');\n\nexport function keysPath(dir: string): string { return path.join(dir, 'keys'); }\n",
+      files: IMPORT_FORM_CORPUS,
+      ownProject: true,
+      count: 1,
+      mentions: [USE_NAMED],
+      at: { line: 3 },
+    }, {
+      name: 'a backtick in a regex after a closing paren hides no require after it',
+      path: 'ticks.ts',
+      code: "/** Whether a line holds a backtick. */\nexport function ticked(ok: boolean, s: string): void { if (ok) /`/.test(s); }\nconst path = require('node:path');\n\nexport function ticksPath(dir: string): string { return path.join(dir, 'ticks'); }\n",
+      files: IMPORT_FORM_CORPUS,
+      ownProject: true,
+      count: 1,
+      mentions: [USE_NAMED],
+      at: { line: 3 },
     }],
   },
 };

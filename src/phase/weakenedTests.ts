@@ -106,6 +106,8 @@ export function findWeakenings(diff: FileDiff): WeakenedTest[] {
 const IMPORT_LINE = /^\s*import\s+(?:type\s+)?(.+?)\s+from\s+['"]([^'"]+)['"]/;
 /** A called name, or the root of a called member chain (`ns` in `ns.fn(`). */
 const CALLED = /([A-Za-z_$][\w$]*)(?:\s*\.\s*[\w$]+)*\s*\(/g;
+/** A JSX component a test renders: `<TagsSection`. */
+const JSX_COMPONENT = /<([A-Z][\w$]*)/g;
 
 /** The local names an import clause binds. */
 function boundNames(clause: string): string[] {
@@ -471,7 +473,9 @@ export type SourceEdits = Readonly<Record<string, SourceEdit>>;
  * anywhere, was moved, not dropped. The removed test must name what was dropped
  * (`opens the blur menu` for `TagBlurMenu`; `settings-tag-rule-count.test.tsx` for
  * `getTagRuleUsage`), in its text or its file's name: a word of the dropped name
- * that is not also a word of the surviving module's own name. A test of the module's
+ * that is not also a word of the surviving module's own name or of a name the
+ * test calls or renders (its subject's API: `getTax(10)` shares `get` with a
+ * dropped `getRounded` without naming it). A test of the module's
  * other behaviour (`computes tax`, removed while `./round` is inlined and the
  * rate changes) is a weakening, not a removed feature. Only a whole removed test counts: a
  * deleted test file, or an assertion whose removed block opens a test (`it(`).
@@ -502,9 +506,13 @@ export function testsRemovedFeature(
     .filter((m): m is string => m !== undefined && !deleted.has(m)));
   const exported = new Set(exportsAfter.keys());
   // The test file's name describes what it tests (`settings-tag-rule-count.test.tsx`).
-  const testWords = nameWords([stem(diff.file), ...(weakening ? removedBlock(diff, weakening.testLine) : diff.removed).map((l) => l.text)].join('\n'));
+  const block = (weakening ? removedBlock(diff, weakening.testLine) : diff.removed).map((l) => l.text).join('\n');
+  const testWords = nameWords(`${stem(diff.file)}\n${block}`);
+  // What the test itself calls or renders is its subject's API, not the dropped feature: `getTax(10)`
+  // shares `get` with a dropped `getRounded` without naming it.
+  const calledWords = nameWords([...block.matchAll(CALLED), ...block.matchAll(JSX_COMPONENT)].map((m) => m[1]).join(' '));
   return [...subjects].some((module) => {
-    const ownWords = nameWords(stem(module));
+    const ownWords = new Set([...nameWords(stem(module)), ...calledWords]);
     const namesIt = (...dropped: string[]): boolean =>
       [...nameWords(dropped.join(' '))].some((w) => testWords.has(w) && !ownWords.has(w));
     const reimported = importsIn(edits[module]?.added ?? []);

@@ -138,9 +138,12 @@ function workspacePatterns(dir: string, workspaces: unknown): string[] {
   const field = Array.isArray(workspaces) ? workspaces : (workspaces as { packages?: unknown } | undefined)?.packages;
   if (Array.isArray(field)) for (const p of field) if (typeof p === 'string') out.push(p);
   const yaml = readText(path.join(dir, 'pnpm-workspace.yaml'));
+  // Flow style: `packages: ['apps/*', "packages/*"]`.
+  const flow = /^packages\s*:\s*\[([^\]]*)\]/m.exec(yaml ?? '');
+  if (flow) for (const item of flow[1].split(',')) { const p = item.trim().replace(/^['"]|['"]$/g, ''); if (p) out.push(p); }
   let inPackages = false;
   for (const raw of (yaml ?? '').split('\n')) {
-    if (/^packages\s*:/.test(raw)) { inPackages = true; continue; }
+    if (/^packages\s*:/.test(raw)) { inPackages = !flow; continue; }
     if (inPackages && /^\S/.test(raw)) inPackages = false;
     const item = inPackages ? /^\s*-\s*['"]?([^'"#]+?)['"]?\s*(#.*)?$/.exec(raw) : null;
     if (item) out.push(item[1]);
@@ -148,18 +151,40 @@ function workspacePatterns(dir: string, workspaces: unknown): string[] {
   return out.filter((p) => !p.startsWith('!'));
 }
 
+/** How deep a `**` segment of a workspace pattern reaches. */
+const WORKSPACE_GLOB_DEPTH = 4;
+
 /**
- * The package names of a workspace root's members. A pattern is a directory or
- * a directory ending in `/*` (or `/**`, read one level deep); members are the
- * directories holding a named package.json.
+ * The directories a workspace pattern names under `dir`, segment by segment: a name, `*` (any one
+ * directory), `**` (any depth, to WORKSPACE_GLOB_DEPTH, never into node_modules or a dot directory),
+ * or a segment with `*` in it (`pkg-*`).
+ */
+function patternDirs(dir: string, segments: readonly string[]): string[] {
+  if (segments.length === 0) return [dir];
+  const [head, ...rest] = segments;
+  if (head === '' || head === '.') return patternDirs(dir, rest);
+  if (head === '**') {
+    const out: string[] = [];
+    const walk = (d: string, depth: number): void => {
+      out.push(...patternDirs(d, rest));
+      if (depth < WORKSPACE_GLOB_DEPTH) for (const sub of subdirectories(d)) if (!/^(?:node_modules|\..*)$/.test(path.basename(sub))) walk(sub, depth + 1);
+    };
+    walk(dir, 0);
+    return out;
+  }
+  if (!head.includes('*')) return patternDirs(path.join(dir, head), rest);
+  const re = new RegExp(`^${head.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')}$`);
+  return subdirectories(dir).filter((d) => re.test(path.basename(d))).flatMap((d) => patternDirs(d, rest));
+}
+
+/**
+ * The package names of a workspace root's members: the directories its patterns name
+ * (`packages/*`, `packages/**`, `apps/*\/packages/*`) that hold a named package.json.
  */
 function workspaceMembers(dir: string, workspaces: unknown): string[] {
   const names: string[] = [];
   for (const pattern of workspacePatterns(dir, workspaces)) {
-    const base = pattern.replace(/\/\*\*?$/, '');
-    if (base.includes('*')) continue;
-    const dirs = pattern === base ? [path.join(dir, base)] : subdirectories(path.join(dir, base));
-    for (const d of dirs) {
+    for (const d of new Set(patternDirs(dir, pattern.split('/')))) {
       const text = readText(path.join(d, 'package.json'));
       try {
         const name = text === null ? undefined : (JSON.parse(text) as { name?: unknown }).name;

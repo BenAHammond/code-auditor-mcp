@@ -205,6 +205,13 @@ function thenIgnoringValue(call: ASTNode, source: string): ASTNode | undefined {
   return takesNone ? unwrapped(callee.children?.[0]) : undefined;
 }
 
+/** The receiver of a `.finally(…)` call, unwrapped, or undefined. */
+function finallyReceiver(call: ASTNode, source: string): ASTNode | undefined {
+  const callee = call.children?.[0];
+  if (callee?.type !== 'member_expression' || nodeText(source, callee.children?.[callee.children.length - 1] as ASTNode) !== 'finally') return undefined;
+  return unwrapped(callee.children?.[0]);
+}
+
 /** The elements of a `Promise.race|all|allSettled|any([…])` call's array, unwrapped; empty for any other call. */
 function combinedPromises(call: ASTNode, source: string): ASTNode[] {
   const callee = call.children?.[0];
@@ -226,8 +233,9 @@ function boundPromiseFunction(declarator: ASTNode): { name: ASTNode; call: ASTNo
  * The names a file exports: `export const f = …`, `export function f`,
  * `export { f, g as h }`, any name an export statement's value reaches
  * (`export const api = { load }`, `export default { load: load }`), and CommonJS `module.exports = { f }` /
- * `exports.f =`. (`export default f` is a use of `f` that is not a discarded
- * call, which already keeps it from being excused.)
+ * `exports.f =`, and every name a top-level `const` the file exports reaches
+ * (`const api = { load }; export default api`). (`export default f` is a use of
+ * `f` that is not a discarded call, which already keeps it from being excused.)
  * Their callers include other files, so how this file uses them proves nothing
  * about whether a value they return is read.
  */
@@ -250,6 +258,26 @@ function exportedNames(root: ASTNode, source: string): Set<string> {
       }
     } else if (/^\s*(?:module\.)?exports\b/.test(text)) {
       for (const m of text.matchAll(/[A-Za-z_$][\w$]*/g)) out.add(m[0]);
+    }
+  }
+  // An exported top-level binding exports what its value reaches, transitively.
+  const values = new Map<string, ASTNode>();
+  for (const stmt of root.children ?? []) {
+    if (stmt.type !== 'lexical_declaration' && stmt.type !== 'variable_declaration') continue;
+    for (const d of stmt.children ?? []) {
+      const id = d.type === 'variable_declarator' ? d.children?.[0] : undefined;
+      const value = d.children?.[d.children.length - 1];
+      if (id?.type === 'identifier' && value && value !== id) values.set(nodeText(source, id), value);
+    }
+  }
+  const pending = [...out];
+  while (pending.length > 0) {
+    const value = values.get(pending.pop() as string);
+    if (!value || value.type === 'arrow_function' || value.type === 'function_expression') continue;
+    for (const n of body(value)) {
+      if (n.type !== 'shorthand_property_identifier' && n.type !== 'identifier') continue;
+      const name = nodeText(source, n);
+      if (!out.has(name)) { out.add(name); pending.push(name); }
     }
   }
   return out;
@@ -317,6 +345,9 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
           // .then(() => true)` reads it, and reports a failed write as success.
           const ignored = thenIgnoringValue(n, source);
           if (ignored && discarded.has(n)) discarded.add(ignored);
+          // `.finally(cb)` passes its receiver's value through: a discarded one discards the receiver.
+          const passed = finallyReceiver(n, source);
+          if (passed && discarded.has(n)) discarded.add(passed);
           if (discarded.has(n)) for (const p of combinedPromises(n, source)) discarded.add(p);
           const callee = n.children?.[0];
           if (callee?.type === 'identifier') calledAs.set(callee, n);

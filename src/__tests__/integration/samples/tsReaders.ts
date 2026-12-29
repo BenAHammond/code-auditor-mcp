@@ -94,6 +94,9 @@ export const TS_READER_CASES: CaseSamples = {
         + 'export function save(p: string, s: string): Promise<boolean> { return writeFile(p, s).catch(() => null).then(() => true); }\n'
         + "const load = (p: string) => readFile(p, 'utf8').catch(() => '');\nexport const api = { load };\nexport async function warm() { await load('x'); }\n",
         { count: 2 }),
+      ts('a local wrapper exported through an object bound first and exported by name',
+        "import { readFile } from 'node:fs/promises';\n"
+        + "const load = (p: string) => readFile(p, 'utf8').catch(() => '');\nexport async function warm() { await load('x'); }\nconst api = { load, warm };\nexport default api;\n"),
       ts('a generator expression bounds its body: its own dropped I/O error counts, not the try around its definition',
         'declare const db: { query(s: string): Promise<unknown[]> };\n'
         + 'export function stream(sql: string): () => AsyncGenerator<never, unknown[]> {\n  try {\n    const rows = async function* () {\n'
@@ -151,6 +154,7 @@ export const TS_READER_CASES: CaseSamples = {
       ts('a default whose promise is only raced before a callback that takes no value, or returned by a function whose every call is a discarded await',
         'declare function clear(): Promise<unknown>;\ndeclare function leave(): void;\ndeclare const timeout: Promise<void>;\ndeclare const url: string;\n'
         + 'export function signOut() { const cleared = clear().catch(() => undefined); void Promise.race([cleared, timeout]).then(() => leave()); }\n'
+        + 'export function flushAll() { void clear().catch(() => null).then(() => leave()).finally(() => leave()); }\n'
         + "const report = (step: string) => fetch(url, { method: 'POST', body: step }).catch(() => undefined);\n"
         + "export async function walk() { await report('one'); await report('two'); }\n"),
       ts('a .catch that uses the error, yields a non-default, falls back from a body parse, or whose result is discarded',

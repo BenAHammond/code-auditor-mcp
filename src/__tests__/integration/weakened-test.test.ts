@@ -578,12 +578,16 @@ describe('a removed test that names nothing the edit dropped', () => {
    * The test checked the rate, not the rounding: dropping ./price-round is no excuse for removing
    * it. `price` is shared, but it names the module that stays, not what was dropped.
    */
-  it('reports a removed test of other behaviour of the module whose dependency the edit deleted', async () => {
-    const priceBefore = ["import { round2 } from './price-round.js';", '/** t */', 'export const tax = (n: number): number => round2(n * 0.2);'];
-    const priceAfter = ['/** t */', 'export const tax = (n: number): number => Math.round(n * 25) / 100;'];
-    const roundText = ['/** r */', 'export const round2 = (n: number): number => Math.round(n * 100) / 100;'];
-    const kept = [VITEST_IMPORT, "import { tax } from './price.js';", "it('is a number', () => {", "  expect(typeof tax(1)).toBe('number');", '});'];
-    const removed = ["it('computes the price tax', () => {", '  expect(tax(10)).toBe(2);', '});'];
+  // `get` is shared by the dropped `getRounded` and the `getTax` the test calls: that names its subject, not the dropped feature.
+  it.each([
+    { helper: 'round2', file: 'price-round', fn: 'tax', title: 'computes the price tax' },
+    { helper: 'getRounded', file: 'rounding', fn: 'getTax', title: 'applies the rate' },
+  ])('reports a removed test of other behaviour of the module whose dependency the edit deleted ($helper)', async ({ helper, file, fn, title }) => {
+    const priceBefore = [`import { ${helper} } from './${file}.js';`, '/** t */', `export const ${fn} = (n: number): number => ${helper}(n * 0.2);`];
+    const priceAfter = ['/** t */', `export const ${fn} = (n: number): number => Math.round(n * 25) / 100;`];
+    const helperText = ['/** r */', `export const ${helper} = (n: number): number => Math.round(n * 100) / 100;`];
+    const kept = [VITEST_IMPORT, `import { ${fn} } from './price.js';`, "it('is a number', () => {", `  expect(typeof ${fn}(1)).toBe('number');`, '});'];
+    const removed = [`it('${title}', () => {`, `  expect(${fn}(10)).toBe(2);`, '});'];
     const dir = workspace('ca-weak-unnamed-', {
       'package.json': '{"name":"wu","type":"module"}\n',
       'src/price.ts': `${priceAfter.join('\n')}\n`,
@@ -594,12 +598,12 @@ describe('a removed test that names nothing the edit dropped', () => {
       ...priceBefore.map((l) => `-${l}`), ...priceAfter.map((l) => `+${l}`),
       ...SPEC_HEADER,
       `@@ -6,${removed.length} +5,0 @@`, ...removed.map((l) => `-${l}`),
-      ...deletionHunk('src/price-round.ts', roundText),
+      ...deletionHunk(`src/${file}.ts`, helperText),
       '',
     ].join('\n');
-    stubEdit(dir, diff, ['src/price-round.ts']);
+    stubEdit(dir, diff, [`src/${file}.ts`]);
     const found = await weakenedFindings(dir, 'src/price.ts');
-    expect(found.map((v) => v.message)).toEqual([expect.stringContaining('expect(tax(10)).toBe(2)')]);
+    expect(found.map((v) => v.message)).toEqual([expect.stringContaining(`expect(${fn}(10)).toBe(2)`)]);
   });
 });
 
@@ -609,24 +613,29 @@ describe('a deleted test of a workspace package', () => {
    * changes `total` in the workspace package @acme/pricing it imports. The fixture was the only
    * relative import, but the subject is a project package that still exists.
    */
-  it('reports the deleted test though its only relative import was deleted with it', async () => {
+  it.each([
+    { layout: 'packages/* in package.json', root: { 'package.json': '{"name":"root","private":true,"workspaces":["packages/*"]}\n' }, at: 'packages/pricing' },
+    { layout: 'packages/** two levels deep', root: { 'package.json': '{"name":"root","private":true,"workspaces":["packages/**"]}\n' }, at: 'packages/libs/pricing' },
+    { layout: 'packages/*/* with an inner star', root: { 'package.json': '{"name":"root","private":true,"workspaces":["packages/*/*"]}\n' }, at: 'packages/libs/pricing' },
+    { layout: "pnpm-workspace.yaml in flow style", root: { 'package.json': '{"name":"root","private":true}\n', 'pnpm-workspace.yaml': "packages: ['packages/*', 'libs/**']\n" }, at: 'libs/core/pricing' },
+  ])('reports the deleted test though its only relative import was deleted with it ($layout)', async ({ root, at }) => {
     const test = [VITEST_IMPORT, "import { total } from '@acme/pricing';", "import { cart } from './fixtures/cart.js';", '', "it('totals the cart', () => {", '  expect(total(cart)).toBe(6);', '});'];
     const dir = workspace('ca-weak-workspace-', {
-      'package.json': '{"name":"root","private":true,"workspaces":["packages/*"]}\n',
+      ...root,
       'packages/app/package.json': '{"name":"@acme/app","type":"module","dependencies":{"@acme/pricing":"workspace:*"}}\n',
       'packages/app/src/app.ts': "/** a */\nexport const app = 1;\n",
-      'packages/pricing/package.json': '{"name":"@acme/pricing","main":"src/index.ts","type":"module"}\n',
-      'packages/pricing/src/index.ts': '/** t */\nexport function total(items: number[]): number {\n  return items.reduce((a, b) => a + b, 1);\n}\n',
+      [`${at}/package.json`]: '{"name":"@acme/pricing","main":"src/index.ts","type":"module"}\n',
+      [`${at}/src/index.ts`]: '/** t */\nexport function total(items: number[]): number {\n  return items.reduce((a, b) => a + b, 1);\n}\n',
     });
     const diff = [
-      'diff --git a/packages/pricing/src/index.ts b/packages/pricing/src/index.ts', '--- a/packages/pricing/src/index.ts', '+++ b/packages/pricing/src/index.ts',
+      `diff --git a/${at}/src/index.ts b/${at}/src/index.ts`, `--- a/${at}/src/index.ts`, `+++ b/${at}/src/index.ts`,
       '@@ -3 +3 @@', '-  return items.reduce((a, b) => a + b, 0);', '+  return items.reduce((a, b) => a + b, 1);',
       ...deletionHunk('packages/app/test/total.test.ts', test),
       ...deletionHunk('packages/app/test/fixtures/cart.ts', ['export const cart = [1, 2, 3];']),
       '',
     ].join('\n');
     stubEdit(dir, diff, ['packages/app/test/total.test.ts', 'packages/app/test/fixtures/cart.ts']);
-    const found = await weakenedFindings(dir, 'packages/pricing/src/index.ts');
+    const found = await weakenedFindings(dir, `${at}/src/index.ts`);
     expect(found.map((v) => v.message)).toEqual([expect.stringContaining('expect(total(cart)).toBe(6)')]);
   });
 });

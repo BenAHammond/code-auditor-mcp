@@ -4,13 +4,61 @@
  * side-effect, require).
  */
 
+import type { AST, LanguageAdapter } from '../types.js';
+import { parseFile } from '../adapterBridge.js';
+import { LanguageRegistry } from '../LanguageRegistry.js';
+
+/**
+ * `source` with the text of every comment and template literal blanked to spaces, newlines kept,
+ * so a line that begins inside one (generated code, a code sample, commented-out imports) is never
+ * read as an import and every line number is unchanged. The parse tree says what is text: a hand
+ * scan cannot tell a backtick in JSX text (`<kbd>`</kbd>`) or a regex after `)` from a template's
+ * start, and blanked the rest of the file. A template's `${}` substitutions are code and are kept.
+ * @param source - The file's text.
+ * @param ast - Its parse tree; its node ranges index `source`.
+ * @param adapter - The adapter that parsed it, which says what a comment and a template are.
+ * @returns `source` at the same length, comment and template text as spaces.
+ */
+export function maskNonCode(source: string, ast: AST, adapter: LanguageAdapter): string {
+  const out = source.split('');
+  const blank = (from: number, to: number): void => { for (let i = from; i < to; i++) if (out[i] !== '\n') out[i] = ' '; };
+  const stack = [ast.root];
+  for (let n = stack.pop(); n !== undefined; n = stack.pop()) {
+    if (adapter.isComment(n)) { blank(n.range[0], n.range[1]); continue; }
+    if (adapter.isTemplateLiteral(n)) {
+      // Its text fragments, not its substitutions.
+      for (const c of adapter.getChildren(n)) if (adapter.isStringContent(c)) blank(c.range[0], c.range[1]); else stack.push(c);
+      continue;
+    }
+    stack.push(...adapter.getChildren(n));
+  }
+  return out.join('');
+}
+
+/**
+ * The import statements of a file known only by path and text: parsed here to mask its comments
+ * and templates. A file no adapter parses is read as it is.
+ * @param filePath - The file's path, which picks the adapter.
+ * @param content - The file's text.
+ * @returns Its import statements; empty when it has none.
+ */
+export function parseSourceImports(filePath: string, content: string): ReturnType<typeof parseFileImports> {
+  const ast = parseFile(filePath, content);
+  const adapter = ast ? LanguageRegistry.getInstance().getAdapterForFile(filePath) : null;
+  try {
+    return parseFileImports(ast && adapter ? maskNonCode(content, ast, adapter) : content);
+  } finally {
+    ast?.dispose();
+  }
+}
+
 /**
  * Parse import statements from raw file content.
  *
  * Handles: import default, import named, import namespace, import side-effect,
  * require default, require destructured.
  * Multi-line imports supported via {}-accumulation.
- * @param content The raw file content.
+ * @param content The file's text, its comments and templates already blanked (`maskNonCode`).
  * @returns The parsed import statements.
  */
 export function parseFileImports(
@@ -23,7 +71,7 @@ export function parseFileImports(
     line: number;
   }> = [];
 
-  const lines = maskMultiLineText(content).split('\n');
+  const lines = content.split('\n');
   let multiLineBuf: string | null = null;
   let multiLineStart: number = 0;
 
@@ -140,94 +188,3 @@ export function parseFileImports(
 
   return results;
 }
-
-/**
- * `content` with the text of every template literal and block comment blanked
- * to spaces, newlines kept, so a line that begins inside one (generated code,
- * a code sample, commented-out imports) is never read as an import and every
- * line number is unchanged. Quoted strings cannot span lines, so they are kept;
- * they are still scanned so a backtick or comment marker inside one is not
- * taken for the start of a literal. `${}` substitutions are code and are kept.
- *
- * @param content - The raw file content.
- * @returns The content with multi-line literal and comment text blanked.
- */
-function maskMultiLineText(content: string): string {
-  const out = content.split('');
-  const blank = (i: number): void => { if (out[i] !== '\n') out[i] = ' '; };
-  // Brace depth of each open `${` substitution; the top is the innermost.
-  const substitutions: number[] = [];
-  let i = 0;
-  /** Scan template text from `i` to its closing backtick or a `${`. */
-  const template = (): void => {
-    while (i < content.length) {
-      const c = content[i];
-      if (c === '\\') { blank(i); blank(i + 1); i += 2; continue; }
-      if (c === '`') { i++; return; }
-      if (c === '$' && content[i + 1] === '{') { substitutions.push(0); i += 2; return; }
-      blank(i); i++;
-    }
-  };
-  // The last code token before `i`, to tell a regex literal from division:
-  // a `/` after an operand (a name, a number, a string, `)` `]` `}`) divides.
-  let lastChar = '';
-  let lastWord = '';
-  const regexMayStart = (): boolean =>
-    lastWord ? REGEX_PREFIX_KEYWORDS.has(lastWord) : !/[\w$)\]}'"`]/.test(lastChar);
-  while (i < content.length) {
-    const c = content[i];
-    const next = content[i + 1];
-    if (/\s/.test(c)) { i++; continue; }
-    const tokenStart = i;
-    if (c === '/' && next === '/') {
-      while (i < content.length && content[i] !== '\n') i++;
-    } else if (c === '/' && next === '*') {
-      const end = content.indexOf('*/', i + 2);
-      const stop = end < 0 ? content.length : end + 2;
-      for (let j = i + 2; j < stop - 2; j++) blank(j);
-      i = stop;
-    } else if (c === '/' && regexMayStart()) {
-      // A regex literal: its text (a `/*`, a backtick, a quote) is pattern, not code.
-      let inClass = false;
-      i++;
-      while (i < content.length && content[i] !== '\n') {
-        const r = content[i];
-        if (r === '\\') { i += 2; continue; }
-        if (r === '[') inClass = true;
-        else if (r === ']') inClass = false;
-        else if (r === '/' && !inClass) break;
-        i++;
-      }
-      i++;
-      while (i < content.length && /[a-z]/i.test(content[i])) i++;
-    } else if (c === "'" || c === '"') {
-      i++;
-      while (i < content.length && content[i] !== c && content[i] !== '\n') i += content[i] === '\\' ? 2 : 1;
-      i++;
-    } else if (c === '`') {
-      i++;
-      template();
-    } else if (substitutions.length > 0 && c === '{') {
-      substitutions[substitutions.length - 1]++; i++;
-    } else if (substitutions.length > 0 && c === '}') {
-      i++;
-      if (substitutions[substitutions.length - 1] === 0) { substitutions.pop(); template(); } else substitutions[substitutions.length - 1]--;
-    } else {
-      i++;
-      if (/[\w$]/.test(c)) {
-        while (i < content.length && /[\w$]/.test(content[i])) i++;
-      }
-    }
-    const token = content.slice(tokenStart, i);
-    if (!token.startsWith('//') && !token.startsWith('/*')) {
-      lastWord = /^[A-Za-z_$][\w$]*$/.test(token) ? token : '';
-      lastChar = token[token.length - 1] ?? '';
-    }
-  }
-  return out.join('');
-}
-
-/** Keywords after which a `/` begins a regex literal, not a division. */
-const REGEX_PREFIX_KEYWORDS = new Set([
-  'return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await',
-]);

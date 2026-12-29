@@ -68,6 +68,19 @@ describe('a project config stored under a path other than the root', () => {
     expect(await store.getAnalyzerConfig('solid', root)).toEqual({ maxMethods: 12 });
   });
 
+  // Per analyzer: `src` stored the newest row overall (solid, Dec), but `src/` holds the newer dry.
+  it('keeps the newest config of each analyzer, whichever spelling stored the newest row overall', async () => {
+    const { root } = project();
+    const db = indexWith([
+      { analyzer: 'solid', path: join(root, 'src'), config: { maxMethods: 9 }, at: '2026-12-01' },
+      { analyzer: 'dry', path: join(root, 'src'), config: { minLines: 5 }, at: '2026-01-01' },
+      { analyzer: 'dry', path: `${root}/src/`, config: { minLines: 8 }, at: '2026-06-01' },
+    ]);
+    const store = new AnalyzerConfigIndex(db);
+    expect(await store.getAnalyzerConfig('dry', root)).toEqual({ minLines: 8 });
+    expect(await store.getAnalyzerConfig('solid', root)).toEqual({ maxMethods: 9 });
+  });
+
   it('is removed by a reset of the project', async () => {
     const { root } = project();
     const store = new AnalyzerConfigIndex(indexWith([{ analyzer: 'documentation', path: join(root, 'src'), config: { requireFunctionDocs: false }, at: '2026-01-01' }]));

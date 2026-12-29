@@ -25,7 +25,7 @@ import type { SqliteDatabase } from '../sqlite/types.js';
 import type { Convention, ConventionMiningConfig } from '../types.js';
 import type { ExportInfo } from '../languages/types.js';
 import { dischargeKey } from '../languages/readers/callDischarges.js';
-import { parseFileImports } from '../languages/readers/importStatements.js';
+import { parseSourceImports } from '../languages/readers/importStatements.js';
 import { detectErrorHandlingShape } from '../languages/readers/errorHandlingShape.js';
 import { detectCase } from '../core/conventionSignals.js';
 import { LanguageRegistry } from '../languages/LanguageRegistry.js';
@@ -188,7 +188,7 @@ type ImportFormShape = 'default' | 'named' | 'namespace' | 'side-effect' | 'requ
  * DB miner, over a per-file import projection.
  *
  * The legacy miner read `SELECT DISTINCT file_path FROM functions` (files that
- * *have indexed functions*), parsed each file's source with `parseFileImports`,
+ * *have indexed functions*), parsed each file's source with `parseSourceImports`,
  * and reduced the `(source, directory)` histogram to a dominant-form convention.
  * This pure miner drives off the same distinct file set (the caller derives it
  * from the `function-index` fact, preserving first-appearance order) and reads
@@ -258,7 +258,7 @@ export function mineImportFormFromFacts(
  * files from disk to parse import statements, since import form data is not
  * persisted in the functions table. Thin wrapper over
  * {@link mineImportFormFromFacts} — it reads the same distinct-file set the pure
- * miner drives off, parses each source with `parseFileImports`, and projects to
+ * miner drives off, parses each source with `parseSourceImports`, and projects to
  * the `{source, form, line}` shape the pure miner consumes.
  */
 function mineImportForm(
@@ -300,7 +300,7 @@ function mineImportForm(
 
     importsByFile.set(
       row.file_path,
-      parseFileImports(content).map((imp) => ({ source: imp.source, form: imp.form, line: imp.line })),
+      parseSourceImports(fullPath, content).map((imp) => ({ source: imp.source, form: imp.form, line: imp.line })),
     );
   }
 

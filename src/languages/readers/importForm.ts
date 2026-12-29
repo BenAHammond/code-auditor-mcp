@@ -6,12 +6,12 @@
  * 1-based line the `conventions/import-form` finding anchors to. The producer
  * reads raw source text, not the AST `imports` fact, because it classifies
  * forms the AST extractor does not (`default`-plus-`named`, `require`
- * destructuring, `side-effect`). It reads `file.source` alone, so it never narrows to `ReaderFile`.
+ * destructuring, `side-effect`), with the tree masking comments and template text.
  */
 
 import type { ReaderFile } from '../readerFile.js';
 import type { ImportFormFact } from '../../facts/imports.js';
-import { parseFileImports } from './importStatements.js';
+import { maskNonCode, parseFileImports } from './importStatements.js';
 
 /**
  * One file's imports as `ImportFormFact[]` (form + source + anchor line).
@@ -19,8 +19,8 @@ import { parseFileImports } from './importStatements.js';
  * @param file - The parsed file whose imports are classified.
  * @returns The file's imports with their classified form and anchor line.
  */
-export function extractImportForm(file: Pick<ReaderFile, 'file' | 'source'>): ImportFormFact[] {
-  return parseFileImports(file.source).map((imp) => ({
+export function extractImportForm(file: Pick<ReaderFile, 'file' | 'source' | 'ast' | 'adapter'>): ImportFormFact[] {
+  return parseFileImports(maskNonCode(file.source, file.ast, file.adapter)).map((imp) => ({
     file: file.file,
     source: imp.source,
     form: imp.form,

@@ -16,7 +16,7 @@
  * Integration suite: in process, on the in-memory filesystem.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { mkdtemp, mkdir, writeFile, rm, realpath } from 'fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, realpath, symlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -125,13 +125,13 @@ describe('the MCP server over the protocol', () => {
 
   // A file path audits that file alone, from its project's root so the project's config applies;
   // taken as the project root itself it would discover no files and report a clean empty run.
-  /** Audit one file through `action` and parse the reply. */
-  async function auditFile(action: 'run' | 'health'): Promise<{
+  /** Audit one file through `action` and parse the reply; `root` is the project directory as spelled. */
+  async function auditFile(action: 'run' | 'health', root = project): Promise<{
     summary?: { totalFiles: number };
     metrics?: { filesAnalyzed: number };
     violations?: Record<string, { violations?: Array<{ file: string; rule?: string }> }>;
   }> {
-    const res = (await client.callTool({ name: 'audit', arguments: { action, path: join(project, 'src/bad.ts'), indexFunctions: false, generateCodeMap: false } })) as ToolResult;
+    const res = (await client.callTool({ name: 'audit', arguments: { action, path: join(root, 'src/bad.ts'), indexFunctions: false, generateCodeMap: false } })) as ToolResult;
     expect(res.isError).toBeFalsy();
     return JSON.parse(res.content[0].text);
   }
@@ -146,6 +146,13 @@ describe('the MCP server over the protocol', () => {
 
   it('audit health of one file audits that file alone', async () => {
     expect((await auditFile('health')).metrics?.filesAnalyzed).toBe(1);
+  });
+
+  // The project root resolves links (macOS /tmp is /private/tmp): the file must be named the same way.
+  it('audit health of one file named through a symlinked directory audits that file', async () => {
+    const link = join(await realpath(await mkdtemp(join(tmpdir(), 'ca-mcp-link-'))), 'project');
+    await symlink(project, link);
+    expect((await auditFile('health', link)).metrics?.filesAnalyzed).toBe(1);
   });
 
   it('the guide\'s recommended config steps are accepted by the config tool', async () => {
