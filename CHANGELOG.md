@@ -18,6 +18,8 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 
 ### Fixed
 
+- `changed --json` on a file outside the project spells it one way (absolute) in every finding. Invariant findings used to spell it `../outside/x.ts` beside the other analyzers' absolute path.
+
 - Documentation: `return-documentation` asks for `@returns` on a TypeScript function that returns a value without annotating its type (`return { path }`, an arrow's expression body). It used to fire only when a return type was written. A bare `return;` or a nested callback's `return` doesn't count.
 
 - Documentation: an accessor pair (`get value` / `set value`) is one member. A doc on either accessor documents both, as TypeDoc merges them, and an undocumented pair is reported once instead of twice.

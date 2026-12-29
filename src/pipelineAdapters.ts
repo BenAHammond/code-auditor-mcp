@@ -366,7 +366,9 @@ export function createInvariantsReducer(): Stage3Reducer {
           { projectRoot: context.projectRoot, indexHandle: context.indexHandle } as any,
         );
         return {
-          violations: result.violations ?? [],
+          // The engine spells files relative to the project; one outside it (`../x.ts`) is
+          // spelled absolute, as every other analyzer spells it, so a report has one per file.
+          violations: (result.violations ?? []).map((v) => (v.file?.startsWith('../') ? { ...v, file: path.resolve(context.projectRoot, v.file) } : v)),
           // Config-validation and rule-engine errors travel on the diagnostic
           // channel; dropping them here made an invalid config look clean.
           ...(result.diagnostics && result.diagnostics.length > 0 && { diagnostics: result.diagnostics }),
