@@ -800,6 +800,45 @@ function validateDetectionConfig(
   return errors;
 }
 
+/** The settings a path profile may override: each analyzer's settings, with the kinds their defaults take. */
+const PROFILE_OVERRIDE_KINDS: ReadonlyMap<string, ReadonlySet<string>> = (() => {
+  const kinds = new Map<string, Set<string>>();
+  for (const [ns, defaults] of Object.entries(RUNTIME_DEFAULT_CONFIGS)) {
+    for (const [key, value] of Object.entries({ ...defaults, ...(OPT_IN_CONFIG_SHAPES[ns] ?? {}) })) {
+      const kind = valueKind(value);
+      const set = kinds.get(key) ?? new Set<string>();
+      if (kind !== undefined) set.add(kind);
+      kinds.set(key, set);
+    }
+  }
+  return kinds;
+})();
+
+/**
+ * A path profile's override keys that no analyzer reads, or whose value is of
+ * another kind than the setting takes. An override applies to the analyzers'
+ * settings for the profile's files; a misspelt key applied to nothing.
+ * @param name - The profile's name.
+ * @param overrides - Its overrides.
+ * @returns One message per bad key.
+ */
+function profileOverrideErrors(name: string, overrides: Record<string, unknown>): string[] {
+  const errors: string[] = [];
+  for (const [key, value] of Object.entries(overrides)) {
+    if (key === 'excludeFromGate' || key === 'excludeFromAnalysis' || key === 'severityCap') continue;
+    const kinds = PROFILE_OVERRIDE_KINDS.get(key);
+    if (!kinds) {
+      errors.push(`Path profile "${name}" : override "${key}" is no analyzer setting, so it would change nothing (settings such as "maxLinesPerMethod" or "requireFunctionDocs" are overridable)`);
+      continue;
+    }
+    const given = valueKind(value);
+    if (given !== undefined && kinds.size > 0 && !kinds.has(given)) {
+      errors.push(`Path profile "${name}" : override "${key}" must be ${[...kinds].join(' or ')}, not ${given}`);
+    }
+  }
+  return errors;
+}
+
 /**
  * Validate path profiles structure and values.
  */
@@ -861,6 +900,7 @@ function validatePathProfiles(profiles: PathProfile[] | undefined): string[] {
           `Path profile "${profile.name}" : "excludeFromGate" must be a boolean — got "${String(overrides.excludeFromGate)}"`
         );
       }
+      errors.push(...profileOverrideErrors(profile.name, overrides));
     }
 
     // Check for duplicate names

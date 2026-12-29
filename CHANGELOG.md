@@ -18,6 +18,8 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 
 ### Fixed
 
+- A path profile's `overrides` now set the rules' thresholds for the files it matches (`"maxLinesPerMethod": 50` under `src/**`, `"requireFunctionDocs": false` under `scripts/**`), including turning on a rule the project turned off. They reached no rule before: the config was accepted, `config effective` displayed it as applied, and every file was judged with the project's thresholds. An override no analyzer reads (a misspelt key) or of the wrong kind is refused, naming the profile and key.
+
 - A documentation rule turned off in config (`requireFunctionDocs: false` for `function-documentation` and `method-documentation`, `requireClassDocs: false` for `class-documentation`) reports `notApplicable` naming the setting. It reported `clean`, as if it had judged every function and found nothing. Rules declare such a switch with `disabledBy`.
 - A doc comment with a placeholder line keeps the sentence after it when that sentence opens with a code span, quote or digit (`` `id` must be non-empty. ``). Only a line opening in lowercase continues the placeholder.
 

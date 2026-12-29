@@ -12,6 +12,7 @@
 import { MIGRATED_RULES } from './rules/registry.js';
 import { RUNTIME_DEFAULT_CONFIGS } from '../config/effectiveConfig.js';
 import type { ThresholdValues } from './types.js';
+import { groupThresholds, switchedOn, type ProfileGroup, type RuleSwitches } from './profileThresholds.js';
 
 /**
  * Resolve the per-rule threshold map for every migrated rule from the
@@ -47,7 +48,8 @@ export function resolvePhaseThresholds(
 /**
  * The rules this run enables: every migrated rule, less each opt-in rule
  * (`enabledBy`) whose switch the resolved thresholds do not carry, and each
- * rule whose off switch (`disabledBy`) they set to `false`.
+ * rule whose off switch (`disabledBy`) they set to `false` — unless a path
+ * profile's overrides switch it on for some files (it then runs for those).
  *
  * Edit-scoped rules (`judgesEdits`) run only when the run has an edit to judge;
  * whole-repository rules (`judgesWholeRepository`) only when the run is not scoped.
@@ -55,13 +57,17 @@ export function resolvePhaseThresholds(
  * @param thresholds - The per-rule thresholds from {@link resolvePhaseThresholds}.
  * @param editJudged - Whether the run knows the lines its edit added.
  * @param scoped - Whether the run reads only a subset of the project's files.
+ * @param groups - The run's path-profile groups, whose overrides may switch a rule on.
  * @returns The enabled rule ids.
  */
-export function enabledPhaseRules(thresholds: ReadonlyMap<string, ThresholdValues>, editJudged = false, scoped = false): Set<string> {
+export function enabledPhaseRules(thresholds: ReadonlyMap<string, ThresholdValues>, editJudged = false, scoped = false, groups: readonly ProfileGroup[] = []): Set<string> {
+  const onSomewhere = (rule: RuleSwitches & { id: string }): boolean => {
+    const base = thresholds.get(rule.id) ?? {};
+    return switchedOn(rule, base) || groups.some((g) => switchedOn(rule, groupThresholds(rule, base, g.overrides) ?? base));
+  };
   return new Set(
     MIGRATED_RULES
-      .filter((rule) => !rule.enabledBy || thresholds.get(rule.id)?.[rule.enabledBy] != null)
-      .filter((rule) => !rule.disabledBy || thresholds.get(rule.id)?.[rule.disabledBy] !== false)
+      .filter(onSomewhere)
       .filter((rule) => !rule.judgesEdits || editJudged)
       .filter((rule) => !rule.judgesWholeRepository || !scoped)
       .map((rule) => rule.id),

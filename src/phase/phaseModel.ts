@@ -41,6 +41,7 @@ import { loadTailwindConfig, tokensToStyleTokens } from '../styles/tailwindConfi
 import { projectRootOf } from '../utils/installedPackage.js';
 import { findFiles, UNREAD_STYLE_EXTENSIONS, getSourceExtensions, sourceExtensionOf } from '../utils/fileDiscovery.js';
 import type { CandidateSite, CorpusContext, ParsedFile, ExternalTableDecl, FactKind, FileFactKind, Finding, OracleShortfall, ReachabilityFact, ReceiverProvenanceFact, RuleDefinition, ThresholdValues, UnprovenModule, UnresolvedImportFact, UnresolvedQuerySite, TestFunctionsFact, SchemaDeclaration } from './types.js';
+import { groupThresholds, switchedOn, type ProfileGroup } from './profileThresholds.js';
 import type { DataAccessCallCandidate } from '../facts/dataAccess.js';
 import type { ExportSymbolFact, FileImportsFact, ImportSpecifiersFact } from '../facts/imports.js';
 import type { FileDiff } from '../facts/edits.js';
@@ -175,6 +176,9 @@ export interface PhaseInfra {
   corpusFiles?: readonly string[];
   /** The coverage `testGlobs`: the files `test-functions` reads for reach. */
   testGlobs?: readonly string[];
+  /** Files grouped by their path profiles' overrides: a rule whose thresholds a
+   *  group changes runs again for it (profileThresholds.ts). */
+  profileGroups?: readonly ProfileGroup[];
   /** Virtual-module specifiers (config, default DEFAULT_VIRTUAL_MODULES). */
   importVirtualModules?: readonly string[];
   /** tsconfig `paths` + `baseUrl` for alias classification + resolution. */
@@ -1052,38 +1056,54 @@ async function analyzeAll(
     const ruleFacts = Object.fromEntries(
       rule.needs.facts.map((f: FactKind) => [f, scopeToFormats(facts.get(f), itemFormats.get(f as FileFactKind), formatsReading(rule.needs.languages, f))]),
     );
-    const ctx = {
-      facts: ruleFacts,
-      formats: rule.needs.formats,
-      thresholds: thresholdsByRule.get(rule.id) ?? {},
-      projectRoot: infra.projectRoot,
-      scoped: infra?.scoped === true,
-      editLines: infra?.editLines,
-      testDiffs,
-      configDiffs,
-      sourceEdits: infra?.sourceEdits,
-      deletedFiles: infra?.deletedFiles,
-      testGlobs: infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
-      // §15 — a rule that cannot run pushes its coverage diagnostic onto the
-      // run's single diagnostic channel; collected here and carried out on the
-      // result rather than left to each rule's private return shape.
-      emitDiagnostic: (diagnostic: CoverageDiagnostic) => {
-        diagnostics.push(diagnostic);
-      },
-      // Directive H — candidate emission is the audit's only dependency on app/.
-      // A rule that declares `dispositions` selects sites *before* its classifier
-      // runs and emits each through this channel with the disposition it assigned
-      // (including `clean`). Collected here and carried out for the artifact writer.
-      emitCandidate: (candidate: CandidateSite) => {
-        candidates.push(candidate);
-      },
+    /** Run the rule with these thresholds; keep what it reports on the files `keep` accepts. */
+    const runWith = async (thresholds: ThresholdValues, keep: (file: string | undefined) => boolean): Promise<void> => {
+      const ctx = {
+        facts: ruleFacts,
+        formats: rule.needs.formats,
+        thresholds,
+        projectRoot: infra.projectRoot,
+        scoped: infra?.scoped === true,
+        editLines: infra?.editLines,
+        testDiffs,
+        configDiffs,
+        sourceEdits: infra?.sourceEdits,
+        deletedFiles: infra?.deletedFiles,
+        testGlobs: infra?.testGlobs ?? DEFAULT_TEST_GLOBS,
+        // §15 — a rule that cannot run pushes its coverage diagnostic onto the
+        // run's single diagnostic channel; collected here and carried out on the
+        // result rather than left to each rule's private return shape.
+        emitDiagnostic: (diagnostic: CoverageDiagnostic) => {
+          if (keep(diagnostic.file)) diagnostics.push(diagnostic);
+        },
+        // Directive H — candidate emission is the audit's only dependency on app/.
+        // A rule that declares `dispositions` selects sites *before* its classifier
+        // runs and emits each through this channel with the disposition it assigned
+        // (including `clean`). Collected here and carried out for the artifact writer.
+        emitCandidate: (candidate: CandidateSite) => {
+          if (keep(candidate.file)) candidates.push(candidate);
+        },
+      };
+      // Spec 38 R2 — per-rule timing on the phase path (the legacy `withRuleTiming`
+      // wrappers no longer run for migrated rules). Records the full async analyze
+      // under the rule's ID so the gate's per-rule breakdown reports the dominant
+      // rule again, not `(no rules recorded)`.
+      const ruleFindings = (await withRuleTimingAsync(rule.id, () => analyzeRule(rule, ctx as never, { tailwindClasses: tailwindClassesFor(infra.projectRoot) })) as readonly Finding[])
+        .filter((f) => keep(f.file));
+      appendAll(findings, rule.judgesEdits ? onEditLines(ruleFindings, infra?.editLines, rule.judgesRemovals ? unanchoredTests : NO_FILES) : ruleFindings);
     };
-    // Spec 38 R2 — per-rule timing on the phase path (the legacy `withRuleTiming`
-    // wrappers no longer run for migrated rules). Records the full async analyze
-    // under the rule's ID so the gate's per-rule breakdown reports the dominant
-    // rule again, not `(no rules recorded)`.
-    const ruleFindings = await withRuleTimingAsync(rule.id, () => analyzeRule(rule, ctx as never, { tailwindClasses: tailwindClassesFor(infra.projectRoot) })) as readonly Finding[];
-    appendAll(findings, rule.judgesEdits ? onEditLines(ruleFindings, infra?.editLines, rule.judgesRemovals ? unanchoredTests : NO_FILES) : ruleFindings);
+
+    // The run's thresholds judge every file except those a path profile gives
+    // other thresholds for this rule; each such group is judged with its own.
+    const base = thresholdsByRule.get(rule.id) ?? {};
+    const overridden = (infra?.profileGroups ?? [])
+      .map((group) => ({ files: group.files, thresholds: groupThresholds(rule, base, group.overrides) }))
+      .filter((g): g is { files: ReadonlySet<string>; thresholds: ThresholdValues } => g.thresholds !== undefined);
+    const inGroup = (file: string | undefined): boolean => file !== undefined && overridden.some((g) => g.files.has(file));
+    if (switchedOn(rule, base)) await runWith(base, (file) => !inGroup(file));
+    for (const group of overridden) {
+      if (switchedOn(rule, group.thresholds)) await runWith(group.thresholds, (file) => file !== undefined && group.files.has(file));
+    }
   }
   return { findings, diagnostics, candidates };
 }

@@ -18,6 +18,7 @@ import { partitionGenerated, gitattributesLines, noteUndeclaredGenerated, collap
 import { loadConfig, resolveProjectConfig, type RejectedConfigEntry } from './config/configLoader.js';
 import { mergePathProfiles, DEFAULT_TEST_GLOBS } from './config/defaults.js';
 import { resolvePathProfile } from './config/pathProfiles.js';
+import { profileGroups, type ProfileGroup } from './phase/profileThresholds.js';
 import { checkThresholdRationales } from './config/thresholdRationales.js';
 import { readProjectLintThresholds, thresholdsToAnalyzerConfig } from './config/lintConfigReader.js';
 import { computeThresholdSources } from './config/effectiveConfig.js';
@@ -1154,6 +1155,8 @@ interface PhasePrep {
   edit: EditScope['edit'] | undefined;
   enabledRules: ReadonlySet<string>;
   resolveFileProfile: (file: string) => ReturnType<typeof resolvePathProfile>;
+  /** The files grouped by their path profiles' threshold overrides. */
+  profileGroups: readonly ProfileGroup[];
   vendorSurfaces: VendorSurfaces | undefined;
   /** Filled by the pipeline's stage 2: each file's facts, produced on its parse. */
   preProduced: Map<string, PreProducedFile>;
@@ -1211,6 +1214,7 @@ function preparePhaseRun(inputs: {
     }
     return resolved;
   };
+  const groups = profiles?.length ? profileGroups(files, (file) => resolveFileProfile(file).overrides) : [];
   return {
     thresholds,
     configDiffs,
@@ -1219,8 +1223,9 @@ function preparePhaseRun(inputs: {
     testGlobs,
     deletedFiles,
     edit,
-    enabledRules: enabledPhaseRules(thresholds, edit?.kind === 'known', isScoped),
+    enabledRules: enabledPhaseRules(thresholds, edit?.kind === 'known', isScoped, groups),
     resolveFileProfile,
+    profileGroups: groups,
     vendorSurfaces: installedVendorSurfaces(root),
     preProduced: new Map(),
   };
@@ -1380,7 +1385,7 @@ async function runPhaseModelStage(inputs: {
   let schemaUsageCount = 0;
 
   if (MIGRATED_RULES.length > 0) {
-    const { thresholds, configDiffs, testDiffs, sourceEdits, testGlobs, deletedFiles, edit, enabledRules, resolveFileProfile, vendorSurfaces, preProduced } = prep
+    const { thresholds, configDiffs, testDiffs, sourceEdits, testGlobs, deletedFiles, edit, enabledRules, resolveFileProfile, profileGroups: groups, vendorSurfaces, preProduced } = prep
       ?? preparePhaseRun({ mergedOptions, root, files, isScoped, pipelineAnalyzerConfig });
     if (edit?.kind === 'unavailable') editUnavailableReason = edit.reason;
     phaseEnabledRules = enabledRules;
@@ -1394,6 +1399,7 @@ async function runPhaseModelStage(inputs: {
       prismaModels: prep?.prismaModels ?? prismaModelsInCorpus((infraConfig.corpusFiles as string[] | undefined) ?? []).models,
       // uncovered-risk reads the test files these match for reach (never reports them).
       testGlobs,
+      profileGroups: groups,
       importVirtualModules: infraConfig.importVirtualModules as string[] | undefined,
       tsconfigAliases: infraConfig.tsconfigAliases as PhaseInfra['tsconfigAliases'],
       packageEntryPoints: infraConfig.packageEntryPoints as string[] | undefined,
