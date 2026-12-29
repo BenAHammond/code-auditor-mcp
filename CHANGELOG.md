@@ -18,6 +18,9 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 
 ### Fixed
 
+- `flaky-mask`: a `retry`/`retries` key counts as a test's options only when a call's `(` directly encloses its object. An object in a test's table of cases (`[ { retries: 2 } ]`, inline or expanded) is no longer reported as a retry added to the test. An errgroup goroutine handed a call that returns its function (`g.Go(worker(ctx))`) is now recognised.
+- A doc comment that glues a placeholder marker to the declared name (`// Stub: fill in.` above `func Stub`) is still read as a placeholder; only the name followed by a space opens a doc.
+
 - When a session is opened on a plain folder of several repositories (no `.git` or `.codeauditor.json` of its own), the plugin's audit hook judges an edit in the repository holding the file instead of the whole folder, which rooted the daemon at all of them. A session on a repository is unchanged.
 - A file the daemon's watcher sees change while a re-audit is already running is queued for the next one; before, it was dropped, and the hook kept reading the file as stale and passing silently.
 - **The daemon no longer pegs the CPU indefinitely.** Three defects combined to keep a daemon at 100% CPU for days on a large root:

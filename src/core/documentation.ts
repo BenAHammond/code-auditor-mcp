@@ -124,8 +124,9 @@ const PLACEHOLDER_TAG = /^(?:TODO|FIXME|XXX)(?=$|[\s:(!])/;
 const PLACEHOLDER_WORD = /^(?:todo|fixme|xxx|wip|tbd|stub|placeholder)\s*(?:\([^)]*\)\s*)?(?::|$)/i;
 const PLACEHOLDER_JSDOC = /^@todo\b/i;
 const isPlaceholderLine = (line: string, name?: string): boolean =>
-  // A line opening with the declared name (`// TODO returns an empty Context.` above `func TODO`) is its doc.
-  !(name && line.startsWith(name) && !/[\w$]/.test(line.charAt(name.length)))
+  // A line opening with the declared name and a space (`// TODO returns an empty Context.` above
+  // `func TODO`) is its doc; `stub: fill in` above `stub` is still a placeholder.
+  !(name && line.startsWith(name) && /\s/.test(line.charAt(name.length)))
   && (PLACEHOLDER_TAG.test(line) || PLACEHOLDER_WORD.test(line) || PLACEHOLDER_JSDOC.test(line));
 /** TSDoc's block `@inheritDoc` (not the inline `{@inheritDoc X}`): the doc is the overridden member's. */
 const INHERIT_BLOCK = /(?:^|[\s*])@inheritDoc\b/i;

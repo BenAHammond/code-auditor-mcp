@@ -85,36 +85,41 @@ const RUNNER_RETRY_CONTEXT = /\b(?:it|test|describe|suite|bench)(?:\.\w+)*\s*\(|
  * The line that opens the object a key on line `n` sits in, when it opens on an
  * earlier line (`it('x', {` above `  retry: 3,`); '' when the key's own line
  * opens it inside a call it makes (`setDefaultOptions({ mutations: { retry: 1 } })`).
- * An object standing alone on the key's line is an argument of a call an earlier
- * line opens (Prettier's `it(\n  'long name',\n  { retry: 3 },`): then that call's
- * line, or after the closers ending an earlier argument (`}, { retry: 3 });`). One
- * assigned or set as a property (`const policy = { retries: 3 }`) is a value the
- * test builds, not a call's options.
+ * An object that opens without its key line opening it is a call's options only
+ * when a call's `(` directly encloses it (Prettier's `it(\n  'long name',\n  { retry: 3 },`,
+ * or `}, { retry: 3 });` after a test's body): then that call's line. One in a list
+ * (`[ { retries: 2 } ]`), or assigned in a function body (`const policy = { retries: 3 }`),
+ * is a value the test builds, not a call's options.
  */
 function objectOpener(lines: readonly string[], n: number, code: string): string {
   const own = /\{[^}]*\b(?:retry|retries)\s*:/.exec(code);
-  // Only closers may precede it: `}, { retry: 3 });` is the options after a test's body.
-  if (own) return /^[\s)}\],]*$/.test(code.slice(0, own.index)) ? callOpener(lines, n) : '';
+  if (own) return enclosingCall(lines, n - 1, code.slice(0, own.index));
   let depth = 0;
   for (let i = n - 2; i >= 0 && i >= n - 8; i--) {
     const text = unquoted(lines[i]);
     for (let k = text.length - 1; k >= 0; k--) {
       if (text[k] === '}') depth++;
-      // An object opened after only closers (`}, {` then `retry: 3,`) is a call's trailing options.
-      else if (text[k] === '{' && --depth < 0) return /^[\s)}\],]*$/.test(text.slice(0, k)) ? callOpener(lines, i + 1) : text;
+      else if (text[k] === '{' && --depth < 0) return enclosingCall(lines, i, text.slice(0, k));
     }
   }
   return '';
 }
 
-/** The nearest earlier line (within eight) holding a `(` still open at line `n`; '' when none. */
-function callOpener(lines: readonly string[], n: number): string {
+/**
+ * The line of the call whose `(` directly encloses what follows `before` on line
+ * `index` (0-based), within eight lines; '' when the innermost open bracket is a
+ * list's `[` or a block's or object's `{`.
+ */
+function enclosingCall(lines: readonly string[], index: number, before: string): string {
   let depth = 0;
-  for (let i = n - 2; i >= 0 && i >= n - 8; i--) {
-    const text = unquoted(lines[i]);
+  for (let i = index, text = before; i >= 0 && i >= index - 8; i--, text = unquoted(lines[i] ?? '')) {
     for (let k = text.length - 1; k >= 0; k--) {
-      if (text[k] === ')') depth++;
-      else if (text[k] === '(' && --depth < 0) return text;
+      const ch = text[k];
+      if (ch === ')' || ch === ']' || ch === '}') depth++;
+      else if (ch === '(' || ch === '[' || ch === '{') {
+        if (depth === 0) return ch === '(' ? text : '';
+        depth--;
+      }
     }
   }
   return '';
@@ -253,8 +258,9 @@ function httpClientLiteralLines(lines: readonly string[], from: number, to: numb
  */
 function waitsOutOwnDeadline(lines: readonly string[], from: number, sleepLine: number, sleep: number | undefined): boolean {
   if (sleep === undefined) return false;
-  // A goroutine: `go f(…)`, `go func`, or an errgroup's / WaitGroup's `g.Go(fn)` handed a function (not `nav.Go("/home")`).
-  if (lines.slice(from, sleepLine - 1).some((l) => /^\s*go\s+[\w.]+\s*\(|^\s*go\s+func\b|\.Go\s*\(\s*(?:func\b|[A-Za-z_][\w.]*\s*\))/.test(unquoted(l)))) return false;
+  // A goroutine: `go f(…)`, `go func`, or an errgroup's / WaitGroup's `g.Go(…)` handed a function:
+  // a literal, a name (`g.Go(serve)`) or a call returning one (`g.Go(worker(ctx))`); not `nav.Go("/home")`.
+  if (lines.slice(from, sleepLine - 1).some((l) => /^\s*go\s+[\w.]+\s*\(|^\s*go\s+func\b|\.Go\s*\(\s*(?:func\b|[A-Za-z_][\w.]*\s*[()])/.test(unquoted(l)))) return false;
   const clientLines = httpClientLiteralLines(lines, from, sleepLine - 1);
   for (let i = from; i < sleepLine - 1; i++) {
     if (/\btime\.Sleep\s*\(/.test(lines[i])) continue;

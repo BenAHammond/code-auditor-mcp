@@ -80,7 +80,7 @@ const FILES = {
     '',
   ].join('\n'),
   'go.mod': 'module example.com/ctx\n\ngo 1.22\n',
-  'ctx/ctx.go': 'package ctx\n\n// Context carries values.\ntype Context interface{}\n\n// TODO returns a non-nil, empty Context.\nfunc TODO() Context { return nil }\n',
+  'ctx/ctx.go': 'package ctx\n\n// Context carries values.\ntype Context interface{}\n\n// TODO returns a non-nil, empty Context.\nfunc TODO() Context { return nil }\n\n// Stub: fill in.\nfunc Stub() {}\n',
 };
 
 describe('documentation rules on TypeScript forms', () => {
@@ -125,6 +125,10 @@ describe('documentation rules on TypeScript forms', () => {
 
   it('reads a Go doc opening with its function\'s name as a doc, though the name is TODO', () => {
     expect(named('TODO')).toEqual([]);
+  });
+
+  it('still reads a placeholder that only glues its marker to the name as a placeholder', () => {
+    expect(named('Stub').map((v) => v.message)).toEqual([expect.stringContaining('says nothing')]);
   });
 
   it('says to replace a comment that says nothing, not to add one above it', () => {
