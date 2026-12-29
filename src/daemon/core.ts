@@ -15,7 +15,7 @@
  */
 
 import { EventEmitter } from 'node:events';
-import { watch, statSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { watch, statSync, existsSync, readFileSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -32,7 +32,7 @@ import {
   detectRunInput,
 } from '../ledger.js';
 import { resolveProjectConfig } from '../config/configLoader.js';
-import { discoverFilesDetailed, getSourceExtensions, sourceExtensionOf } from '../utils/fileDiscovery.js';
+import { discoverFilesDetailed, isDiscoverable } from '../utils/fileDiscovery.js';
 import { initParsers, LanguageRegistry } from '../languages/index.js';
 import {
   hashAndStatFiles,
@@ -78,6 +78,10 @@ export interface DaemonCoreOptions {
   projectRoot: string;
   configName?: string;
   idleTimeoutMs: number;
+  /** The longest the first full audit may run; past it the daemon records a stall and exits. Unset: no limit. */
+  seedTimeoutMs?: number;
+  /** The daemon log a recorded stall names. */
+  stallLogPath?: string;
   /** Called whenever the observable state changes (indexing→ready, etc.). */
   onState?: (state: DaemonState) => void;
   /** Called whenever the findings set is updated (seed or warm re-audit). */
@@ -118,6 +122,7 @@ export class DaemonCore extends EventEmitter {
 
   private reindexing = false;
   private lastActivityAt = Date.now();
+  private readonly seedDeadline: SeedDeadline;
   private activeConnections = 0;
   private shutdownRequested = false;
   private config: AuditConfig | null = null;
@@ -131,6 +136,7 @@ export class DaemonCore extends EventEmitter {
     this.projectRoot = path.resolve(options.projectRoot);
     this.configName = options.configName;
     this.idleTimeoutMs = options.idleTimeoutMs;
+    this.seedDeadline = new SeedDeadline(this.projectRoot, options.seedTimeoutMs, options.stallLogPath ?? null);
     if (options.onState) this.on('state', options.onState);
   }
 
@@ -145,7 +151,11 @@ export class DaemonCore extends EventEmitter {
     this.markActivity();
   }
 
-  /** Faces call this on any client activity so the idle timer resets (R5). */
+  /**
+   * Faces call this on any client activity so the idle timer resets (R5). Only
+   * client contact counts: not the daemon's own seed or re-audits, and not a file
+   * change the watcher sees, or a daemon nobody asks lives as long as the tree changes.
+   */
   markActivity(): void {
     this.lastActivityAt = Date.now();
   }
@@ -190,6 +200,7 @@ export class DaemonCore extends EventEmitter {
 
   /** Map pipeline + local progress events onto the phase machine (R3). */
   private onSeedProgress(p: AuditProgress): void {
+    this.seedDeadline.check(this.progress?.filesTotal ?? 0);
     const ph = p.phase;
     if (ph === 'stage2') {
       // File-level numerator — the pipeline also emits stage1 parse-failure
@@ -366,21 +377,28 @@ export class DaemonCore extends EventEmitter {
     this.heartbeat = heartbeat;
     this.idleTimer = startIdleTimer(() => this.checkIdle());
 
-    await this.seed();
+    // A seed past its limit (a root far larger than the project: copies, corpora)
+    // is abandoned as a stall, so hooks report it rather than a daemon spinning on.
+    this.seedDeadline.start(() => void this.shutdown('seed timeout'), () => this.progress?.filesTotal ?? 0);
+    try {
+      await this.seed();
+    } finally {
+      this.seedDeadline.stop();
+    }
+    if (this.shutdownRequested) return;
     // A seed that finished proves the project audits again: drop any stall a
     // previous daemon's watchdog recorded, so hooks stop reporting it.
     rmSync(resolveDaemonStallPath(this.projectRoot), { force: true });
 
     this.status = 'ready';
-    this.markActivity();
     this.emitState();
     this.startWatcher();
   }
 
+  // No client contact for the idle timeout: exit, whatever the daemon is doing.
   private checkIdle(): void {
     if (this.shutdownRequested) return;
     if (this.activeConnections > 0) return;
-    if (this.status !== 'ready') return;
     if (Date.now() - this.lastActivityAt < this.idleTimeoutMs) return;
     void this.shutdown('idle timeout');
   }
@@ -388,7 +406,6 @@ export class DaemonCore extends EventEmitter {
   private async seed(): Promise<void> {
     this.status = 'indexing';
     this.seedStartedAt = Date.now();
-    this.markActivity();
 
     const discovered = await discoverFilesDetailed(this.projectRoot, {
       includePaths: this.config?.includePaths,
@@ -488,9 +505,9 @@ export class DaemonCore extends EventEmitter {
         // SQLite DB (a user-level OS cache, outside the project tree) every ~20s;
         // without this filter an in-tree `.cache`/`node_modules` change would (a)
         // reset the idle timer forever and (b) re-audit on every such write.
-        // Only a source-path change is a corpus change.
-        if (!isSourcePath(abs, this.projectRoot)) return;
-        this.markActivity();
+        // Only a change to a file the audit reads is a corpus change, and it is
+        // no client contact: it queues a re-audit without keeping the daemon alive.
+        if (!isSourcePath(abs, this.projectRoot, this.config)) return;
         this.pendingWatchPaths.add(abs);
         if (this.watchDebounce) clearTimeout(this.watchDebounce);
         this.watchDebounce = setTimeout(() => void this.reconcile(), WATCH_DEBOUNCE_MS);
@@ -519,7 +536,6 @@ export class DaemonCore extends EventEmitter {
     const prevStatus = this.status;
     this.status = 'reindexing';
     this.emitState();
-    this.markActivity();
 
     try {
       // Classify each affected path as changed/added/deleted against the record.
@@ -533,7 +549,7 @@ export class DaemonCore extends EventEmitter {
         // produces. A bare "something changed" signal would re-audit (near the
         // full corpus) on every persist and loop. Only source paths are a corpus
         // change; drop infra + non-source noise before classification.
-        if (!isSourcePath(abs, this.projectRoot)) continue;
+        if (!isSourcePath(abs, this.projectRoot, this.config)) continue;
         const key = path.relative(this.projectRoot, abs);
         const rec = this.snapshot.files[key];
         if (!existsSync(abs)) {
@@ -623,7 +639,6 @@ export class DaemonCore extends EventEmitter {
     } finally {
       this.reindexing = false;
       if (!this.shutdownRequested) this.status = prevStatus;
-      this.markActivity();
       this.emitState();
     }
   }
@@ -762,6 +777,65 @@ function derivePhaseEta(
 }
 
 /**
+ * The first audit's time limit. Past it the overrun is recorded as a stall (a hook
+ * reports it, naming the root and how to narrow it, and starts no daemon into it)
+ * and the daemon is told to stop. Checked by a timer and on every progress tick:
+ * a seed whose work never yields to the event loop between ticks starves a timer.
+ */
+class SeedDeadline {
+  private timer: NodeJS.Timeout | null = null;
+  private startedAt = 0;
+  private onExpire: (() => void) | null = null;
+
+  constructor(private readonly projectRoot: string, private readonly limitMs: number | undefined, private readonly logPath: string | null) {}
+
+  /**
+   * Start the clock.
+   * @param onExpire - Stops the daemon; called once, when the limit passes.
+   * @param filesTotal - The files the seed is auditing, for the record.
+   */
+  start(onExpire: () => void, filesTotal: () => number): void {
+    if (!this.limitMs) return;
+    this.startedAt = Date.now();
+    this.onExpire = onExpire;
+    this.timer = setTimeout(() => this.expire(filesTotal()), this.limitMs);
+  }
+
+  /**
+   * Expire now if the limit has passed (a progress tick).
+   * @param filesTotal - The files the seed is auditing.
+   */
+  check(filesTotal: number): void {
+    if (this.onExpire && Date.now() - this.startedAt > (this.limitMs ?? Infinity)) this.expire(filesTotal);
+  }
+
+  /** The seed finished, or the daemon is stopping: the clock no longer runs. */
+  stop(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.onExpire = null;
+  }
+
+  private expire(filesTotal: number): void {
+    const onExpire = this.onExpire;
+    if (!onExpire) return;
+    this.stop();
+    const marker = resolveDaemonStallPath(this.projectRoot);
+    try {
+      mkdirSync(path.dirname(marker), { recursive: true });
+      writeFileSync(marker, `${JSON.stringify({
+        at: Date.now(), stallMs: this.limitMs, pid: process.pid, logPath: this.logPath,
+        reason: 'seed', filesTotal, projectRoot: this.projectRoot,
+      })}\n`);
+    } catch (err) {
+      console.error(`[code-auditor-daemon] could not record the seed stall at ${marker}: ${(err as Error).message}`);
+    }
+    console.error(`[code-auditor-daemon] FATAL: the first audit of ${this.projectRoot} did not finish within ${this.limitMs} ms; stopping.`);
+    onExpire();
+  }
+}
+
+/**
  * True if a watcher-flagged path belongs to the audited corpus (R5). The
  * watcher reports every change under the root — including any SQLite DB, WAL,
  * and SHM files an in-tree `.cache`/`node_modules` write produces — so the
@@ -770,17 +844,17 @@ function derivePhaseEta(
  *
  * @param abs The absolute path the watcher reported.
  * @param projectRoot The audited project's root.
- * @returns True when the path is inside the root, outside node_modules/.git/.cache,
- *   and has an extension the audit reads (a dotenv name counts as `.env`).
+ * @param config The project config's include and exclude globs, when there is one.
+ * @returns True when discovery of the root would yield the path: inside it, not
+ *   under a default-excluded directory (`dist/`, `node_modules/`) or a gitignored
+ *   one, inside the include globs and outside the exclude globs, with an extension
+ *   the audit reads (a dotenv name counts as `.env`).
  */
-export function isSourcePath(abs: string, projectRoot: string): boolean {
-  const rel = path.relative(projectRoot, abs);
-  if (!rel || rel === '.' || rel.startsWith('..') || path.isAbsolute(rel)) return false;
-  const parts = rel.split(path.sep);
-  if (parts.some((p) => p === 'node_modules' || p === '.git' || p === '.cache')) return false;
-  // sourceExtensionOf, not path.extname: an edited `.env.test` is a dotenv
-  // file (`.env`), so its change re-audits it like any other source.
-  return getSourceExtensions().has(sourceExtensionOf(abs).toLowerCase());
+export function isSourcePath(abs: string, projectRoot: string, config?: Pick<AuditConfig, 'includePaths' | 'excludePaths'> | null): boolean {
+  // The audit's own discovery rules (default exclusions such as `dist/`, the
+  // nearest repo's .gitignore, the config's include/exclude globs): a build
+  // writing output or an edit in an excluded tree is not a change to the audit.
+  return isDiscoverable(abs, projectRoot, { includePaths: config?.includePaths, excludePaths: config?.excludePaths });
 }
 
 /** Claim the daemon lease row and start the heartbeat (R5). Returns the lease id + timer. */

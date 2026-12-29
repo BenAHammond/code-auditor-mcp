@@ -18,6 +18,12 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 
 ### Fixed
 
+- **The daemon no longer pegs the CPU indefinitely.** Three defects combined to keep a daemon at 100% CPU for days on a large root:
+  - Only client contact (a hook's request, a socket or LSP connection) now resets its idle timer. File changes it watches and its own audits no longer do, so a daemon nobody asks exits at `daemon.idleTimeoutMs`, even while its tree keeps changing.
+  - The idle timeout also applies while the first audit is still running. Before, a daemon never timed out until its seed finished.
+  - The first audit now has a limit, `daemon.seedTimeoutMs` (default 15 minutes). Past it the run is recorded as a stall, and hooks report it as a broken run naming the root and how to narrow it with `includePaths`/`excludePaths`. No new daemon is started into it.
+  - The watcher counts only files the audit actually reads, by the same rules as discovery: build output such as `dist/`, gitignored trees and excluded globs no longer trigger re-audits.
+
 - `function-documentation` now judges an exported arrow or function expression (`export const f = () => …`), finding its doc above the declaration. Before, no documentation rule saw the commonest modern form of exported function.
 - A doc comment above a member's decorators (`/** … */ @Log() get()`) documents the member, and an overloaded function's or method's doc on its first signature documents the implementation; neither is reported as missing.
 - An ECMAScript `#private` method is not judged as public API by `method-documentation`.

@@ -1084,17 +1084,25 @@ true satisfies _MissingKey extends never ? true : never;
  *
  * `autoStart` (default `false`): NOT IMPLEMENTED — declared, defaulted, and
  * validated, but never read by any entry point. Setting it to `true` is rejected
- * by config validation rather than silently ignored. A daemon is only ever
- * started by `code-audit daemon start`.
+ * by config validation rather than silently ignored. A daemon is started by
+ * `code-audit daemon start`, or by a hook's `changed` when none is running.
  *
  * `idleTimeoutMs` (default 5 min): the daemon exits after this much time with no
- * active client, no LSP connection, and no watcher-triggered re-audit. Recorded
- * decision: exit-after-inactivity beats a lingering process the user forgot; the
- * restart (`code-audit daemon start` or an editor reconnect) is a single command.
+ * client contact (a hook's request, a socket or LSP connection), whatever it is
+ * doing: still seeding, or re-auditing files the watcher saw change. File changes
+ * and its own work are not contact, so a daemon nobody asks never outlives this.
+ * Recorded decision: exit-after-inactivity beats a lingering process the user
+ * forgot; the next hook or editor request starts it again.
+ *
+ * `seedTimeoutMs` (default 15 min): the longest the first full audit may run. A
+ * seed past it is abandoned and recorded as a stall, so hooks report it (naming
+ * the project root and how to narrow it) instead of a daemon spinning for days
+ * over a root far larger than the project.
  */
 export interface DaemonConfig {
   autoStart?: boolean;
   idleTimeoutMs?: number;
+  seedTimeoutMs?: number;
 }
 
 // Legacy type aliases for backward compatibility

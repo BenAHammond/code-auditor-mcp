@@ -43,6 +43,12 @@ export interface DaemonStall {
   stallMs: number;
   /** The daemon log holding the FATAL line. */
   logPath: string | null;
+  /** `seed` when the first full audit overran its limit (it was progressing, not blocked). */
+  reason?: 'seed';
+  /** The files the overrun seed was auditing. */
+  filesTotal?: number;
+  /** The root the overrun seed was auditing. */
+  projectRoot?: string;
 }
 
 export interface ResolvedDaemon {
@@ -71,7 +77,10 @@ export function readDaemonStall(projectRoot: string, now = Date.now()): DaemonSt
   }
   if (typeof parsed.at !== 'number' || typeof parsed.stallMs !== 'number') return null;
   if (now - parsed.at >= STALL_COOLDOWN_MS) return null;
-  return { at: parsed.at, stallMs: parsed.stallMs, logPath: parsed.logPath ?? null };
+  return {
+    at: parsed.at, stallMs: parsed.stallMs, logPath: parsed.logPath ?? null,
+    ...(parsed.reason === 'seed' ? { reason: 'seed' as const, filesTotal: parsed.filesTotal, projectRoot: parsed.projectRoot } : {}),
+  };
 }
 
 /**
@@ -81,6 +90,18 @@ export function readDaemonStall(projectRoot: string, now = Date.now()): DaemonSt
  */
 export function describeDaemonStall(stall: DaemonStall): string {
   const limit = stall.stallMs < 10_000 ? `${stall.stallMs}ms` : `${Math.round(stall.stallMs / 1000)}s`;
+  if (stall.reason === 'seed') {
+    const root = stall.projectRoot ?? 'this project';
+    return (
+      `code-auditor: broken run. The background audit's first pass over ${root}` +
+      (stall.filesTotal ? ` (${stall.filesTotal} files)` : '') +
+      ` did not finish within its ${limit} limit at ${new Date(stall.at).toISOString()} and was stopped, so no findings are available. ` +
+      `If that root holds more than this project's code (other repositories, copies, corpora), narrow it with ` +
+      '`includePaths` or `excludePaths` in its .codeauditor.json; if it is all the project, raise `daemon.seedTimeoutMs`. ' +
+      (stall.logPath ? `See ${stall.logPath}. ` : '') +
+      'Retry with `code-audit daemon start`.'
+    );
+  }
   return (
     `code-auditor: broken run. The background audit for this project exceeded its ${limit} deadline ` +
     `at ${new Date(stall.at).toISOString()} and was stopped, so no findings are available. ` +

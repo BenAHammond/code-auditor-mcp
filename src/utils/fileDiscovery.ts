@@ -6,7 +6,7 @@
  * include/exclude patterns
  */
 
-import { promises as fs } from 'fs';
+import { promises as fs, existsSync } from 'fs';
 import { runGit } from '../git.js';
 import path from 'path';
 import type { FileAccounting } from '../services/fileAccounting.js';
@@ -667,6 +667,41 @@ export function filterFiles(
   }
 
   return filtered;
+}
+
+/**
+ * Whether discovery of `rootDir` (default exclusions, the nearest repository's
+ * `.gitignore`, the include and exclude globs, the source extensions) would
+ * yield `filePath`: the one test, per path, of what the audit reads. A watcher
+ * asks it of each changed path, so a build writing `dist/` or an edit in a
+ * gitignored or excluded tree is not a change to the audited code.
+ *
+ * @param filePath - An absolute path under `rootDir`.
+ * @param rootDir - The scan root.
+ * @param options - The config's include and exclude globs.
+ * @returns Whether the path is in the discovered set.
+ */
+export function isDiscoverable(
+  filePath: string,
+  rootDir: string,
+  options: { includePaths?: string[]; excludePaths?: string[] } = {},
+): boolean {
+  const root = path.resolve(rootDir);
+  const rel = path.relative(root, filePath);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  if (DEFAULT_EXCLUDED_FILES.has(path.basename(filePath))) return false;
+  if (!ALL_EXTENSIONS.includes(sourceExtensionOf(filePath))) return false;
+  if (classifyExcludedDir(filePath, DEFAULT_EXCLUDED_DIRS, root)) return false;
+  // The nearest repository at or below the root governs what is disowned, as in the walk.
+  for (let dir = path.dirname(filePath); ; dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, '.git'))) {
+      const index = gitIgnoreIndexFor(dir);
+      if (index && isIgnoredByGit(path.relative(dir, filePath), index)) return false;
+      break;
+    }
+    if (dir === root || path.dirname(dir) === dir) break;
+  }
+  return filterFiles([filePath], { ...options, rootDir: root }).length === 1;
 }
 
 /**

@@ -31,6 +31,8 @@ import { parseArgs, USAGE } from './args.js';
 import { startStallWatchdog } from './stallWatchdog.js';
 
 const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+/** The longest a first full audit may run before it is abandoned as a stall. */
+const DEFAULT_SEED_TIMEOUT_MS = 15 * 60 * 1000;
 
 /** Statuses during which an audit runs on the main thread. */
 const AUDITING: ReadonlySet<string> = new Set(['starting', 'indexing', 'reindexing']);
@@ -65,21 +67,34 @@ export function followAuditsWithExitSignals(
   core.on('state', (state: { status: string }) => apply(AUDITING.has(state.status)));
 }
 
+/** A positive finite number of milliseconds, or undefined. */
+const positiveMs = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
+
 /**
- * The `CODE_AUDITOR_DAEMON_IDLE_MS` override, or `undefined` when unset/invalid.
- * Single read site — the idle-timeout resolution consumes this; a value that is
- * not a positive finite number is treated as "not set" and falls through to the
- * config/default chain.
+ * A daemon duration: the CLI argument, else the environment variable, else the
+ * project config's `daemon` key, else the default. A value that is not a
+ * positive finite number counts as unset at every step.
+ * @param arg - The CLI argument, when given.
+ * @param envName - The environment override (`CODE_AUDITOR_DAEMON_IDLE_MS`).
+ * @param fromConfig - The project config's value, read only when needed.
+ * @param fallback - The default.
+ * @returns The duration in milliseconds.
  */
-function daemonIdleMsFromEnv(): number | undefined {
-  const envMs = Number(process.env.CODE_AUDITOR_DAEMON_IDLE_MS);
-  return Number.isFinite(envMs) && envMs > 0 ? envMs : undefined;
+async function daemonMs(arg: number | undefined, envName: string, fromConfig: () => Promise<unknown>, fallback: number): Promise<number> {
+  const configured = await fromConfig().catch((err: Error) => {
+    // An unreadable config is reported where the audit loads it; here it only means the default.
+    console.error(`[code-auditor-daemon] could not read the project config (${err.message}); using the default`);
+    return undefined;
+  });
+  return positiveMs(arg) ?? positiveMs(Number(process.env[envName])) ?? positiveMs(configured) ?? fallback;
 }
 
 export interface DaemonRunOptions {
   projectRoot: string;
   configName?: string;
   idleTimeoutMs?: number;
+  seedTimeoutMs?: number;
   /** Log state transitions to stderr (foreground) instead of running silent. */
   foreground?: boolean;
   /** Serve the LSP face over stdio (Face A) in addition to the socket face. */
@@ -111,28 +126,18 @@ export async function runDaemonForeground(options: DaemonRunOptions): Promise<vo
     process.exit(0);
   }
 
-  // Idle timeout resolution: CLI arg → env → config → default.
-  let idleTimeoutMs = options.idleTimeoutMs;
-  if (idleTimeoutMs === undefined || !Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
-    idleTimeoutMs = daemonIdleMsFromEnv();
-  }
-  if (idleTimeoutMs === undefined || !Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
-    try {
-      const { config } = await resolveProjectConfig(projectRoot);
-      idleTimeoutMs = config.daemon?.idleTimeoutMs;
-    } catch {
-      // No/invalid config — fall through to the default.
-    }
-  }
-  if (idleTimeoutMs === undefined || !Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
-    idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS;
-  }
+  // Durations: CLI arg → env → config → default. No/invalid config falls through to the default.
+  const daemonConfig = async () => (await resolveProjectConfig(projectRoot)).config.daemon;
+  const idleTimeoutMs = await daemonMs(options.idleTimeoutMs, 'CODE_AUDITOR_DAEMON_IDLE_MS', async () => (await daemonConfig())?.idleTimeoutMs, DEFAULT_IDLE_TIMEOUT_MS);
+  const seedTimeoutMs = await daemonMs(options.seedTimeoutMs, 'CODE_AUDITOR_DAEMON_SEED_MS', async () => (await daemonConfig())?.seedTimeoutMs, DEFAULT_SEED_TIMEOUT_MS);
 
   let lastStatus: string | undefined;
   const core = new DaemonCore({
     projectRoot,
     configName: options.configName,
     idleTimeoutMs,
+    seedTimeoutMs,
+    stallLogPath: resolveDaemonLogPath(projectRoot),
     onState: (state) => {
       // `state` fires on every progress tick; log status transitions only.
       if (!foreground || state.status === lastStatus) return;

@@ -101,10 +101,12 @@ export function getDefaultConfig(): AuditConfig {
     // keeps `loadConfig` and `print-config` honest about the effective value.
     churn: DEFAULT_CHURN_CONFIG,
     // Spec 50 R5 — daemon lifecycle. Never auto-start (a background process the
-    // user did not ask for); idle-exit after 5 minutes so it does not linger.
+    // user did not ask for); idle-exit after 5 minutes without client contact so
+    // it does not linger, and abandon a first audit still running at 15 minutes.
     daemon: {
       autoStart: false,
       idleTimeoutMs: 5 * 60 * 1000,
+      seedTimeoutMs: 15 * 60 * 1000,
     },
   };
 }

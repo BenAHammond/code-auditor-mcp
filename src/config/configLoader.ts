@@ -450,13 +450,19 @@ function validateDaemonConfig(daemon: AuditConfig['daemon']): string[] {
     errors.push('daemon.autoStart must be a boolean');
   }
   if (daemon.autoStart === true) {
-    errors.push('daemon.autoStart is not implemented — a daemon is only started by `code-audit daemon start`; remove the flag or set it to false');
+    errors.push('daemon.autoStart is not implemented — a daemon is started by `code-audit daemon start`, or by a hook\'s `changed` when none is running; remove the flag or set it to false');
   }
   if (
     daemon.idleTimeoutMs !== undefined &&
     (typeof daemon.idleTimeoutMs !== 'number' || !Number.isFinite(daemon.idleTimeoutMs) || daemon.idleTimeoutMs <= 0)
   ) {
     errors.push('daemon.idleTimeoutMs must be a positive number of milliseconds');
+  }
+  if (
+    daemon.seedTimeoutMs !== undefined &&
+    (typeof daemon.seedTimeoutMs !== 'number' || !Number.isFinite(daemon.seedTimeoutMs) || daemon.seedTimeoutMs <= 0)
+  ) {
+    errors.push('daemon.seedTimeoutMs must be a positive number of milliseconds');
   }
   return errors;
 }
