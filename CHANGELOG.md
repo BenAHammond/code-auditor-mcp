@@ -2,7 +2,7 @@
 
 All notable changes to the Code Auditor MCP project.
 
-## [5.8.0] - 2026-12-27
+## [5.8.0] - 2026-12-29
 
 The `feat/eval-precision` batch: one language-neutral analysis core, a round of precision fixes from reading findings against real source, and fixes to the daemon, hooks, MCP server and library entry points.
 
