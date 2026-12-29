@@ -257,29 +257,45 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
   };
   const importTarget = (imp: { path: string; candidates?: string[] }, from: string): string | undefined =>
     imp.candidates?.find((f) => files.has(f)) ?? resolve(imp.path, from);
+  const importOf = (file: string, local: string) => scanOf.get(file)?.imports?.find((i) => i.name === local);
   // The binding a local export names: of a wrapping call's candidates, the first that is a
-  // component the file declares, exported or not, or an anonymous one rendering JSX (`*default*`),
-  // else the first.
+  // component the file declares (exported or not) or imports, or an anonymous one rendering JSX
+  // (`*default*`), else the first.
   const bindingOf = (e: ExportSymbolFact): string => {
     const candidates = e.wraps ?? [e.name];
-    return candidates.find((c) => c === ANONYMOUS_DEFAULT || componentsOf.get(e.file)?.has(c)) ?? candidates[0];
+    const isComponent = (c: string) => c === ANONYMOUS_DEFAULT || componentsOf.get(e.file)?.has(c) || (e.wraps !== undefined && importOf(e.file, c) !== undefined);
+    return candidates.find(isComponent) ?? candidates[0];
   };
   // What an import binding `local` of `file` reaches, read off its module's export map.
   const importedBinding = (file: string, local: string): Declared | undefined => {
-    const imp = scanOf.get(file)?.imports?.find((i) => i.name === local);
+    const imp = importOf(file, local);
     if (imp === undefined) return undefined;
     const target = importTarget(imp, file);
     return target === undefined ? undefined : exportMap(target).get(imp.imported ?? imp.name);
   };
+  // Export maps, built depth-first. In a cycle (`export *` both ways) a module still being built
+  // reads as empty; a map that read one higher up the stack lacks that module's names, so it is
+  // only provisional: reused while that module is built, then dropped once it is final, and
+  // rebuilt against it. Final maps never depend on which file an audit reaches first.
   const maps = new Map<string, Map<string, Declared>>();
-  const building = new Set<string>();
+  const depthOf = new Map<string, number>();
+  const provisional = new Map<string, Map<string, Declared>>();
+  const provisionalOrder: string[] = [];
+  let reach = Infinity; // the shallowest unfinished module the current build has read
   const exportMap = (file: string): Map<string, Declared> => {
-    const done = maps.get(file);
-    if (done) return done;
+    const known = maps.get(file) ?? provisional.get(file);
+    if (known) return known;
+    const onStack = depthOf.get(file);
+    if (onStack !== undefined) {
+      reach = Math.min(reach, onStack);
+      return new Map();
+    }
+    const depth = depthOf.size;
+    depthOf.set(file, depth);
+    const outerReach = reach;
+    const provisionalFrom = provisionalOrder.length;
+    reach = Infinity;
     const out = new Map<string, Declared>();
-    // A cycle: what this module exports is still being worked out further up.
-    if (building.has(file)) return out;
-    building.add(file);
     const facts = factsOf.get(file) ?? [];
     for (const e of facts) {
       if (e.source !== undefined || e.name === '*') continue;
@@ -295,17 +311,35 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
       const found = target === undefined ? undefined : exportMap(target).get(e.name);
       if (found) out.set(e.exported ?? e.name, found);
     }
+    // Two `export *` providing one name with different sources make it ambiguous: neither is exported.
+    const explicit = new Set(out.keys());
+    const ambiguous = new Set<string>();
     for (const e of facts) {
       if (e.source === undefined || e.name !== '*') continue;
       const target = resolve(e.source, file);
       for (const [name, found] of target === undefined ? [] : exportMap(target)) {
-        if (name !== 'default' && !out.has(name)) out.set(name, found);
+        if (name === 'default' || explicit.has(name)) continue;
+        const seen = out.get(name);
+        if (seen === undefined && !ambiguous.has(name)) out.set(name, found);
+        else if (seen !== undefined && (seen.file !== found.file || seen.name !== found.name)) {
+          out.delete(name);
+          ambiguous.add(name);
+        }
       }
     }
-    // An exported component no export fact named (a run that read no facts for it) as itself.
-    for (const c of scanOf.get(file)?.components ?? []) if (c.isExported && !out.has(c.name)) out.set(c.name, { file, name: c.name });
-    building.delete(file);
-    maps.set(file, out);
+    // A run that read no export facts for the module: its exported components, as themselves.
+    if (!factsOf.has(file)) for (const c of scanOf.get(file)?.components ?? []) if (c.isExported) out.set(c.name, { file, name: c.name });
+    depthOf.delete(file);
+    if (reach >= depth) {
+      // Final: it read nothing unfinished above it. What was provisional on it is rebuilt later.
+      maps.set(file, out);
+      for (const f of provisionalOrder.splice(provisionalFrom)) provisional.delete(f);
+      reach = outerReach;
+    } else {
+      provisional.set(file, out);
+      provisionalOrder.push(file);
+      reach = Math.min(outerReach, reach);
+    }
     return out;
   };
   return results.map((r) => {

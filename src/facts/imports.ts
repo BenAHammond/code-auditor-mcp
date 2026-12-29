@@ -166,8 +166,8 @@ export type ExportSymbolFact = {
   /** The re-export source (`export … from '…'`); absent for a local export. */
   source?: string;
   isDefault: boolean;
-  // `name` of a default export is its binding (`*default*`, core/exportNames' ANONYMOUS_DEFAULT, when none names it): an identifier or a named function or class
-  // expression; `*default*` when nothing names it (an anonymous function, or a wrapping call).
+  // `name` of a default export is its binding: an identifier or a named function or class
+  // expression; `*default*` (core/exportNames' ANONYMOUS_DEFAULT) for any other expression.
   /** The name importers use when the clause renames it (`{ Button as LegacyButton }` →
    *  LegacyButton, `{ default as Button }` → Button); absent when it is `name`. */
   exported?: string;

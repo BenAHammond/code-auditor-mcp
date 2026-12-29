@@ -137,3 +137,65 @@ it('raw-element counts a renamed export\'s renders under the importers\' name wi
   expect(found).toHaveLength(6);
   expect(found.every((v) => v.message.includes('ui/Button.tsx, rendered in 3 files'))).toBe(true);
 }, 120_000);
+
+describe('raw-element through barrels that cycle, collide or wrap an imported component', () => {
+  const button = (cls: string) => `/** The button. */\nexport function Button() {\n  return <button className="${cls}" />;\n}\n`;
+  // The pages sort after src/a/, so a barrel there is built before any page asks for it.
+  const users = (importLine: string) => Object.fromEntries([1, 2, 3].map((i) => [`src/pages/Page${i}.tsx`, `${importLine.replace("'./", "'../")}\n\n/** Page ${i}. */\nexport function Page${i}() {\n  return <Button />;\n}\n`]));
+  const DOCS = { 'src/docs/Button.tsx': button('doc') };
+
+  // Two barrels `export *` from each other; Button is declared under one and imported through the
+  // other. Either barrel may be reached first: the answer must not depend on which.
+  it.each([
+    ['the importing barrel sorts first', 'a', 'z'],
+    ['the declaring barrel sorts first', 'z', 'a'],
+  ])('follows an export * cycle when %s', async (_label, via, home) => {
+    const found = await rawElementFindings({
+      [`src/${home}/Button.tsx`]: button('ui'),
+      [`src/${home}/index.ts`]: `export * from './Button';\nexport * from '../${via}';\n`,
+      [`src/${via}/Card.tsx`]: '/** A card. */\nexport function Card() {\n  return <div />;\n}\n',
+      [`src/${via}/index.ts`]: `export * from './Card';\nexport * from '../${home}';\n`,
+      ...DOCS,
+      ...users(`import { Button } from './${via}';`),
+      ...RAW_BUTTONS,
+    });
+    expect(found).toHaveLength(7);
+    expect(found.every((v) => v.message.includes(`${home}/Button.tsx, rendered in 3 files`))).toBe(true);
+  }, 120_000);
+
+  it('treats a name two export * provide as ambiguous: it reaches neither', async () => {
+    const found = await rawElementFindings({
+      'src/a/Button.tsx': button('a'),
+      'src/b/Button.tsx': button('b'),
+      'src/kit/index.ts': "export * from '../a/Button';\nexport * from '../b/Button';\n",
+      ...users("import { Button } from './kit';"),
+      ...RAW_BUTTONS,
+    });
+    expect(found).toEqual([]);
+  }, 120_000);
+
+  it('does not export a default-only component by name through export *', async () => {
+    const found = await rawElementFindings({
+      'src/a/Button.tsx': '/** A default button. */\nexport default function Button() {\n  return <button className="a" />;\n}\n',
+      'src/b/Button.tsx': button('b'),
+      'src/kit/index.ts': "export * from '../a/Button';\nexport * from '../b/Button';\n",
+      ...users("import { Button } from './kit';"),
+      ...RAW_BUTTONS,
+    });
+    // Six raw buttons and a/Button's own.
+    expect(found).toHaveLength(7);
+    expect(found.every((v) => v.message.includes('b/Button.tsx, rendered in 3 files'))).toBe(true);
+  }, 120_000);
+
+  it('follows a wrapped default to the component it imports, past an inline fallback', async () => {
+    const found = await rawElementFindings({
+      'src/ui/Button.tsx': button('ui'),
+      'src/ui/Suspended.tsx': "import { Button } from './Button';\n\ndeclare const withSuspense: any;\nexport default withSuspense(Button, () => <i />);\n",
+      ...DOCS,
+      ...users("import Button from './ui/Suspended';"),
+      ...RAW_BUTTONS,
+    });
+    expect(found).toHaveLength(7);
+    expect(found.every((v) => v.message.includes('ui/Button.tsx, rendered in 3 files'))).toBe(true);
+  }, 120_000);
+});

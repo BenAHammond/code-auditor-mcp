@@ -21,7 +21,58 @@ const EXPORT_DECLARATION_TYPES = new Set([
   'interface_declaration',
   'enum_declaration',
   'type_alias_declaration',
+  // `export function f(): void;` (an overload or a .d.ts signature) and `export namespace N {}`.
+  'function_signature',
+  'internal_module',
+  // `export declare …`: the declaration inside.
+  'ambient_declaration',
 ]);
+
+/**
+ * The names a declaration binds: every declarator of `const a = 1, b = 2`,
+ * every binding of a destructuring pattern (`const { a, b: c, ...r } = o` →
+ * a, c, r), the declaration inside `declare …`, else its own name.
+ */
+function declaredNames(decl: SyntaxNode): string[] {
+  if (decl.type === 'ambient_declaration') {
+    const inner = decl.namedChildren.find((c) => EXPORT_DECLARATION_TYPES.has(c.type));
+    return inner ? declaredNames(inner) : [];
+  }
+  if (decl.type === 'lexical_declaration' || decl.type === 'variable_declaration') {
+    return decl.namedChildren
+      .filter((c) => c.type === 'variable_declarator')
+      .flatMap((d) => {
+        const name = d.childForFieldName('name');
+        return name ? bindingNames(name) : [];
+      });
+  }
+  const name = decl.childForFieldName('name');
+  return name ? [name.text] : [];
+}
+
+/** The identifiers a binding pattern introduces (`{ a, b: c, d = 1, ...r }`, `[e, [f]]`). */
+function bindingNames(pattern: SyntaxNode): string[] {
+  switch (pattern.type) {
+    case 'identifier':
+    case 'shorthand_property_identifier_pattern':
+      return [pattern.text];
+    case 'pair_pattern': {
+      const value = pattern.childForFieldName('value');
+      return value ? bindingNames(value) : [];
+    }
+    case 'assignment_pattern':
+    case 'object_assignment_pattern': {
+      const left = pattern.childForFieldName('left');
+      return left ? bindingNames(left) : [];
+    }
+    case 'object_pattern':
+    case 'array_pattern':
+    case 'rest_pattern':
+      return pattern.namedChildren.flatMap(bindingNames);
+    default:
+      return [];
+  }
+}
 
 /** Iterate an AST subtree (inclusive) for nodes matching a predicate. */
 function collectNodes(root: ASTNode, pred: (n: ASTNode) => boolean): ASTNode[] {
@@ -46,10 +97,11 @@ const FUNCTION_LIKE = new Set(['function_expression', 'function', 'generator_fun
 
 /**
  * What `export default <value>` binds, for every consumer: an identifier's
- * name, a named function or class expression's name, `*default*` for an
- * anonymous one. Any other expression (a call, `new`, an assignment) binds
- * nothing a consumer can name: `name` is undefined, and a call may still
- * record the bindings it `wraps`, which only a renderer reads.
+ * name (an assignment's assigned value, `x = Button`), a named function or
+ * class expression's name, `*default*` for an anonymous one. Any other
+ * expression (a call, `new`, a member, a literal) binds nothing a consumer
+ * can name: `name` is undefined, and a call may still record the bindings it
+ * `wraps`, which only a renderer reads.
  */
 function defaultBinding(value: SyntaxNode): { name?: string; wraps?: string[] } {
   if (TRANSPARENT.has(value.type)) return value.namedChildren[0] ? defaultBinding(value.namedChildren[0]) : {};
@@ -151,11 +203,12 @@ export function collectExports(
     }
 
     // A declaration wrapped by export.
-    const decl = children.find((c) => EXPORT_DECLARATION_TYPES.has(c.type));
+    const decl = getRawNode(stmt)?.namedChildren.find((c) => EXPORT_DECLARATION_TYPES.has(c.type));
     if (decl) {
-      const name = adapter.getNodeName(decl);
-      if (name) out.push({ name, source, isDefault });
-      else if (isDefault) out.push({ name: ANONYMOUS_DEFAULT, source, isDefault: true });
+      const names = declaredNames(decl);
+      // An overload's signatures and its implementation export one name.
+      for (const name of names) if (!out.some((e) => e.name === name && e.source === source && e.isDefault === isDefault)) out.push({ name, source, isDefault });
+      if (names.length === 0 && isDefault) out.push({ name: ANONYMOUS_DEFAULT, source, isDefault: true });
       continue;
     }
 

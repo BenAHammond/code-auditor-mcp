@@ -578,12 +578,13 @@ describe('an assertion of a function the edit removes from a module that stays',
    * which stays. With `exportRemoved`, the edit removes `legacyCheck` from it
    * (it now exports only `current`); without, it renames the parameter and
    * `legacyCheck` is still exported; with 'renamed', `legacyCheck` is still
-   * exported, as `export { check as legacyCheck }`. `changed` audits both edited sources. The
+   * exported, as `export { check as legacyCheck }`; given lines, the module becomes those.
+   * `changed` audits both edited sources. The
    * import is written as `specifier`; a non-relative one is a tsconfig `paths`
    * alias (`@/*` → `./src/*`).
    */
-  async function editedLegacyModule(exportRemoved: boolean | 'renamed', specifier = './legacy.js'): Promise<Violation[]> {
-    const after = exportRemoved === 'renamed'
+  async function editedLegacyModule(exportRemoved: boolean | 'renamed' | string[], specifier = './legacy.js'): Promise<Violation[]> {
+    const after = Array.isArray(exportRemoved) ? exportRemoved : exportRemoved === 'renamed'
       ? ['/** l */', 'function check(value: number): boolean {', '  return value > 1;', '}', 'export { check as legacyCheck };']
       : exportRemoved
         ? ['/** c */', 'export function current(n: number): boolean {', '  return n > 2;', '}']
@@ -618,6 +619,15 @@ describe('an assertion of a function the edit removes from a module that stays',
 
   it('still reports it when the module still exports the function under a clause rename', async () => {
     expect(await editedLegacyModule('renamed')).toHaveLength(1);
+  });
+
+  // Shapes whose exported names an export fact once missed (or misnamed), beside a default nothing names.
+  it.each([
+    ['a declare function', ['/** l */', 'export declare function legacyCheck(value: number): boolean;', 'export default 42;']],
+    ['a destructured export', ['/** l */', 'const impl = { legacyCheck: (v: number): boolean => v > 1 };', 'export const { legacyCheck } = impl;', 'export default impl;']],
+    ['a second declarator', ['/** l */', 'export const other = 1, legacyCheck = (v: number): boolean => v > 1;', 'export default 42;']],
+  ])('still reports it when the module still exports the function as %s', async (_label, after: string[]) => {
+    expect(await editedLegacyModule(after)).toHaveLength(1);
   });
 
   it('follows a tsconfig paths alias to the module: no report when it no longer exports the name, a report when it still does', async () => {
