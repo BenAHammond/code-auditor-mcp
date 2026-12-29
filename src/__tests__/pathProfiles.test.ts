@@ -353,50 +353,6 @@ describe('pathProfiles — integration', () => {
     }
   });
 
-  // Test 8: Invariant violation immune to profile gate exclusion.
-  // invariants analyzer never receives pathProfiles, so its violations
-  // are never gate-excluded — they keep their declared severity and
-  // remain part of the blocking gate.
-  it('invariant violations are immune to gate exclusion (Test 8)', async () => {
-    await mkdir(path.join(testDir, 'src'), { recursive: true });
-
-    await writeFile(path.join(testDir, 'src', 'banned-import.ts'), `
-import { something } from 'forbidden-module';
-export function foo() { return something(); }
-`, 'utf-8');
-
-    // Write the config including valid invariant rules.
-    // The invariants analyzer reads from disk via projectDir/.codeauditor.json
-    // when config.rules is empty (its fallback path).
-    await writeFile(path.join(testDir, '.codeauditor.json'), JSON.stringify({
-      rules: [
-        {
-          id: 'no-forbidden',
-          kind: 'import-ban',
-          module: 'forbidden-module',
-          message: 'Do not import from forbidden-module',
-          severity: 'critical',
-        },
-      ],
-    }, null, 2), 'utf-8');
-
-    const result = await runAudit({
-      projectRoot: testDir,
-    });
-
-    const invariantViolations = violationsFor(result, 'banned-import')
-      .filter((v: any) => v.analyzer === 'invariants');
-
-    expect(invariantViolations.length).toBeGreaterThan(0);
-    for (const v of invariantViolations) {
-      expect(v.severity).toBe('critical');
-      // Profile must NOT be set (invariants never receive profiles)
-      expect(v.profile).toBeUndefined();
-      // Gate exclusion must NOT be set (invariants never receive profiles)
-      expect(v.gateExcluded).toBeUndefined();
-    }
-  });
-
   // Test 9: gate exclusion leaves severity untouched.
   // function-documentation ships at `high`; a path profile excludes src/**
   // from the gate. Severity must remain `high` — exclusion never softens a

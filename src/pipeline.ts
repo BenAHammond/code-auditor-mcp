@@ -23,6 +23,14 @@ import { resolvePathProfile, type PathProfile } from './config/pathProfiles.js';
 import { validateFactsDependencies } from './pipelineTypes.js';
 import { logMcp } from './mcpDiagnostics.js';
 
+/**
+ * Analyzers whose findings a path profile never takes out of the gate: an
+ * invariant is a rule the project declared for every file it names, so a
+ * profile's `excludeFromGate` (meant for tests, fixtures, legacy code) must not
+ * waive it. Severity is never softened for anyone; this is about the gate alone.
+ */
+const ALWAYS_GATES: ReadonlySet<string> = new Set(['invariants']);
+
 // ── Stage 1: Traverse + Parse ──────────────────────────────────────────────
 
 /**
@@ -1020,7 +1028,7 @@ function buildPipelineResult(opts: {
       }
       return r;
     };
-    for (const result of Object.values(analyzerResults)) {
+    for (const [analyzer, result] of Object.entries(analyzerResults)) {
       if (!result.violations) continue;
       for (const v of result.violations) {
         if (!v.file) continue;
@@ -1028,7 +1036,7 @@ function buildPipelineResult(opts: {
         if (resolved.matchedProfileNames.length > 0 && !v.profile) {
           v.profile = resolved.matchedProfileNames[resolved.matchedProfileNames.length - 1];
         }
-        if (resolved.excludeFromGate && !v.gateExcluded) {
+        if (resolved.excludeFromGate && !v.gateExcluded && !ALWAYS_GATES.has(analyzer)) {
           v.gateExcluded = true;
         }
       }

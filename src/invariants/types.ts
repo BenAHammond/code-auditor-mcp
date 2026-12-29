@@ -64,7 +64,7 @@ export interface AstPatternRule extends RuleBase {
   kind: 'ast-pattern';
   /** An ast-grep code pattern (`new Function($$$)`), or an ast-grep rule object. */
   pattern: string | AstGrepRuleObject;
-  language?: 'typescript' | 'javascript' | 'go';
+  language?: 'typescript' | 'javascript';
   path?: string;
 }
 

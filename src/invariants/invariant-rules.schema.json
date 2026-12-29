@@ -136,8 +136,8 @@
                 },
                 "language": {
                   "type": "string",
-                  "enum": ["typescript", "javascript", "go"],
-                  "description": "Language to parse files in. Defaults to 'typescript'."
+                  "enum": ["typescript", "javascript"],
+                  "description": "Language to parse files in. Defaults to 'typescript'. Go is not supported (the ast-grep parser has no Go grammar)."
                 },
                 "path": {
                   "type": "string",

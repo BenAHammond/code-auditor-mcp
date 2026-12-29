@@ -420,7 +420,7 @@ class GoAnalysis extends GoTraversalHelpers {
     if (!source) return null;
 
     // A Go import binds one name to the whole package: its alias, else the
-    // package name (the path's last segment). `_` (side effects only) and `.`
+    // default package name (goimports': `pgx/v5` → pgx). `_` (side effects only) and `.`
     // (declarations merged into the file's scope) bind no name.
     const binding = alias ?? defaultPackageName(source);
     return {

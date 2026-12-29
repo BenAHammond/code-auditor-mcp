@@ -263,11 +263,14 @@ function validateAstPattern(rule: AstPatternRule, errors: RuleValidationError[])
   }
 
   if (rule.language !== undefined) {
-    const validLanguages = ['typescript', 'javascript', 'go'];
+    // The languages @ast-grep/napi parses: it has no Go grammar, so a Go rule would never run.
+    const validLanguages = ['typescript', 'javascript'];
     if (!validLanguages.includes(rule.language)) {
       errors.push({
         ruleId: rule.id,
-        message: `ast-pattern language "${rule.language}" must be one of: ${validLanguages.join(', ')}`,
+        message: (rule.language as string) === 'go'
+          ? 'ast-pattern cannot read Go (its parser has no Go grammar), so this rule would never run. For Go, use import-ban, naming or call-constraint, which read Go.'
+          : `ast-pattern language "${rule.language}" must be one of: ${validLanguages.join(', ')}`,
       });
     }
   }

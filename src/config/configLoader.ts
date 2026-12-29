@@ -110,7 +110,14 @@ export function sanitizeProjectFileConfig(
 ): { config: Partial<ProjectFileConfig>; rejected: RejectedConfigEntry[] } {
   const rejected: RejectedConfigEntry[] = [];
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { config: {}, rejected };
+    throw new Error(`${configPath} must hold a JSON object of settings, such as {"rules": [...]}.`);
+  }
+  // An empty object declares no rules, as `[]` does; any other non-array is a rule list mis-shaped,
+  // whose rules would never run.
+  const { rules } = raw as { rules?: unknown };
+  const noRules = rules !== null && typeof rules === 'object' && !Array.isArray(rules) && Object.keys(rules).length === 0;
+  if (rules !== undefined && !Array.isArray(rules) && !noRules) {
+    throw new Error(`"rules" in ${configPath} must be an array of rule objects ([{"id": …, "kind": …}]), not ${rules === null ? 'null' : typeof rules}.`);
   }
 
   const entries = Object.entries(raw as Record<string, unknown>);
@@ -301,17 +308,21 @@ async function loadFromFile(
   configPath: string,
   projectRoot: string,
 ): Promise<{ config: AuditConfig; rejected: RejectedConfigEntry[] }> {
-  // Only read/parse failures are tolerated (missing file, malformed JSON). An
-  // unknown key thrown by `sanitizeProjectFileConfig` must propagate to
-  // `loadConfig`'s caller — swallowing it here would silently re-open the
-  // write-only-rejection channel this loader just closed.
+  // Only a missing file is tolerated. Malformed JSON fails the run like an
+  // unknown key does: read as no config, it silently switched off every
+  // invariant and setting the project declared.
+  let content: string;
+  try {
+    content = await fs.readFile(configPath, 'utf-8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { config: baseConfig, rejected: [] };
+    throw error;
+  }
   let fileConfig: unknown;
   try {
-    const content = await fs.readFile(configPath, 'utf-8');
     fileConfig = JSON.parse(content);
   } catch (error) {
-    console.warn(`Failed to load config from ${configPath}:`, error);
-    return { config: baseConfig, rejected: [] };
+    throw new Error(`${configPath} is not valid JSON (${(error as Error).message}). Fix it: until it parses, none of its rules or settings apply.`);
   }
   const { config: sanitized, rejected } = sanitizeProjectFileConfig(fileConfig, configPath, projectRoot);
   return { config: mergeConfig(baseConfig, sanitized), rejected };

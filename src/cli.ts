@@ -785,10 +785,7 @@ program
       let scope: AuditScope = 'changed';
       let resolvedPaths: string[] = [];
       if (fileSet.size > 0) {
-        // Convert to absolute paths
-        resolvedPaths = [...fileSet].map((f) =>
-          isAbsolute(f) ? f : resolve(process.cwd(), f)
-        );
+        resolvedPaths = await resolveChangedPaths([...fileSet], resolve(options.path || process.cwd()));
         scope = resolvedPaths as unknown as AuditScope;
       }
 
@@ -1580,9 +1577,40 @@ function payloadForFinding(match: Violation, rule: string, reason: string) {
 }
 
 /**
+ * The files a `changed` run judges, as absolute paths. A relative path names a
+ * file of the project `-p` names (the current directory when none is given),
+ * not of wherever the command runs. A directory is refused (exit 1): `changed`
+ * judges files, and a directory matched nothing and read as a clean pass, so a
+ * gate pointed at one silently let everything through.
+ * @param paths - The paths as given, on the command line or stdin.
+ * @param base - The project root relative paths are read against.
+ * @returns The absolute paths; a path that no longer exists is kept (a file the edit deleted).
+ */
+async function resolveChangedPaths(paths: readonly string[], base: string): Promise<string[]> {
+  const resolved = paths.map((f) => (isAbsolute(f) ? f : resolve(base, f)));
+  // A path that no longer exists is a file the edit deleted; any other stat failure is real.
+  const isDirectory = async (f: string): Promise<boolean> => {
+    try {
+      return (await fs.stat(f)).isDirectory();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
+  };
+  const directories = (await Promise.all(resolved.map(async (f) => ((await isDirectory(f)) ? f : null))))
+    .filter((f): f is string => f !== null);
+  if (directories.length > 0) {
+    console.error(chalk.red(`Error: changed takes files, not directories: ${directories.join(', ')}. Pass the files to judge (for example \`git ls-files ${relative(base, directories[0]) || '.'}\`), or run \`changed\` with no paths to audit the uncommitted edits.`));
+    process.exit(1);
+  }
+  return resolved;
+}
+
+/**
  * The `changed` exit decision. An invalid .codeauditor.json means the
  * project's own rules did not run: a broken setup (exit 1), reported ahead of
- * any gating finding; otherwise a blocking finding exits 2.
+ * any gating finding; otherwise a blocking finding exits 2, and a run that
+ * could judge nothing (no git work tree, no index) exits 1.
  * @param diagnostics - The run's `metadata.diagnostics`.
  * @param blockingCount - How many new findings block the gate.
  */
@@ -1593,6 +1621,13 @@ function exitForChangedGate(diagnostics: ReadonlyArray<{ kind?: string; message?
     process.exit(badConfig.exitCode);
   }
   if (blockingCount > 0) process.exit(2);
+  // Nothing was judged: a bare `changed` with no git work tree and no index cannot tell what
+  // changed. Exit 0 read as "clean" to a hook or CI; it is a run that could not do its job.
+  const blind = diagnostics.find((d) => d.kind === 'no-baseline');
+  if (blind) {
+    console.error(blind.message);
+    process.exit(1);
+  }
 }
 
 // Dismiss command (Spec 57)

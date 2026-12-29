@@ -200,15 +200,17 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
         indexFacts.push({ table: 'functions', data: functionRow(fn, now, fileHash), conflictKey: 'name, file_path, line_number' });
       }
 
-      // Spec 60 — import classification runs only for the tree-walked
-      // languages: the normalization probe list has no `.go` extension, so
-      // applying it to Go relative imports would manufacture false
-      // `internal-broken` rows.
-      if (!(adapter as LanguageAdapter).moduleSystem) return { violations: [], facts: {}, indexFacts };
-      indexFacts.push({
-        table: 'import_specifiers',
-        data: { _action: 'clear-by-file', file_path: filePath },
-      });
+      // Spec 60 — import classification (the `import_specifiers` rows) runs only
+      // for languages with a module system: the normalization probe list has no
+      // `.go` extension, so applying it to Go relative imports would manufacture
+      // false `internal-broken` rows. Every language still reports its imports and
+      // exports, which the invariant rules (import-ban, naming) judge.
+      if ((adapter as LanguageAdapter).moduleSystem) {
+        indexFacts.push({
+          table: 'import_specifiers',
+          data: { _action: 'clear-by-file', file_path: filePath },
+        });
+      }
 
       const { imports: importFacts, exports: exportInfos } = collectImportExportFacts({
         ast: ast as AST,
@@ -279,7 +281,7 @@ export function createInvariantsReducer(): Stage3Reducer {
         // pipeline so coverage reports invariants rules as notApplicable with
         // an accurate reason (Spec 05 R3.1, Spec 27 criterion 5).
         const rules = (context.config as any).rules;
-        if (!rules || (Array.isArray(rules) && rules.length === 0)) {
+        if (!Array.isArray(rules) || rules.length === 0) {
           return {
             violations: [],
             facts: {},

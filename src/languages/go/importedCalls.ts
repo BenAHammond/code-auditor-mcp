@@ -38,6 +38,8 @@ const DECLARING = new Set(['parameter_declaration', 'variadic_parameter_declarat
 const SCOPES = new Set(['block', 'for_statement', 'if_statement', 'expression_switch_statement', 'type_switch_statement', 'select_statement',
   'expression_case', 'type_case', 'default_case', 'communication_case']);
 const FUNCTION_SCOPES = new Set([...FUNCTION_TYPES, 'func_literal']);
+/** FUNCTION_SCOPES plus a function type (`func(strings []string) bool`), whose parameter names declare nothing. */
+const SIGNATURE_OWNERS = new Set([...FUNCTION_SCOPES, 'function_type']);
 
 /** The innermost ancestor of one of `types`, or undefined. */
 function innermost(ancestors: readonly ASTNode[], types: ReadonlySet<string>): ASTNode | undefined {
@@ -50,7 +52,8 @@ function innermost(ancestors: readonly ASTNode[], types: ReadonlySet<string>): A
  * local is in scope from the end of its declaration to the end of the
  * innermost block (or `for`/`if`/`switch` header) holding it, and a parameter
  * or named result over its function's body only, so `func get(url *url.URL)`
- * still names the package in its signature. Inside that span a local named
+ * still names the package in its signature; a parameter of a function type
+ * (`keep func(strings []string) bool`) declares nothing. Inside that span a local named
  * like an imported package (`for _, url := range urls`) shadows it. A type
  * switch's alias (`switch ioutil := x.(type)`) is in scope over every case, and
  * a `select` receive's (`case ioutil := <-ch:`) over its own case.
@@ -73,7 +76,8 @@ function localNames(root: ASTNode, source: string): LocalName[] {
       const left = n.type === 'short_var_declaration' || n.type === 'range_clause' ? n.children?.[0] : n;
       const ids = left?.type === 'expression_list' ? left.children ?? [] : left === n ? (n.children ?? []).filter((c) => c.type === 'identifier') : left ? [left] : [];
       const isParameter = n.type === 'parameter_declaration' || n.type === 'variadic_parameter_declaration';
-      const fn = isParameter ? innermost(ancestors, FUNCTION_SCOPES) : undefined;
+      const owner = isParameter ? innermost(ancestors, SIGNATURE_OWNERS) : undefined;
+      const fn = owner?.type === 'function_type' ? undefined : owner;
       const body = fn?.children?.find((c) => c.type === 'block');
       const block = isParameter ? body : innermost(ancestors, SCOPES);
       if (block) {

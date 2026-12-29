@@ -414,6 +414,9 @@ export const SHORTCUT_CASES: CaseSamples = {
       { ...hit('Go: ioutil.ReadFile names os.ReadFile; os.ReadFile is fine', 'main.go',
         'package main\n\nimport (\n\t"io/ioutil"\n\t"os"\n)\n\nfunc main() {\n\tdata, err := ioutil.ReadFile("p")\n\t_, _ = os.ReadFile("p")\n\t_, _ = data, err\n}', 1, ['os.ReadFile']),
         files: { 'go.mod': SVC_GO_MOD } },
+      { ...hit('Go: a parameter of a function type named like a package (`keep func(ioutil []string) bool`) shadows nothing', 'keep.go',
+        'package main\n\nimport "io/ioutil"\n\n// Load reads p; keep is a filter.\nfunc Load(p string, keep func(ioutil []string) bool) ([]byte, error) {\n\tvar cb func(ioutil string)\n\t_ = cb\n\treturn ioutil.ReadFile(p)\n}', 1, ['os.ReadFile']),
+        files: { 'go.mod': SVC_GO_MOD } },
       { ...hit('Go: a type switch alias or a select receive named like a package shadows it only inside its own cases', 'shadow.go',
         'package main\n\nimport "io/ioutil"\n\ntype reader struct{}\n\nfunc (reader) ReadFile(p string) ([]byte, error) { return nil, nil }\n\n'
         + 'func viaSwitch(x any) {\n\tswitch ioutil := x.(type) {\n\tcase reader:\n\t\t_, _ = ioutil.ReadFile("a")\n\t}\n}\n\n'

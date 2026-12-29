@@ -1311,8 +1311,8 @@ function calledName(call: GoSyntaxNode): { name: string; method: boolean } | nul
   return field ? { name: field.text, method: true } : null;
 }
 
-/** The names a file's imports are used by: an import's alias, else the last
- *  segment of its path (`database/sql` → `sql`). */
+/** The names a file's imports are used by: an import's alias, else goimports'
+ *  default package name (`database/sql` → `sql`, `pgx/v5` → `pgx`). */
 function importedPackageNames(file: GoSyntaxNode): Set<string> {
   // Asked once per call judged: read once per tree (node wrappers are not
   // stable identities; the tree is, as for fieldWrites).
