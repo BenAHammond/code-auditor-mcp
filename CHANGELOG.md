@@ -17,6 +17,19 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 - **Every MCP audit path indexes and maps the same way.** `audit run`, `audit health`, `audit start` jobs, the UI's audit and `--auto-index` each carried their own copy of the function sync and code-map step. They now share one: the sync writes every file in one transaction (only jobs did before), and `audit health`'s code map goes to depth 10 like the others (it used 8).
 
 ### Fixed
+
+- `function-documentation` now judges an exported arrow or function expression (`export const f = () => …`), finding its doc above the declaration. Before, no documentation rule saw the commonest modern form of exported function.
+- A doc comment above a member's decorators (`/** … */ @Log() get()`) documents the member, and an overloaded function's or method's doc on its first signature documents the implementation; neither is reported as missing.
+- An ECMAScript `#private` method is not judged as public API by `method-documentation`.
+- A doc comment written in a non-Latin script (Cyrillic, Japanese) is no longer read as saying nothing, and TSDoc's block `@inheritDoc` counts as the overridden member's doc.
+- A Go doc comment that opens with its function's name is never read as a placeholder, even when the name is `TODO` (as in `context.TODO`).
+- For a doc comment that says nothing, the suggestion now says to replace that comment rather than insert another above it.
+- `changed` on a git project with no indexed functions (a types-only package, a CSS- or SQL-only repo) judges git's changed files instead of exiting 1 with "Cannot determine what changed"; that message now names the real remedies.
+- `changed <paths>` reads a relative path against the current directory first (as a shell user means it), then against the `-p` project; a directory among the files (a submodule in a `git diff --name-only` list) is skipped with a note, and only a list of directories alone is refused.
+- `weakened-test`: a removed test whose title shares only a leading verb with a dropped helper (`gets the tax` beside a dropped `getRounded`) is reported again.
+- `flaky-mask`: an `http.Client{…}` timeout is excused across gofmt's multi-line form and nested braces, a type merely named `Client` no longer is, a method named `Go` counts as a goroutine only when handed a function, and Vitest options expanded over lines after a test body are caught.
+- An MCP one-file audit of a file that is itself a symlink audits the file it names (it audited nothing).
+- Invariant findings in a declared-generated file are dropped like every other finding, as the `generated-excluded` diagnostic says.
 - **Invariants always gate, path profiles or not.** A profile with `excludeFromGate` (meant for tests, fixtures, legacy code) took invariant findings in its files out of the gate too, so `changed` exited 0 on a critical invariant. Built-in rules' findings there are still held out.
 - **A `.codeauditor.json` that is not a settings object fails the run.** Malformed JSON, `"rules"` given as an object, or a top-level array were read as no config, silently switching off every invariant; they now exit 1 saying what to fix, like an unknown key.
 - **Invariant rules read Go.** `import-ban` and `naming` judged no `.go` file (its imports and exports were never collected for a language without a module system). An `ast-pattern` rule with `"language": "go"` is refused when the config is read, naming the kinds that do read Go: its parser has no Go grammar, so the rule could never run.

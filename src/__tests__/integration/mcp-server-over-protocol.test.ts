@@ -155,6 +155,14 @@ describe('the MCP server over the protocol', () => {
     expect((await auditFile('health', link)).metrics?.filesAnalyzed).toBe(1);
   });
 
+  // A file that is itself a link is audited as the file it names (discovery never yields the link's path).
+  it('audit health of a file that is itself a link audits the file it names', async () => {
+    const other = await realpath(await mkdtemp(join(tmpdir(), 'ca-mcp-filelink-')));
+    await mkdir(join(other, 'src'));
+    await symlink(join(project, 'src/bad.ts'), join(other, 'src/bad.ts'));
+    expect((await auditFile('health', other)).metrics?.filesAnalyzed).toBe(1);
+  });
+
   it('the guide\'s recommended config steps are accepted by the config tool', async () => {
     const { body } = await call('guide', { action: 'get' });
     const steps = Object.values(body.workflows ?? {})

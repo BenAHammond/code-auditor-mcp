@@ -252,10 +252,18 @@ class TsTraversalHelpers {
     return false;
   }
 
-  /** Check if a node is under an export_statement. */
+  /**
+   * Check if a node is under an export_statement: directly (`export function f`), or as the
+   * value a declaration it exports binds (`export const f = () => …`, the arrow's parent being
+   * the declarator, not the export).
+   */
   protected isNodeExported(node: SyntaxNode): boolean {
     const parent = node.parent;
     if (parent?.type === 'export_statement') return true;
+    if (parent?.type === 'variable_declarator' && parent.childForFieldName?.('value')?.id === node.id) {
+      const declaration = parent.parent;
+      if ((declaration?.type === 'lexical_declaration' || declaration?.type === 'variable_declaration') && declaration.parent?.type === 'export_statement') return true;
+    }
 
     // Also check for `export` keyword on the node itself (TS module syntax)
     for (const child of node.children) {
@@ -442,8 +450,17 @@ class TsNameDocumentation extends TsTraversalHelpers {
 
   /** Extract JSDoc or leading comment from a node. */
   protected extractDocumentation(node: SyntaxNode): string | null {
+    // An arrow or function expression a declaration binds (`const f = () => …`) is documented
+    // above that declaration.
+    if (node.parent?.type === 'variable_declarator' && node.parent.childForFieldName?.('value')?.id === node.id) {
+      const declaration = node.parent.parent;
+      if (declaration?.type === 'lexical_declaration' || declaration?.type === 'variable_declaration') {
+        return this.extractDocumentation(declaration);
+      }
+    }
     const parent = node.parent;
     if (!parent) return null;
+    const name = node.childForFieldName?.('name')?.text;
 
     // Find the node's position among its parent's children by using
     // treeSitter's .equals() — reference equality (===) doesn't hold
@@ -469,6 +486,10 @@ class TsNameDocumentation extends TsTraversalHelpers {
       const sibling = siblings[i];
       if (sibling.type === 'comment' && sibling.text.trimStart().startsWith('/**')) {
         comments.unshift(sibling.text);
+      } else if (sibling.type === 'decorator' || isOverloadOf(sibling, name)) {
+        // `/** doc */ @Log() get()`: a member's decorators sit between its doc and it; and an
+        // overloaded function's doc sits on its first signature, above the others.
+        continue;
       } else if (sibling.isNamed) {
         // Stop at the first non-comment, named sibling
         break;
@@ -483,13 +504,13 @@ class TsNameDocumentation extends TsTraversalHelpers {
 
     // When the parent is `export_statement`, the JSDoc lives at the grandparent
     // (program) level as a sibling of the wrapper — ascend and look for it.
-    return this.findExportStatementDoc(parent);
+    return this.findExportStatementDoc(parent, name);
   }
 
   /** When `parent` is an `export_statement`, find an adjacent /** JSDoc comment
    *  at the grandparent level. Adjacency guard (comment ends on line L, wrapper
    *  starts on L+1) prevents misattributing file-level comments. */
-  private findExportStatementDoc(parent: SyntaxNode): string | null {
+  private findExportStatementDoc(parent: SyntaxNode, name?: string): string | null {
     if (parent.type !== 'export_statement' || !parent.parent) return null;
     const gpSiblings = parent.parent.children;
     let parentIndex = -1;
@@ -500,13 +521,17 @@ class TsNameDocumentation extends TsTraversalHelpers {
       }
     }
     if (parentIndex <= 0) return null;
+    // The row the doc must end just above: the wrapper's, or its first overload signature's.
+    let anchorRow = parent.startPosition.row;
     for (let i = parentIndex - 1; i >= 0; i--) {
       const sibling = gpSiblings[i];
       if (sibling.type === 'comment' && sibling.text.trimStart().startsWith('/**')) {
-        if (sibling.endPosition.row + 1 === parent.startPosition.row) {
+        if (sibling.endPosition.row + 1 === anchorRow) {
           return this.cleanCommentText(sibling.text);
         }
         break; // Found a comment but not adjacent — stop looking
+      } else if (isOverloadOf(sibling, name)) {
+        anchorRow = sibling.startPosition.row;
       } else if (sibling.isNamed) {
         break; // Stop at named siblings
       }
@@ -2954,6 +2979,17 @@ function tsWaitsEachPass(body: SyntaxNode): boolean {
 
 /** Expressions that hand a call's result straight on, unread. */
 const RESULT_PASS_THROUGH = new Set(['await_expression', 'parenthesized_expression', 'non_null_expression', 'as_expression', 'satisfies_expression']);
+
+/**
+ * Whether `sibling` is an overload signature of the function or method `name` (`function parse(s: string): A;`,
+ * a class's `find(id: string): T;`), bare or exported: the implementation's doc sits above the first of them.
+ */
+function isOverloadOf(sibling: SyntaxNode, name: string | undefined): boolean {
+  if (!name) return false;
+  const signature = sibling.type === 'export_statement' ? sibling.childForFieldName?.('declaration') : sibling;
+  return (signature?.type === 'function_signature' || signature?.type === 'method_signature')
+    && signature.childForFieldName?.('name')?.text === name;
+}
 
 /**
  * Tree sitter type script adapter.

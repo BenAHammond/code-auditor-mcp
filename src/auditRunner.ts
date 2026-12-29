@@ -435,7 +435,7 @@ async function resolveDiscoveryScope(
         const inScope = new Set((await discoverProjectFiles({ ...mergedOptions, explicitFiles: undefined })).files);
         candidates = fromGit.filter((f) => inScope.has(f));
       }
-      const detected = await db.detectModifiedFiles( candidates);
+      const detected = await db.detectModifiedFiles(candidates, fromGit !== null);
       if (detected === undefined) changedScopeNoBaseline = true;
       modifiedFiles = detected ?? [];
     } else {
@@ -1675,20 +1675,23 @@ export async function persistDryPairs(dryPairs: DryPairSeed[], root: string): Pr
  *
  * @param phaseFindings The phase model's findings.
  * @param analyzerResults Legacy analyzer results, filtered in place.
- * @param generatedFiles Paths declared generated (header or `linguist-generated`).
+ * @param generatedFiles Paths declared generated (header or `linguist-generated`), absolute.
+ * @param root The project root a finding's relative path (an invariant's) is read against.
  * @returns The phase findings outside generated files.
  */
 function dropGeneratedFindings<F extends { file: string }>(
   phaseFindings: F[],
   analyzerResults: Record<string, AnalyzerResult>,
   generatedFiles: readonly string[],
+  root: string,
 ): F[] {
   if (generatedFiles.length === 0) return phaseFindings;
-  const generated = new Set(generatedFiles);
+  const generated = new Set(generatedFiles.map((f) => path.resolve(root, f)));
+  const kept = (v: { file: string }): boolean => !generated.has(path.resolve(root, v.file));
   for (const ar of Object.values(analyzerResults)) {
-    if (ar.violations?.length) ar.violations = ar.violations.filter((v) => !generated.has(v.file));
+    if (ar.violations?.length) ar.violations = ar.violations.filter(kept);
   }
-  return phaseFindings.filter((f) => !generated.has(f.file));
+  return phaseFindings.filter(kept);
 }
 /**
  * Build the pipeline, run it, and fold its outputs — plus the both-paths phase
@@ -1780,7 +1783,7 @@ async function runPipelineStage(inputs: {
       const split = await runPhaseModelStage({
         prep: phasePrep, mergedOptions, root, files, isScoped, pipelineAnalyzerConfig, analyzerResults, pipelineIndexHandle,
       });
-      phaseFindings = dropGeneratedFindings(split.phaseFindings, analyzerResults, generatedFiles);
+      phaseFindings = dropGeneratedFindings(split.phaseFindings, analyzerResults, generatedFiles, root);
       phaseIncompleteFacts = split.phaseIncompleteFacts;
       phaseEnabledRules = split.phaseEnabledRules;
       editUnavailableReason = split.editUnavailableReason;
@@ -2243,9 +2246,9 @@ function buildAuditResult(inputs: FinalizeInputs): AuditResult {
         analyzerName: 'code-index',
         kind: 'no-baseline',
         message:
-          'Cannot determine what changed: the code index holds no baseline to diff against ' +
-          '(no previously indexed files). No index has been built yet, or a prior index was ' +
-          'discarded. Run a full audit to build the baseline, then re-run `changed`.',
+          'Cannot determine what changed: this project is not a git work tree, and the code index ' +
+          'holds no baseline to diff against (no indexed functions). Name the files to judge ' +
+          '(`changed <paths>`), or run a full audit to build a baseline and re-run `changed`.',
       }]
     : [];
 

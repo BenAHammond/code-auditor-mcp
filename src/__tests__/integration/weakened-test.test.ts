@@ -584,6 +584,9 @@ describe('a removed test that names nothing the edit dropped', () => {
     { helper: 'getRounded', file: 'rounding', fn: 'getTax', title: 'applies the rate' },
     // The title names the dropped ./discount; `applyDiscount` being called is no reason to ignore it.
     { helper: 'discount', file: 'discount', fn: 'applyDiscount', title: 'applies the discount', excused: true },
+    // A title opening with its subject's verb shares it with a dropped helper's: no name for the feature.
+    { helper: 'getRounded', file: 'rounding', fn: 'getTax', title: 'gets the tax' },
+    { helper: 'createId', file: 'ids', fn: 'createOrder', title: 'creates an order' },
   ])('reports a removed test of other behaviour of the module whose dependency the edit deleted ($helper)', async ({ helper, file, fn, title, excused }) => {
     const priceBefore = [`import { ${helper} } from './${file}.js';`, '/** t */', `export const ${fn} = (n: number): number => ${helper}(n * 0.2);`];
     const priceAfter = ['/** t */', `export const ${fn} = (n: number): number => Math.round(n * 25) / 100;`];

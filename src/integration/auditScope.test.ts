@@ -389,6 +389,13 @@ describe('Spec 04 — Diff-Scoped Auditing', () => {
       const modified = await db.detectModifiedFiles();
       expect(modified).toBeUndefined();
     });
+
+    it('takes git\'s answer when the index is empty', async () => {
+      // A project with no functions (a types-only package) never gets a row, however often it is
+      // indexed: with git to ask, its changed files are git's.
+      expect(await db.detectModifiedFiles(['/p/src/types.ts'], true)).toEqual(['/p/src/types.ts']);
+      expect(await db.detectModifiedFiles([], true)).toEqual([]);
+    });
   });
 
   // ── Scoped result isolation ─────────────────────────────────────────

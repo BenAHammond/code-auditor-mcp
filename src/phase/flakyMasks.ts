@@ -100,7 +100,8 @@ function objectOpener(lines: readonly string[], n: number, code: string): string
     const text = unquoted(lines[i]);
     for (let k = text.length - 1; k >= 0; k--) {
       if (text[k] === '}') depth++;
-      else if (text[k] === '{' && --depth < 0) return text;
+      // An object opened after only closers (`}, {` then `retry: 3,`) is a call's trailing options.
+      else if (text[k] === '{' && --depth < 0) return /^[\s)}\],]*$/.test(text.slice(0, k)) ? callOpener(lines, i + 1) : text;
     }
   }
   return '';
@@ -222,6 +223,26 @@ function fixedSleep(text: string, line: number, file: string, lines: readonly st
 const POLL_INTERVAL = /\btime\.(?:NewTicker|Tick)\s*\(|\b(?:Eventually|EventuallyWithT|EventuallyWithTf|Eventuallyf|Never|Neverf|Consistently)\s*\(/;
 
 /**
+ * The line indexes in `[from, to)` inside an `http.Client{…}` literal, gofmt's multi-line form and
+ * nested braces (`Transport: &http.Transport{}`) included.
+ */
+function httpClientLiteralLines(lines: readonly string[], from: number, to: number): Set<number> {
+  const inside = new Set<number>();
+  for (let i = from; i < to; i++) {
+    const code = unquoted(lines[i]);
+    const open = /\bhttp\.Client\s*\{/.exec(code);
+    if (!open) continue;
+    let depth = 0;
+    for (let k = i, text = code.slice(open.index); k < to; k++, text = unquoted(lines[k] ?? '')) {
+      inside.add(k);
+      for (const ch of text) depth += ch === '{' ? 1 : ch === '}' ? -1 : 0;
+      if (depth <= 0) { i = k; break; }
+    }
+  }
+  return inside;
+}
+
+/**
  * Whether a Go sleep waits out a deadline its test set: an earlier line of the
  * same function passes a shorter duration to a call (`Claim(…, time.Millisecond, …)`
  * then `time.Sleep(50 * time.Millisecond)`, or an options struct's `Config{TTL: …}`),
@@ -232,9 +253,13 @@ const POLL_INTERVAL = /\btime\.(?:NewTicker|Tick)\s*\(|\b(?:Eventually|Eventuall
  */
 function waitsOutOwnDeadline(lines: readonly string[], from: number, sleepLine: number, sleep: number | undefined): boolean {
   if (sleep === undefined) return false;
-  if (lines.slice(from, sleepLine - 1).some((l) => /^\s*go\s+[\w.]+\s*\(|^\s*go\s+func\b|\.Go\s*\(/.test(unquoted(l)))) return false;
+  // A goroutine: `go f(…)`, `go func`, or an errgroup's / WaitGroup's `g.Go(fn)` handed a function (not `nav.Go("/home")`).
+  if (lines.slice(from, sleepLine - 1).some((l) => /^\s*go\s+[\w.]+\s*\(|^\s*go\s+func\b|\.Go\s*\(\s*(?:func\b|[A-Za-z_][\w.]*\s*\))/.test(unquoted(l)))) return false;
+  const clientLines = httpClientLiteralLines(lines, from, sleepLine - 1);
   for (let i = from; i < sleepLine - 1; i++) {
     if (/\btime\.Sleep\s*\(/.test(lines[i])) continue;
+    // An http.Client's own timeout bounds its calls; it is no expiry the test waits out.
+    if (clientLines.has(i)) continue;
     const poll = POLL_INTERVAL.exec(lines[i]);
     if (poll) {
       // A polling call's durations may sit on its closing line: skip to where its parentheses close.
@@ -246,9 +271,7 @@ function waitsOutOwnDeadline(lines: readonly string[], from: number, sleepLine: 
       }
       continue;
     }
-    // A client's own timeout (`http.Client{Timeout: …}`) bounds its calls; it is no expiry the test waits out.
-    const code = unquoted(lines[i]).replace(/\bClient\s*\{[^}]*\}/g, '');
-    if (goDurations(code).some((d) => d < sleep)) return true;
+    if (goDurations(unquoted(lines[i])).some((d) => d < sleep)) return true;
   }
   return false;
 }

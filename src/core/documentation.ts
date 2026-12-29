@@ -123,7 +123,12 @@ export function isExempt(name: string, patterns: readonly string[], root?: strin
 const PLACEHOLDER_TAG = /^(?:TODO|FIXME|XXX)(?=$|[\s:(!])/;
 const PLACEHOLDER_WORD = /^(?:todo|fixme|xxx|wip|tbd|stub|placeholder)\s*(?:\([^)]*\)\s*)?(?::|$)/i;
 const PLACEHOLDER_JSDOC = /^@todo\b/i;
-const isPlaceholderLine = (line: string): boolean => PLACEHOLDER_TAG.test(line) || PLACEHOLDER_WORD.test(line) || PLACEHOLDER_JSDOC.test(line);
+const isPlaceholderLine = (line: string, name?: string): boolean =>
+  // A line opening with the declared name (`// TODO returns an empty Context.` above `func TODO`) is its doc.
+  !(name && line.startsWith(name) && !/[\w$]/.test(line.charAt(name.length)))
+  && (PLACEHOLDER_TAG.test(line) || PLACEHOLDER_WORD.test(line) || PLACEHOLDER_JSDOC.test(line));
+/** TSDoc's block `@inheritDoc` (not the inline `{@inheritDoc X}`): the doc is the overridden member's. */
+const INHERIT_BLOCK = /(?:^|[\s*])@inheritDoc\b/i;
 /** A line that ends a sentence: what follows it starts afresh. */
 const ENDS_SENTENCE = /[.?!;]$/;
 /** A line opening with a capital starts a sentence of its own, so a placeholder before it has ended. */
@@ -140,9 +145,11 @@ const DOC_STOP_WORDS = new Set([
  * not only placeholder lines, tags and stop words).
  *
  * @param doc - The doc comment text.
+ * @param name - The declared name: a line opening with it is no placeholder, whatever the name.
  * @returns Whether the comment says something.
  */
-export function isSubstantiveDoc(doc: string): boolean {
+export function isSubstantiveDoc(doc: string, name?: string): boolean {
+  if (INHERIT_BLOCK.test(doc)) return true;
   // A placeholder (`TODO: …`) says nothing, and neither does its wrapped continuation: a line it
   // runs on to (one not opening a new sentence) before ending a sentence. The lines after it still may.
   const kept: string[] = [];
@@ -150,7 +157,7 @@ export function isSubstantiveDoc(doc: string): boolean {
   for (const raw of doc.replace(/\/\*\*?|\*\//g, ' ').split('\n')) {
     const line = raw.replace(/^\s*(\/\/+|\*+)?\s?/, '').trim();
     if (!line || line.startsWith('@') || STARTS_SENTENCE.test(line)) inPlaceholder = false;
-    if (line && isPlaceholderLine(line)) inPlaceholder = true;
+    if (line && isPlaceholderLine(line, name)) inPlaceholder = true;
     if (line && !inPlaceholder) kept.push(line);
     if (inPlaceholder && ENDS_SENTENCE.test(line)) inPlaceholder = false;
   }
@@ -158,7 +165,8 @@ export function isSubstantiveDoc(doc: string): boolean {
   if (!trimmed) return false;
   const prose = trimmed
     .replace(/@\w+\s*(\{[^}]*\})?/g, ' ')
-    .replace(/[^A-Za-z0-9]+/g, ' ')
+    // Letters of any script: a doc in Cyrillic or Japanese says as much as one in English.
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .toLowerCase();
   return prose.split(/\s+/).some((w) => w.length >= 2 && !DOC_STOP_WORDS.has(w));
 }
@@ -218,7 +226,7 @@ function misformedDocs(
   cfg: DocumentationConfig,
 ): DeclarationDocFact[] {
   return facts.filter((d) => d.kind === kind && d.opensWithName !== undefined && d.exported && d.doc !== null
-    && isSubstantiveDoc(d.doc) && !isExempt(d.file, cfg.exemptPatterns, cfg.projectRoot)
+    && isSubstantiveDoc(d.doc, d.name) && !isExempt(d.file, cfg.exemptPatterns, cfg.projectRoot)
     && !(kind === 'method' && !d.receiverExported)
     && !opensWithName(d.doc, d.name, d.opensWithName === 'name-after-article'));
 }
@@ -424,7 +432,7 @@ export function undocumentedFunctions(
     // `docsMinLines` floors non-exported helpers only: an exported function is
     // part of the surface callers import at any length.
     if (!f.isExported && f.lineCount < cfg.docsMinLines) continue;
-    if (isSubstantiveDoc(f.jsDoc || '')) continue;
+    if (isSubstantiveDoc(f.jsDoc || '', f.name)) continue;
     out.push({
       message: lacksDoc(`${f.isExported ? 'exported ' : ''}function '${f.name}'`, f.jsDoc),
       file: f.file, line: f.line, column: f.column, symbol: f.name, missing: missing(f.name, f.lineCommentAbove, undefined, undefined, f.jsDoc),
@@ -457,7 +465,7 @@ export function undocumentedTypes(
     const cls = s as FileClassSymbol;
     if (isExempt(cls.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
     if (cfg.scope === 'public' && !cls.isExported) continue;
-    if (isSubstantiveDoc(cls.jsDoc || '')) continue;
+    if (isSubstantiveDoc(cls.jsDoc || '', cls.name)) continue;
     out.push({
       message: lacksDoc(`Class '${cls.name}'`, cls.jsDoc),
       file: cls.file, line: cls.line, column: cls.column, symbol: cls.name, missing: missing(cls.name, cls.lineCommentAbove, undefined, undefined, cls.jsDoc),
@@ -467,7 +475,7 @@ export function undocumentedTypes(
     if (d.kind !== 'type') continue;
     if (isExempt(d.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
     if (cfg.scope === 'public' && !d.exported) continue;
-    if (d.doc !== null && isSubstantiveDoc(d.doc)) continue;
+    if (d.doc !== null && isSubstantiveDoc(d.doc, d.name)) continue;
     out.push({
       message: lacksDoc(`${capitalize(d.noun)} '${d.name}'`, d.doc),
       file: d.file, line: d.line, column: d.column, symbol: d.name, missing: missing(d.name, false, undefined, undefined, d.doc),
@@ -502,7 +510,7 @@ export function undocumentedValues(
   const out: DocIssue[] = [];
   for (const v of values) {
     if (isExempt(v.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
-    if (isSubstantiveDoc(v.jsDoc || '')) continue;
+    if (isSubstantiveDoc(v.jsDoc || '', v.name)) continue;
     // The framework that loads the export by name documents what it means.
     if (v.frameworkDefined) continue;
     out.push({
@@ -518,7 +526,7 @@ export function undocumentedValues(
   const reportedBlocks = new Set<string>();
   for (const d of declarations) {
     if (d.kind !== 'value' || !d.exported) continue;
-    if (d.doc !== null && isSubstantiveDoc(d.doc)) continue;
+    if (d.doc !== null && isSubstantiveDoc(d.doc, d.name)) continue;
     if (isExempt(d.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
     // Several specs on one declaration line form a parenthesized block.
     const block = (specsPerBlock.get(blockKey(d)) ?? 0) > 1 || d.line !== d.declLine;
@@ -625,7 +633,7 @@ export function undocumentedMethods(
     if (cfg.scope === 'public' && !cls.isExported) continue;
     for (const m of cls.methods) {
       if (cfg.scope === 'public' && m.isNonPublic) continue;
-      if (isSubstantiveDoc(m.jsDoc || '')) continue;
+      if (isSubstantiveDoc(m.jsDoc || '', m.name)) continue;
       if (documentedByInterface(cls.file, classTypeKey(cls), m.name, m.parameterCount)) continue;
       out.push({
         message: lacksDoc(`public method '${cls.name}.${m.name}'`, m.jsDoc),
@@ -640,7 +648,7 @@ export function undocumentedMethods(
     if (isExempt(f.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
     // A method on an unexported type is not public API, wherever the type is declared.
     if (cfg.scope === 'public' && (!f.isExported || !f.owner.exported)) continue;
-    if (isSubstantiveDoc(f.jsDoc || '')) continue;
+    if (isSubstantiveDoc(f.jsDoc || '', f.name)) continue;
     if (documentedByInterface(f.file, ownerTypeKey(f), f.name, f.parameterCount)) continue;
     out.push({
       message: lacksDoc(`public method '${f.owner.name}.${f.name}'`, f.jsDoc),

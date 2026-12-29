@@ -29,6 +29,7 @@ const eightParams = (name: string) =>
 describe('linguist-generated in .gitattributes', () => {
   let dir: string;
   let filesWithFindings: Set<string>;
+  let invariantFiles: Set<string>;
   let generatedMessage: string;
 
   beforeAll(async () => {
@@ -42,8 +43,10 @@ describe('linguist-generated in .gitattributes', () => {
       return paths.map((p) => `${p}\0linguist-generated\0${p === 'src/client.ts' ? 'set' : 'unspecified'}\0`).join('');
     });
     writeFileSync(path.join(proj, '.gitattributes'), 'src/client.ts linguist-generated\n');
-    writeFileSync(path.join(proj, 'src/client.ts'), eightParams('clientSum'));
-    writeFileSync(path.join(proj, 'src/hand.ts'), eightParams('handSum'));
+    // An invariant fires in both files too: its findings are dropped from the generated one like any other.
+    writeFileSync(path.join(proj, '.codeauditor.json'), JSON.stringify({ rules: [{ id: 'no-fs', kind: 'import-ban', severity: 'high', module: 'fs', message: 'no fs' }] }));
+    writeFileSync(path.join(proj, 'src/client.ts'), `import { readFileSync } from 'fs';\nexport const raw = readFileSync;\n${eightParams('clientSum')}`);
+    writeFileSync(path.join(proj, 'src/hand.ts'), `import { readFileSync } from 'fs';\nexport const raw = readFileSync;\n${eightParams('handSum')}`);
     const out = path.join(dir, 'out');
     expect([0, 2]).toContain(await audit(proj, out));
     const report = JSON.parse(readFileSync(path.join(out, 'audit-report.json'), 'utf-8'));
@@ -52,6 +55,7 @@ describe('linguist-generated in .gitattributes', () => {
         .flatMap((r) => r.violations ?? [])
         .map((v) => path.basename(v.file)),
     );
+    invariantFiles = new Set(((report.analyzerResults.invariants?.violations ?? []) as Array<{ file: string }>).map((v) => path.basename(v.file)));
     const diagnostics = (report.metadata?.diagnostics ?? []) as Array<{ kind?: string; message: string }>;
     generatedMessage = diagnostics.find((d) => d.kind === 'generated-excluded')?.message ?? '';
   }, 180_000);
@@ -66,6 +70,11 @@ describe('linguist-generated in .gitattributes', () => {
 
   it('still audits the same shape of hand-written file', () => {
     expect(filesWithFindings.has('hand.ts')).toBe(true);
+  });
+
+  // An invariant's finding names its file relative to the project; the generated list is absolute.
+  it('reports no invariant finding in the generated file, and still does in the hand-written one', () => {
+    expect([...invariantFiles]).toEqual(['hand.ts']);
   });
 
   it('names the file as generated', () => {

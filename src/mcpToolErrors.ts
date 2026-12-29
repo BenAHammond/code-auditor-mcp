@@ -63,10 +63,11 @@ export async function resolveAuditTarget(requested: string | undefined): Promise
   const { isFile } = await assertAuditPathExists(auditPath);
   if (!isFile) return { auditPath, projectRoot: auditPath };
   // The project root is a real path (discoverProjectRoot resolves links): name the file the same
-  // way, or a symlinked spelling (macOS /tmp for /private/tmp) matches no file under it. Only its
-  // directory is resolved: a file that is itself a link is audited in the project that names it.
-  const dir = await fs.realpath(path.dirname(auditPath));
-  return { auditPath, projectRoot: discoverProjectRoot(dir), includePaths: [path.join(dir, path.basename(auditPath))] };
+  // way, or a symlinked spelling (macOS /tmp for /private/tmp) matches no file under it. A file that
+  // is itself a link is audited as the file it names, in that file's project: discovery never yields
+  // the link's own path, so naming it audited nothing.
+  const file = await fs.realpath(auditPath);
+  return { auditPath, projectRoot: discoverProjectRoot(path.dirname(file)), includePaths: [file] };
 }
 
 /**

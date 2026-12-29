@@ -59,7 +59,7 @@ function isNonPublicMethod(
   return false;
 }
 
-/** The name of a method-definition node (property_identifier or identifier). */
+/** The name of a method-definition node (property_identifier, identifier, or `#name`'s private_property_identifier). */
 function getMethodName(
   node: ASTNode,
   adapter: LanguageAdapter,
@@ -68,7 +68,7 @@ function getMethodName(
   if (node.children) {
     for (const child of node.children) {
       const type = adapter.getNodeType(child);
-      if (type === 'property_identifier' || type === 'identifier') {
+      if (type === 'property_identifier' || type === 'identifier' || type === 'private_property_identifier') {
         return adapter.getNodeText(child, sourceCode).trim();
       }
     }

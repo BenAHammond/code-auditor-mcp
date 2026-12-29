@@ -515,7 +515,7 @@ export function testsRemovedFeature(
   return [...subjects].some((module) => {
     const ownWords = nameWords(stem(module));
     const namesIt = (...dropped: string[]): boolean =>
-      [...nameWords(dropped.join(' '))].some((w) => testWords.has(w) && !ownWords.has(w));
+      [...new Set(dropped.flatMap((d) => [...featureWords(d)]))].some((w) => testWords.has(w) && !ownWords.has(w));
     const reimported = importsIn(edits[module]?.added ?? []);
     const dropped = [...importsIn(edits[module]?.removed ?? [])].filter(([name]) => !reimported.has(name));
     if (dropped.some(([name, specifier]) => {
@@ -528,6 +528,23 @@ export function testsRemovedFeature(
       return names !== undefined && !names.has(imported) && !names.has('*') && namesIt(name, imported);
     });
   });
+}
+
+/** The verbs a function name opens with (`getRounded`, `formatCents`): a test of any function may share one. */
+const NAME_VERBS = new Set(['get', 'set', 'fetch', 'load', 'make', 'create', 'build', 'format', 'parse', 'compute', 'calc',
+  'calculate', 'apply', 'handle', 'render', 'update', 'delete', 'remove', 'add', 'find', 'read', 'write', 'check', 'is',
+  'has', 'to', 'from', 'use', 'init', 'run', 'do', 'save', 'send', 'convert', 'validate', 'normalize', 'resolve', 'map',
+  'filter', 'sort', 'merge', 'process', 'generate', 'list', 'show', 'open', 'close', 'start', 'stop', 'reset', 'clear']);
+
+/**
+ * The words that identify a dropped name: all its words but a leading verb (`getRounded` gives
+ * rounded; `ruleUsage` and `TagBlurMenu` keep every word), since a removed test of any function
+ * may share the verb (`gets the tax`) without naming the feature.
+ */
+function featureWords(name: string): Set<string> {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9]+/).filter(Boolean);
+  const verbFirst = words.length > 1 && NAME_VERBS.has(words[0].toLowerCase());
+  return nameWords((verbFirst ? words.slice(1) : words).join(' '));
 }
 
 /**

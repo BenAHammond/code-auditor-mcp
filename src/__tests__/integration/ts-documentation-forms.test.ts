@@ -1,0 +1,136 @@
+/**
+ * The documentation rules judge every form a TypeScript API is written in, and find a doc where
+ * the language's tools put it:
+ * - an exported arrow or function expression (`export const f = () => …`) is an exported function;
+ * - a doc above a member's decorators documents the member;
+ * - an overloaded function's doc sits on its first signature;
+ * - an ECMAScript `#private` method is not public API;
+ * - a doc in any script says something, and so does TSDoc's block `@inheritDoc`;
+ * - a Go doc opening with its function's name (`// TODO returns …` on `func TODO`) is no placeholder;
+ * - a comment that says nothing is to be replaced, not added to.
+ *
+ * Integration suite: a real audit of a temporary project.
+ */
+import { describe, it, expect, beforeAll } from 'vitest';
+import { auditFiles } from '../../../test/hermetic/audit.js';
+import type { Violation } from '../../types.js';
+
+const FILES = {
+  'package.json': '{"name":"docs","type":"module"}\n',
+  'src/arrows.ts': [
+    '/** Adds one. @param x - The number. @returns x plus one. */',
+    'export const documented = (x: number): number => x + 1;',
+    'export const bareArrow = (x: number): number => x + 1;',
+    'export const bareExpr = function (x: number): number { return x; };',
+    '',
+  ].join('\n'),
+  'src/service.ts': [
+    'const Log = (): MethodDecorator => () => undefined;',
+    '/** Users by id. */',
+    'export class UserService {',
+    '  /**',
+    '   * Fetches a user by id.',
+    '   * @param id - The user id.',
+    '   * @returns The user name.',
+    '   */',
+    '  @Log()',
+    '  get(id: string): string {',
+    '    return id;',
+    '  }',
+    '',
+    '  /**',
+    '   * Finds by id or name.',
+    '   * @param key - The id or name.',
+    '   * @returns The match.',
+    '   */',
+    '  find(key: number): string;',
+    '  find(key: string): string;',
+    '  find(key: number | string): string {',
+    '    return String(key);',
+    '  }',
+    '',
+    '  #hidden(): void {}',
+    '}',
+    '',
+    '/**',
+    ' * Parses a value.',
+    ' * @param v - The value.',
+    ' * @returns The parsed number.',
+    ' */',
+    'export function parse(v: string): number;',
+    'export function parse(v: number): number;',
+    'export function parse(v: string | number): number {',
+    '  return Number(v);',
+    '}',
+    '',
+  ].join('\n'),
+  'src/store.ts': [
+    '/** Базовый класс хранилища. */',
+    'export abstract class Base {',
+    '  /** Сохраняет запись. */',
+    '  abstract save(): void;',
+    '}',
+    '/** In memory. */',
+    'export class Mem extends Base {',
+    '  /** @inheritDoc */',
+    '  save(): void {}',
+    '  /** TODO */',
+    '  load(): void {}',
+    '}',
+    '',
+  ].join('\n'),
+  'go.mod': 'module example.com/ctx\n\ngo 1.22\n',
+  'ctx/ctx.go': 'package ctx\n\n// Context carries values.\ntype Context interface{}\n\n// TODO returns a non-nil, empty Context.\nfunc TODO() Context { return nil }\n',
+};
+
+describe('documentation rules on TypeScript forms', () => {
+  let docFindings: Violation[];
+
+  beforeAll(async () => {
+    const audited = await auditFiles(FILES);
+    docFindings = audited.findings(/^(function|method|class)-documentation$/);
+  }, 120_000);
+
+  const named = (name: string): Violation[] => docFindings.filter((v) => v.message.includes(`'${name}'`));
+
+  it('reports an undocumented exported arrow and function expression', () => {
+    expect(named('bareArrow').map((v) => v.rule)).toEqual(['function-documentation']);
+    expect(named('bareExpr').map((v) => v.rule)).toEqual(['function-documentation']);
+  });
+
+  it('finds the doc above an exported arrow\'s declaration', () => {
+    expect(named('documented')).toEqual([]);
+  });
+
+  it('finds a member\'s doc above its decorators', () => {
+    expect(named('UserService.get')).toEqual([]);
+  });
+
+  it('finds an overloaded function\'s and method\'s doc on the first signature', () => {
+    expect(named('parse')).toEqual([]);
+    expect(named('UserService.find')).toEqual([]);
+  });
+
+  it('does not judge a #private method as public', () => {
+    expect(named('UserService.#hidden')).toEqual([]);
+  });
+
+  it('reads a doc in Cyrillic as saying something', () => {
+    expect(named('Base')).toEqual([]);
+  });
+
+  it('takes a block @inheritDoc as the overridden member\'s doc', () => {
+    expect(named('Mem.save')).toEqual([]);
+  });
+
+  it('reads a Go doc opening with its function\'s name as a doc, though the name is TODO', () => {
+    expect(named('TODO')).toEqual([]);
+  });
+
+  it('says to replace a comment that says nothing, not to add one above it', () => {
+    const [load] = named('Mem.load');
+    expect(load.message).toContain('says nothing');
+    expect(load.suggestion).toContain('Replace the comment above line');
+    expect(load.suggestion).not.toContain('Insert above');
+  });
+});

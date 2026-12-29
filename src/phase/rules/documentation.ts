@@ -126,7 +126,9 @@ function remedyFor(issue: DocIssue): string | null {
  */
 function suggestionFor(issue: DocIssue, remedy: string | null): string {
   const skeleton = issue.missing ? optionalIdiomFor(issue.file, 'docSkeleton')?.(issue.missing.name) : undefined;
-  const insert = skeleton ? ` Insert above line ${issue.line}: \`${skeleton}\`.` : '';
+  // A comment that says nothing is replaced, or following the fix leaves two comments.
+  const where = issue.missing?.emptyDoc ? `Replace the comment above line ${issue.line} with` : `Insert above line ${issue.line}`;
+  const insert = skeleton ? ` ${where}: \`${skeleton}\`.` : '';
   return `${remedy ?? 'Document it.'}${insert}${DOC_DISMISS}`;
 }
 

@@ -993,18 +993,21 @@ export class CodeIndexDB {
    * @param projectRoot - The project root to scan.
    * @param candidates - Files known new or changed by other means (git); any the
    *   index never recorded counts as modified, since it has no mtime to compare.
+   * @param fromGit - Whether `candidates` is git's full answer. Then an empty
+   *   table is no obstacle: git says what changed (a project with no functions,
+   *   such as a types-only package, never gets a row however often it is indexed).
    * @returns The modified file paths, or `undefined` when there is no baseline
-   *   to diff against (an empty `functions` table).
+   *   to diff against (an empty `functions` table, and no git to ask).
    */
-  async detectModifiedFiles( candidates: readonly string[] = []): Promise<string[] | undefined> {
+  async detectModifiedFiles(candidates: readonly string[] = [], fromGit = false): Promise<string[] | undefined> {
     this.ensureInitialized();
 
     const files = this.db.prepare(
       'SELECT DISTINCT file_path, last_modified FROM functions'
     ).all() as Array<{ file_path: string; last_modified: string | null }>;
 
-    // No indexed rows → no baseline → the diff is uncomputable, not clean.
-    if (files.length === 0) return undefined;
+    // No indexed rows → no baseline: the diff is uncomputable, not clean, unless git answered.
+    if (files.length === 0) return fromGit ? [...candidates] : undefined;
 
     const modifiedFiles: string[] = [];
     const uniqueFiles = new Map<string, string | null>();

@@ -785,7 +785,7 @@ program
       let scope: AuditScope = 'changed';
       let resolvedPaths: string[] = [];
       if (fileSet.size > 0) {
-        resolvedPaths = await resolveChangedPaths([...fileSet], resolve(options.path || process.cwd()));
+        resolvedPaths = changedFilesOrExit(await resolveChangedPaths([...fileSet], resolve(options.path || process.cwd())));
         scope = resolvedPaths as unknown as AuditScope;
       }
 
@@ -1577,33 +1577,55 @@ function payloadForFinding(match: Violation, rule: string, reason: string) {
 }
 
 /**
- * The files a `changed` run judges, as absolute paths. A relative path names a
- * file of the project `-p` names (the current directory when none is given),
- * not of wherever the command runs. A directory is refused (exit 1): `changed`
- * judges files, and a directory matched nothing and read as a clean pass, so a
- * gate pointed at one silently let everything through.
+ * The files a `changed` run judges, as absolute paths, and the directories it was handed. A
+ * relative path is read against the current directory, as a shell user means it; one that names
+ * nothing there but a file of the project `-p` names is read against the project. A directory
+ * (a submodule or a linked directory in a `git diff --name-only` list) is not a file to judge.
  * @param paths - The paths as given, on the command line or stdin.
- * @param base - The project root relative paths are read against.
- * @returns The absolute paths; a path that no longer exists is kept (a file the edit deleted).
+ * @param base - The project root `-p` names.
+ * @returns The files (a path that exists nowhere is kept: a file the edit deleted) and the directories.
  */
-async function resolveChangedPaths(paths: readonly string[], base: string): Promise<string[]> {
-  const resolved = paths.map((f) => (isAbsolute(f) ? f : resolve(base, f)));
-  // A path that no longer exists is a file the edit deleted; any other stat failure is real.
-  const isDirectory = async (f: string): Promise<boolean> => {
+async function resolveChangedPaths(paths: readonly string[], base: string): Promise<{ files: string[]; directories: string[] }> {
+  // Its kind, or null for a path that does not exist; any other stat failure is real.
+  const kind = async (f: string): Promise<'file' | 'directory' | null> => {
     try {
-      return (await fs.stat(f)).isDirectory();
+      return (await fs.stat(f)).isDirectory() ? 'directory' : 'file';
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw error;
     }
   };
-  const directories = (await Promise.all(resolved.map(async (f) => ((await isDirectory(f)) ? f : null))))
-    .filter((f): f is string => f !== null);
-  if (directories.length > 0) {
-    console.error(chalk.red(`Error: changed takes files, not directories: ${directories.join(', ')}. Pass the files to judge (for example \`git ls-files ${relative(base, directories[0]) || '.'}\`), or run \`changed\` with no paths to audit the uncommitted edits.`));
+  const files: string[] = [];
+  const directories: string[] = [];
+  for (const given of paths) {
+    let f = isAbsolute(given) ? given : resolve(given);
+    let k = await kind(f);
+    if (k === null && !isAbsolute(given)) {
+      const inProject = resolve(base, given);
+      const there = await kind(inProject);
+      if (there !== null) [f, k] = [inProject, there];
+    }
+    (k === 'directory' ? directories : files).push(f);
+  }
+  return { files, directories };
+}
+
+/**
+ * The files a `changed` run judges. Handed only directories it would match nothing
+ * and read as a clean pass, so it refuses (exit 1); a directory among files (a
+ * submodule in a `git diff --name-only` list) is skipped, said once.
+ * @param resolved - The files and directories {@link resolveChangedPaths} found.
+ * @returns The files.
+ */
+function changedFilesOrExit({ files, directories }: { files: string[]; directories: string[] }): string[] {
+  if (directories.length === 0) return files;
+  const message = `changed judges files, not directories: ${directories.join(', ')}.`;
+  if (files.length === 0) {
+    console.error(chalk.red(`Error: ${message} Pass the files to judge (for example \`git ls-files <dir>\`), or run \`changed\` with no paths to audit the uncommitted edits.`));
     process.exit(1);
   }
-  return resolved;
+  console.error(chalk.yellow(`Skipped: ${message}`));
+  return files;
 }
 
 /**
