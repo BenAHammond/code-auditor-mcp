@@ -8,6 +8,7 @@ import { inCluster } from '../languageFacts.js';
 import { TS_SYNTAX_COUNTS as C } from './syntaxCounts.js';
 import { countDynamicSql } from '../syntaxCounts.js';
 import { extractExportSymbols } from './exportSymbols.js';
+import { readTsTypeDeclarationDocs, countTsTypeDeclarations } from './typeDeclarationDocs.js';
 import { readTypeScriptEntities } from './entities.js';
 import { typeScriptPackageOf } from './modulePackage.js';
 import { readTypeScriptWireSchemas } from './wireSchemas.js';
@@ -31,6 +32,7 @@ export const TYPESCRIPT_FACTS = {
     'import-specifiers': { count: C.imports },
     'export-symbols': { read: extractExportSymbols, count: C.exportSymbols },
     'exported-values': { count: C.exportedValues },
+    'declaration-docs': { read: readTsTypeDeclarationDocs, count: countTsTypeDeclarations },
     'export-form': { count: C.exportForm },
     'import-form': { count: C.imports },
     'string-literals': {},
