@@ -28,7 +28,9 @@ export const TYPESCRIPT_IDIOMS: LanguageIdioms = {
   constructorName: 'constructor',
   methodOwner: { one: 'class', many: 'classes' },
   builtinErrorTypes: ['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError', 'AggregateError'],
-  missingDoc: ({ lineCommentAbove, sharedDocOn }) => sharedDocOn
+  missingDoc: ({ lineCommentAbove, sharedDocOn, emptyDoc }) => emptyDoc
+    ? 'Replace that comment with a sentence saying what it is for and what a caller must know to use it: a name, a placeholder or only tags tells a reader nothing.'
+    : sharedDocOn
     ? `It sits directly under \`${sharedDocOn}\` with no JSDoc of its own, and editors and doc tools attach the JSDoc above \`${sharedDocOn}\` to \`${sharedDocOn}\` only, so they show nothing for this one. Give it a JSDoc block of its own; if that JSDoc describes the whole group, export the values as one documented object instead.`
     : lineCommentAbove
       ? 'A `//` comment sits directly above it, but editors, hovers and doc tools only show `/** … */`: turn that comment into a JSDoc block.'

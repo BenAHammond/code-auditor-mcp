@@ -104,21 +104,21 @@ describe('Spec 70 criterion 9 — computeAmbientInterfaceFields', () => {
     expect([...ambient.keys()]).toEqual(['Env']);
   });
 
-  it('is first-wins across the corpus for a name declared in multiple global scripts', () => {
+  it('merges a name declared in several global scripts, as TypeScript does; a field keeps its first type', () => {
     const within: WithinFileProvenanceFact[] = [
       {
         file: '/proj/a.d.ts',
         format: 'typescript',
-        fileScoped: { interfaceFields: [{ name: 'Env', fields: [{ name: 'A', typeText: 'string' }] }] },
+        fileScoped: { interfaceFields: [{ name: 'Env', fields: [{ name: 'A', typeText: 'string' }, { name: 'C', typeText: 'number' }] }] },
       } as unknown as WithinFileProvenanceFact,
       {
         file: '/proj/b.d.ts',
         format: 'typescript',
-        fileScoped: { interfaceFields: [{ name: 'Env', fields: [{ name: 'B', typeText: 'string' }] }] },
+        fileScoped: { interfaceFields: [{ name: 'Env', fields: [{ name: 'B', typeText: 'string' }, { name: 'C', typeText: 'boolean' }] }] },
       } as unknown as WithinFileProvenanceFact,
     ];
     const ambient = computeAmbientInterfaceFields(within, [], []);
-    expect(ambient.get('Env')).toEqual(new Map([['A', 'string']]));
+    expect(ambient.get('Env')).toEqual(new Map([['A', 'string'], ['C', 'number'], ['B', 'string']]));
   });
 });
 

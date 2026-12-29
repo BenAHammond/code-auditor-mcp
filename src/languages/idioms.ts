@@ -45,6 +45,8 @@ export interface MissingDoc {
   readonly block?: string;
   /** The earlier value of its run whose comment doc tools attach to that value only. */
   readonly sharedDocOn?: string;
+  /** The doc comment that is there but says nothing (a name, a placeholder, only tags), as shown. */
+  readonly emptyDoc?: string;
 }
 
 /** One language's remedy wording. */

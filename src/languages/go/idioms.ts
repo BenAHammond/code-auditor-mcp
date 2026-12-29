@@ -53,7 +53,9 @@ export const GO_IDIOMS: LanguageIdioms = {
     ],
     together: [[{ name: 'Len', parameters: 0 }, { name: 'Less', parameters: 2 }, { name: 'Swap', parameters: 2 }]],
   },
-  missingDoc: ({ name, block, sharedDocOn }) => sharedDocOn
+  missingDoc: ({ name, block, sharedDocOn, emptyDoc }) => emptyDoc
+    ? `Replace that comment with one that opens with its name, \`// ${name} …\`: a sentence saying what it is or does (go doc shows it).`
+    : sharedDocOn
     ? `The comment above \`${sharedDocOn}\` names it, but go doc and linters attach a comment only to the spec directly below it. Give it a comment of its own that opens with its name, \`// ${name} …\`, or move the comment above the \`${block ?? 'var'} (\` line so it documents the whole block.`
     : block
       ? `Add a comment above the \`${block} (\` block saying what the group is, or one directly above it that opens with its name, \`// ${name} …\` (go doc shows either).`

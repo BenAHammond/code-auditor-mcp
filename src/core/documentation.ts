@@ -44,10 +44,11 @@ export interface DocIssue {
   readonly line: number;
   readonly column: number | undefined;
   readonly symbol: string;
-  /** Set when no doc comment exists: the declared name a new comment would
-   *  open with, and whether a plain line comment already sits above it. The
-   *  rule appends the language's instruction from these. */
-  readonly missing?: { readonly name: string; readonly lineCommentAbove: boolean; readonly block?: string; readonly sharedDocOn?: string };
+  /** Set when no doc comment says anything: the declared name a new comment
+   *  would open with, whether a plain line comment already sits above it, and
+   *  the comment that is there but says nothing (`emptyDoc`). The rule appends
+   *  the language's instruction from these. */
+  readonly missing?: { readonly name: string; readonly lineCommentAbove: boolean; readonly block?: string; readonly sharedDocOn?: string; readonly emptyDoc?: string };
   /** The tags a doc comment lacks, for the language's tag remedy. */
   readonly missingTags?: MissingTags;
   /** Set when a doc comment exists but does not open with the declared name:
@@ -56,20 +57,44 @@ export interface DocIssue {
 }
 
 /**
- * The `missing` part of an issue for a symbol with no doc comment.
+ * The `missing` part of an issue for a symbol whose doc comment says nothing.
  *
  * @param name - The declared name.
  * @param lineCommentAbove - Whether a plain line comment sits directly above it.
  * @param block - The keyword of the grouped declaration it sits in (`const`), when it does.
+ * @param sharedDocOn - The earlier value of its run whose comment doc tools attach to that value only.
+ * @param doc - The doc comment that is there, when one is.
  * @returns The part to attach.
  */
-function missing(name: string, lineCommentAbove: boolean | undefined, block?: string, sharedDocOn?: string): DocIssue['missing'] {
+function missing(name: string, lineCommentAbove: boolean | undefined, block?: string, sharedDocOn?: string, doc?: string | null): DocIssue['missing'] {
+  const emptyDoc = shownDoc(doc);
   return {
     name,
     lineCommentAbove: lineCommentAbove === true,
     ...(block ? { block } : {}),
     ...(sharedDocOn ? { sharedDocOn } : {}),
+    ...(emptyDoc ? { emptyDoc } : {}),
   };
+}
+
+/** A doc comment as one line, cut to 60 characters; undefined for none or a blank one. */
+function shownDoc(doc: string | null | undefined): string | undefined {
+  const line = (doc ?? '').replace(/\s+/g, ' ').trim();
+  if (!line || /^\/\*\*?\s*\*\/$/.test(line)) return undefined;
+  return line.length <= 60 ? line : `${line.slice(0, 59)}…`;
+}
+
+/**
+ * The message for a symbol whose doc comment says nothing.
+ *
+ * @param subject - The symbol as the message names it (`exported function 'f'`).
+ * @param doc - Its doc comment, when it has one.
+ * @returns "lacks a documentation comment", or, when a comment is there, that it says nothing.
+ */
+function lacksDoc(subject: string, doc: string | null | undefined): string {
+  const shown = shownDoc(doc);
+  if (!shown) return `${subject} lacks a documentation comment`;
+  return `${subject} has a doc comment that says nothing (${shown.includes('`') ? `"${shown}"` : `\`${shown}\``})`;
 }
 
 /**
@@ -89,7 +114,11 @@ export function isExempt(name: string, patterns: readonly string[], root?: strin
 
 // ── Substance ─────────────────────────────────────────────────────────────────
 
-const PLACEHOLDER_DOC_PATTERN = /^@?\s*(TODO|FIXME|XXX|TBD|WIP|STUB|PLACEHOLDER)\b/i;
+// A placeholder marker opens a line: an all-caps tag (`TODO`, `FIXME: …`), or any case followed by a
+// colon or nothing (`todo:`, `@todo`). "Placeholder constants for …" is prose, not a marker.
+const PLACEHOLDER_TAG = /^@?\s*(?:TODO|FIXME|XXX|TBD|WIP|STUB|PLACEHOLDER)\b/;
+const PLACEHOLDER_WORD = /^@?\s*(?:todo|fixme|xxx|tbd|wip|stub|placeholder)\s*(?::|$)/i;
+const isPlaceholderLine = (line: string): boolean => PLACEHOLDER_TAG.test(line) || PLACEHOLDER_WORD.test(line);
 
 const DOC_STOP_WORDS = new Set([
   'the', 'a', 'an', 'this', 'that', 'these', 'those', 'and', 'or', 'of', 'to',
@@ -99,15 +128,20 @@ const DOC_STOP_WORDS = new Set([
 
 /**
  * True when a doc comment contains substantive descriptive prose (not empty,
- * not a placeholder, not only tags and stop words).
+ * not only placeholder lines, tags and stop words).
  *
  * @param doc - The doc comment text.
  * @returns Whether the comment says something.
  */
 export function isSubstantiveDoc(doc: string): boolean {
-  const trimmed = doc.replace(/\/\*\*?|\*\//g, ' ').replace(/^\s*\*+\s?/gm, ' ').trim();
+  // A placeholder line (`TODO: …`) says nothing; the lines beside it still may.
+  const trimmed = doc
+    .replace(/\/\*\*?|\*\//g, ' ')
+    .split('\n')
+    .map((line) => line.replace(/^\s*(\/\/+|\*+)?\s?/, '').trim())
+    .filter((line) => line && !isPlaceholderLine(line))
+    .join(' ');
   if (!trimmed) return false;
-  if (PLACEHOLDER_DOC_PATTERN.test(trimmed)) return false;
   const prose = trimmed
     .replace(/@\w+\s*(\{[^}]*\})?/g, ' ')
     .replace(/[^A-Za-z0-9]+/g, ' ')
@@ -378,8 +412,8 @@ export function undocumentedFunctions(
     if (!f.isExported && f.lineCount < cfg.docsMinLines) continue;
     if (isSubstantiveDoc(f.jsDoc || '')) continue;
     out.push({
-      message: `${f.isExported ? 'exported ' : ''}function '${f.name}' lacks a documentation comment`,
-      file: f.file, line: f.line, column: f.column, symbol: f.name, missing: missing(f.name, f.lineCommentAbove),
+      message: lacksDoc(`${f.isExported ? 'exported ' : ''}function '${f.name}'`, f.jsDoc),
+      file: f.file, line: f.line, column: f.column, symbol: f.name, missing: missing(f.name, f.lineCommentAbove, undefined, undefined, f.jsDoc),
     });
   }
   for (const d of misformedDocs(declarations, 'function', cfg)) out.push(misformedIssue(d));
@@ -411,8 +445,8 @@ export function undocumentedTypes(
     if (cfg.scope === 'public' && !cls.isExported) continue;
     if (isSubstantiveDoc(cls.jsDoc || '')) continue;
     out.push({
-      message: `Class '${cls.name}' lacks a documentation comment`,
-      file: cls.file, line: cls.line, column: cls.column, symbol: cls.name, missing: missing(cls.name, cls.lineCommentAbove),
+      message: lacksDoc(`Class '${cls.name}'`, cls.jsDoc),
+      file: cls.file, line: cls.line, column: cls.column, symbol: cls.name, missing: missing(cls.name, cls.lineCommentAbove, undefined, undefined, cls.jsDoc),
     });
   }
   for (const d of declarations) {
@@ -421,8 +455,8 @@ export function undocumentedTypes(
     if (cfg.scope === 'public' && !d.exported) continue;
     if (d.doc !== null && isSubstantiveDoc(d.doc)) continue;
     out.push({
-      message: `${capitalize(d.noun)} '${d.name}' lacks a documentation comment`,
-      file: d.file, line: d.line, column: d.column, symbol: d.name, missing: missing(d.name, false),
+      message: lacksDoc(`${capitalize(d.noun)} '${d.name}'`, d.doc),
+      file: d.file, line: d.line, column: d.column, symbol: d.name, missing: missing(d.name, false, undefined, undefined, d.doc),
     });
   }
   for (const d of misformedDocs(declarations, 'type', cfg)) out.push(misformedIssue(d));
@@ -458,8 +492,8 @@ export function undocumentedValues(
     // The framework that loads the export by name documents what it means.
     if (v.frameworkDefined) continue;
     out.push({
-      message: `exported value '${v.name}' lacks a documentation comment`,
-      file: v.file, line: v.line, column: v.column, symbol: v.name, missing: missing(v.name, v.lineCommentAbove, undefined, v.sharedDocOn),
+      message: lacksDoc(`exported value '${v.name}'`, v.jsDoc),
+      file: v.file, line: v.line, column: v.column, symbol: v.name, missing: missing(v.name, v.lineCommentAbove, undefined, v.sharedDocOn, v.jsDoc),
     });
   }
   const blockKey = (d: DeclarationDocFact): string => `${d.file}\0${d.declLine}`;
@@ -479,8 +513,8 @@ export function undocumentedValues(
       reportedBlocks.add(blockKey(d));
     }
     out.push({
-      message: `exported ${d.noun} '${d.name}' lacks a documentation comment${block ? ' (or a comment on its block)' : ''}`,
-      file: d.file, line: d.line, column: d.column, symbol: d.name, missing: missing(d.name, false, block ? d.noun : d.sharedDocOn ? d.noun : undefined, d.sharedDocOn),
+      message: `${lacksDoc(`exported ${d.noun} '${d.name}'`, d.doc)}${block ? ' (or a comment on its block)' : ''}`,
+      file: d.file, line: d.line, column: d.column, symbol: d.name, missing: missing(d.name, false, block ? d.noun : d.sharedDocOn ? d.noun : undefined, d.sharedDocOn, d.doc),
     });
   }
   for (const d of misformedDocs(declarations, 'value', cfg).filter((x) => !x.groupDoc)) out.push(misformedIssue(d));
@@ -580,8 +614,8 @@ export function undocumentedMethods(
       if (isSubstantiveDoc(m.jsDoc || '')) continue;
       if (documentedByInterface(cls.file, classTypeKey(cls), m.name, m.parameterCount)) continue;
       out.push({
-        message: `public method '${cls.name}.${m.name}' lacks a documentation comment`,
-        file: cls.file, line: m.line, column: m.column, symbol: `${cls.name}.${m.name}`, missing: missing(m.name, false),
+        message: lacksDoc(`public method '${cls.name}.${m.name}'`, m.jsDoc),
+        file: cls.file, line: m.line, column: m.column, symbol: `${cls.name}.${m.name}`, missing: missing(m.name, false, undefined, undefined, m.jsDoc),
       });
     }
   }
@@ -595,8 +629,8 @@ export function undocumentedMethods(
     if (isSubstantiveDoc(f.jsDoc || '')) continue;
     if (documentedByInterface(f.file, ownerTypeKey(f), f.name, f.parameterCount)) continue;
     out.push({
-      message: `public method '${f.owner.name}.${f.name}' lacks a documentation comment`,
-      file: f.file, line: f.line, column: f.column, symbol: `${f.owner.name}.${f.name}`, missing: missing(f.name, f.lineCommentAbove),
+      message: lacksDoc(`public method '${f.owner.name}.${f.name}'`, f.jsDoc),
+      file: f.file, line: f.line, column: f.column, symbol: `${f.owner.name}.${f.name}`, missing: missing(f.name, f.lineCommentAbove, undefined, undefined, f.jsDoc),
     });
   }
   for (const d of misformedDocs(declarations, 'method', cfg)) out.push(misformedIssue(d, d.receiver));
