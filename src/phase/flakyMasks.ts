@@ -84,16 +84,33 @@ const RUNNER_RETRY_CONTEXT = /\b(?:it|test|describe|suite|bench)(?:\.\w+)*\s*\(|
 /**
  * The line that opens the object a key on line `n` sits in, when it opens on an
  * earlier line (`it('x', {` above `  retry: 3,`); '' when the key's own line
- * opens it (`setDefaultOptions({ mutations: { retry: 1 } })`).
+ * opens it inside a call it makes (`setDefaultOptions({ mutations: { retry: 1 } })`).
+ * An object the key's line opens with no call before it is an argument of a call
+ * an earlier line opens (Prettier's `it(\n  'long name',\n  { retry: 3 },`): then
+ * that call's line.
  */
 function objectOpener(lines: readonly string[], n: number, code: string): string {
-  if (/\{[^}]*\b(?:retry|retries)\s*:/.test(code)) return '';
+  const own = /\{[^}]*\b(?:retry|retries)\s*:/.exec(code);
+  if (own) return code.slice(0, own.index).includes('(') ? '' : callOpener(lines, n);
   let depth = 0;
   for (let i = n - 2; i >= 0 && i >= n - 8; i--) {
     const text = unquoted(lines[i]);
     for (let k = text.length - 1; k >= 0; k--) {
       if (text[k] === '}') depth++;
       else if (text[k] === '{' && --depth < 0) return text;
+    }
+  }
+  return '';
+}
+
+/** The nearest earlier line (within eight) holding a `(` still open at line `n`; '' when none. */
+function callOpener(lines: readonly string[], n: number): string {
+  let depth = 0;
+  for (let i = n - 2; i >= 0 && i >= n - 8; i--) {
+    const text = unquoted(lines[i]);
+    for (let k = text.length - 1; k >= 0; k--) {
+      if (text[k] === ')') depth++;
+      else if (text[k] === '(' && --depth < 0) return text;
     }
   }
   return '';
@@ -138,7 +155,8 @@ function enclosingFunction(lines: readonly string[], n: number): { text: string;
 
 /**
  * Whether a function is a test double's: a Go method (a fake's, with a
- * receiver) other than a suite's test or setup method, a Go function literal
+ * receiver) other than a suite's test or setup method or a helper of the test
+ * (one taking `*testing.T`, or any method of a `…Suite`), a Go function literal
  * set as a struct field that takes no `*testing.T` (a stub's field; not a
  * goroutine, `defer` or callback literal, which runs the test's own code), or
  * a JS mock implementation. A sleep there simulates the work the
@@ -146,7 +164,7 @@ function enclosingFunction(lines: readonly string[], n: number): { text: string;
  */
 function isTestDouble(opener: string): boolean {
   const method = /^\s*func\s*\([^)]*\)\s*([A-Za-z_]\w*)\s*[[(]/.exec(opener);
-  if (method) return !SUITE_METHOD.test(method[1]);
+  if (method) return !SUITE_METHOD.test(method[1]) && !/\btesting\./.test(opener) && !/^\s*func\s*\(\s*\w*\s*\*?\s*\w*Suite\s*\)/.test(opener);
   if (/[\w\]]\s*:\s*func\s*\(/.test(opener)) return !/\btesting\./.test(opener);
   return /\b(?:vi|jest)\.fn\s*\(|\.mockImplementation(?:Once)?\s*\(|\.route\s*\(|\bintercept\s*\(|\b(?:http|rest)\.(?:get|post|put|patch|delete|all)\s*\(/.test(opener);
 }
@@ -202,12 +220,16 @@ const POLL_INTERVAL = /\btime\.(?:NewTicker|Tick)\s*\(|\b(?:Eventually|Eventuall
 
 /**
  * Whether a Go sleep waits out a deadline its test set: an earlier line of the
- * same function passes a shorter duration (`Claim(…, time.Millisecond, …)` then
- * `time.Sleep(50 * time.Millisecond)`), so the sleep lets that expiry pass,
- * which is what the test is about, rather than hiding a race.
+ * same function passes a shorter duration to a call (`Claim(…, time.Millisecond, …)`
+ * then `time.Sleep(50 * time.Millisecond)`), so the sleep lets that expiry pass,
+ * which is what the test is about, rather than hiding a race. A duration set as a
+ * struct field (`http.Client{Timeout: 100 * time.Millisecond}`) configures a
+ * client, not an expiry the test waits for; and a goroutine the function starts
+ * before the sleep (`go Start(addr)`) is what the sleep waits for: the race.
  */
 function waitsOutOwnDeadline(lines: readonly string[], from: number, sleepLine: number, sleep: number | undefined): boolean {
   if (sleep === undefined) return false;
+  if (lines.slice(from, sleepLine - 1).some((l) => /^\s*go\s+[\w.]+\s*\(|^\s*go\s+func\b/.test(unquoted(l)))) return false;
   for (let i = from; i < sleepLine - 1; i++) {
     if (/\btime\.Sleep\s*\(/.test(lines[i])) continue;
     const poll = POLL_INTERVAL.exec(lines[i]);
@@ -221,7 +243,8 @@ function waitsOutOwnDeadline(lines: readonly string[], from: number, sleepLine: 
       }
       continue;
     }
-    if (goDurations(unquoted(lines[i])).some((d) => d < sleep)) return true;
+    const code = unquoted(lines[i]).replace(/\b\w+\s*:\s*(?:[\d_.]+\s*\*\s*)?time\.\w+(?:\s*\*\s*[\d_.]+)?/g, '');
+    if (goDurations(code).some((d) => d < sleep)) return true;
   }
   return false;
 }
