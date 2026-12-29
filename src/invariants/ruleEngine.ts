@@ -15,6 +15,7 @@ import picomatch from 'picomatch';
 import path from 'path';
 import sg from '@ast-grep/napi';
 import type { IndexHandle } from '../types.js';
+import { LanguageRegistry } from '../languages/LanguageRegistry.js';
 import type {
   InvariantRule,
   ImportBanRule,
@@ -120,6 +121,10 @@ function checkImportBan(
 
   // If the file is in the except list, skip
   if (rule.except && matchesAny(rule.except, filePath)) {
+    return violations;
+  }
+  // A ban scoped to a language judges only that language's files: Node's `path` is not Go's.
+  if (rule.language && LanguageRegistry.getInstance().getAdapterForFile(filePath)?.name !== rule.language) {
     return violations;
   }
 

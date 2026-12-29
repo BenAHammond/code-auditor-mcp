@@ -30,6 +30,18 @@ With exceptions:
 }
 ```
 
+Scoped to one language's module system with `language` (`typescript` covers .ts, .tsx, .js and .jsx; also `go`, `lua`). A name two languages share names different modules: Node's `path` is not Go's.
+```json
+{
+  "id": "node-path-prefix",
+  "kind": "import-ban",
+  "severity": "high",
+  "module": "path",
+  "language": "typescript",
+  "message": "Import node:path, not path."
+}
+```
+
 ### `call-constraint`
 
 Allow or deny callers of a function. Exactly one of `allowFrom` or `denyFrom` must be specified.

@@ -50,6 +50,11 @@
                   "type": "array",
                   "items": { "type": "string" },
                   "description": "Files matching these path globs are exempt from the ban."
+                },
+                "language": {
+                  "type": "string",
+                  "enum": ["typescript", "go", "lua"],
+                  "description": "Judge only files of this language's module system (typescript covers .ts, .tsx, .js and .jsx). A module name two languages share, such as path, names different modules in each."
                 }
               }
             }

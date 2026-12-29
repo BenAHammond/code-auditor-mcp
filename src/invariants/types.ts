@@ -19,7 +19,15 @@ export interface ImportBanRule extends RuleBase {
   kind: 'import-ban';
   module: string;
   except?: string[];
+  /** Judge only files of this language's module system (`typescript` covers .ts, .tsx,
+   *  .js and .jsx): a module name two languages share (`path`) names different modules. */
+  language?: ImportBanLanguage;
 }
+
+/** The module systems an import-ban can be scoped to: each language adapter's name. */
+export const IMPORT_BAN_LANGUAGES = ['typescript', 'go', 'lua'] as const;
+/** One of {@link IMPORT_BAN_LANGUAGES}. */
+export type ImportBanLanguage = typeof IMPORT_BAN_LANGUAGES[number];
 
 /** call-constraint: allow or deny callers of a function.
  *  Exactly one of allowFrom / denyFrom must be specified. */

@@ -15,7 +15,7 @@
  */
 
 import { vocabularyOf } from './languages/vocabulary.js';
-import { resolvesReceiversByPackage } from './phase/languageSupport.js';
+import { perLanguage, resolvesReceiversByPackage } from './phase/languageSupport.js';
 import { functionRows, hasFunctionRows, type FunctionRow } from './codeIndex/functionRows.js';
 import { functionRow } from './codeIndex/functionIndex.js';
 import { formatFor } from './phase/formats.js';
@@ -320,6 +320,16 @@ export function createInvariantsReducer(): Stage3Reducer {
         if (functionIndexFacts) {
           fileData = new Map();
           const projectRoot = context.projectRoot;
+          // An import its module system left unresolved (a language without one,
+          // Go: `example.com/app/db` names the package directory db/) resolves
+          // through the language's own module resolver, once per run, so a
+          // module-boundary judges it as it judges a TypeScript import.
+          const corpus = new Set(((context.config as { corpusFiles?: string[] }).corpusFiles) ?? files);
+          const resolverFor = perLanguage((support) => support.modules({ corpusFiles: corpus, projectRoot }));
+          const resolveUnresolved = (spec: string, absFile: string): string | null => {
+            const [target] = resolverFor(absFile).resolve(spec, absFile);
+            return target === undefined ? null : path.relative(projectRoot, target).split(path.sep).join('/');
+          };
           for (const [filePath, data] of Object.entries(functionIndexFacts)) {
             if (data && (data.imports || data.exports)) {
               // Normalize absolute paths to project-relative (matching checkRules normalization)
@@ -334,9 +344,9 @@ export function createInvariantsReducer(): Stage3Reducer {
                   isRequire: imp.isRequire,
                   line: imp.line,
                   // Absolute from the graph → project-relative, as the rule globs are.
-                  ...(imp.resolvedPath !== undefined && {
-                    resolvedPath: imp.resolvedPath === null ? null : (path.isAbsolute(imp.resolvedPath) ? path.relative(projectRoot, imp.resolvedPath) : imp.resolvedPath).split(path.sep).join('/'),
-                  }),
+                  resolvedPath: imp.resolvedPath === undefined
+                    ? resolveUnresolved(imp.moduleSpecifier, path.isAbsolute(filePath) ? filePath : path.join(projectRoot, filePath))
+                    : imp.resolvedPath === null ? null : (path.isAbsolute(imp.resolvedPath) ? path.relative(projectRoot, imp.resolvedPath) : imp.resolvedPath).split(path.sep).join('/'),
                 })),
                 // A re-export (`export { x } from './x'`, `export *`) is judged where it
                 // is declared; one that names it anew (`{ x as Y } from`, `* as ns`) only here.

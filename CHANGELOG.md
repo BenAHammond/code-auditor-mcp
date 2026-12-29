@@ -18,6 +18,8 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 
 ### Fixed
 
+- Go invariants: a `module-boundary` crossed through the module path (`web/` importing `example.com/app/db`) is reported. Go imports were never resolved to files, so the rule did nothing on Go with no diagnostic. A `naming` rule judges exported constants (`const MaxConns`, grouped `const ( … )`) and every name of `var A, B = …`.
+
 - Invariants judge files a path profile takes out of analysis (`excludeFromAnalysis`). Their import and export data came from the function index, which skipped those files, and the rule engine dropped a file without data silently, so an `import-ban` or `module-boundary` there never fired. Invariants ignore path profiles, as documented.
 
 - A path profile's `overrides` now set the rules' thresholds for the files it matches (`"maxLinesPerMethod": 50` under `src/**`, `"requireFunctionDocs": false` under `scripts/**`), including turning on a rule the project turned off. They reached no rule before: the config was accepted, `config effective` displayed it as applied, and every file was judged with the project's thresholds. An override no analyzer reads (a misspelt key) or of the wrong kind is refused, naming the profile and key.
@@ -205,6 +207,8 @@ The `feat/language-parity` batch. (These entries were briefly drafted as 5.7.0�
 
 
 ### Added
+
+- `import-ban` takes an optional `language` (`typescript`, `go`, `lua`; `typescript` covers .ts, .tsx, .js and .jsx) to judge only that module system's files: a ban on Node's `path` no longer fires on Go's `import "path"`.
 
 - **Fix: a D1 binding in `wrangler.jsonc` or `wrangler.json` sets the SQL dialect.** Dialect detection read only `wrangler.toml`, so a D1 project configured the way Cloudflare's generator now writes it (wrangler.jsonc) got "dialect undetermined", and migration files over the size threshold were skipped instead of parsed. A non-empty `d1_databases` (top level or under `env.<name>`) in wrangler.jsonc / wrangler.json now means SQLite, as `[[d1_databases]]` does in wrangler.toml, which itself now also accepts `[[env.<name>.d1_databases]]`. `@cloudflare/workers-types` alone still names no dialect (a Worker may use only KV or R2). The JSONC reader is shared with tsconfig reading, which now also accepts trailing commas. No corpus has a JSON Wrangler config; corpus totals are unchanged.
 - **Fix: a Go `func main()` outside `package main` can be reported as orphaned.** `orphaned-nodes` exempted every Go function named `main` or `init` as a runtime entry point, but the runtime calls `main` only in package main; in a library package it is an ordinary function, and an uncalled one is dead. Go function entities now carry their package name, and `main` is exempt only there (`init` stays exempt in every package). No corpus has a `main` outside package main, so no counts move.

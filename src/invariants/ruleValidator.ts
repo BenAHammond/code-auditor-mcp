@@ -17,7 +17,7 @@ import type {
   NoRawValuesRule,
 } from './types.js';
 import schema from './invariant-rules.schema.json' with { type: 'json' };
-import { EXPORT_KINDS } from './types.js';
+import { EXPORT_KINDS, IMPORT_BAN_LANGUAGES } from './types.js';
 
 function invalidGlobMessage(kind: string, value: string): string {
   return `Invalid glob pattern in "${kind}": "${value}"`;
@@ -162,6 +162,9 @@ function validateRequiredStringArray(
 function validateImportBan(rule: ImportBanRule, errors: RuleValidationError[]): void {
   if (!rule.module || typeof rule.module !== 'string') {
     errors.push({ ruleId: rule.id, message: 'import-ban requires a "module" string' });
+  }
+  if (rule.language !== undefined && !(IMPORT_BAN_LANGUAGES as readonly string[]).includes(rule.language)) {
+    errors.push({ ruleId: rule.id, message: `import-ban language "${String(rule.language)}" must be one of: ${IMPORT_BAN_LANGUAGES.join(', ')} (typescript covers .ts, .tsx, .js and .jsx)` });
   }
   if (rule.except !== undefined && !Array.isArray(rule.except)) {
     errors.push({ ruleId: rule.id, message: '"except" must be an array of path glob strings' });
@@ -348,7 +351,7 @@ function validateRule(rule: InvariantRule): RuleValidationError[] {
   // Check for unknown fields
 
   const kindFields: Record<RuleKind, Set<string>> = {
-    'import-ban': new Set(['id', 'kind', 'severity', 'message', 'module', 'except']),
+    'import-ban': new Set(['id', 'kind', 'severity', 'message', 'module', 'except', 'language']),
     'call-constraint': new Set(['id', 'kind', 'severity', 'message', 'callee', 'allowFrom', 'denyFrom']),
     'module-boundary': new Set(['id', 'kind', 'severity', 'message', 'from', 'to']),
     'naming': new Set(['id', 'kind', 'severity', 'message', 'path', 'exports', 'exportKinds']),

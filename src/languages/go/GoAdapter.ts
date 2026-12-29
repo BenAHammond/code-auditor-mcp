@@ -644,9 +644,11 @@ class GoExtraction extends GoParserCore {
             isDefault: false,
           });
         }
-      } else if (node.type === 'type_declaration' || node.type === 'var_declaration') {
-        const specType = node.type === 'type_declaration' ? 'type_spec' : 'var_spec';
-        for (const spec of this.findNamedChildren(node, specType)) {
+      } else if (node.type in GO_DECLARATION_SPECS) {
+        // A grouped declaration (`const ( … )`) may hold its specs in a list node.
+        const specType = GO_DECLARATION_SPECS[node.type];
+        const lists = node.namedChildren.filter((c: SyntaxNode) => c.type === `${specType}_list`);
+        for (const spec of [node, ...lists].flatMap((n) => this.findNamedChildren(n, specType))) {
           this.pushExportedSpec(exports, spec);
         }
       }
@@ -655,15 +657,17 @@ class GoExtraction extends GoParserCore {
     return exports;
   }
 
-  /** Push a type/var spec's exported name into `exports`. */
+  /** Push a type, var or const spec's exported names into `exports` (`var A, B = 1, 2` declares two). */
   private pushExportedSpec(exports: ExportInfo[], spec: SyntaxNode): void {
-    const nameNode = spec.childForFieldName?.('name');
-    if (nameNode && this.isExportedGo(nameNode.text)) {
-      exports.push({
-        name: nameNode.text,
-        location: toSourceLocation(nameNode),
-        isDefault: false,
-      });
+    const names = spec.childrenForFieldName?.('name') ?? [spec.childForFieldName?.('name')];
+    for (const nameNode of names) {
+      if (nameNode && this.isExportedGo(nameNode.text)) {
+        exports.push({
+          name: nameNode.text,
+          location: toSourceLocation(nameNode),
+          isDefault: false,
+        });
+      }
     }
   }
 }
@@ -937,6 +941,13 @@ function sqlValueNodes(call: SyntaxNode): { nodes: ASTNode[]; name: string | nul
     .map((t) => toASTNode(t, undefined, 'go'));
   return { nodes, name };
 }
+
+/** The package-level declarations that export names, by the spec node each holds. */
+const GO_DECLARATION_SPECS: Readonly<Record<string, string>> = {
+  type_declaration: 'type_spec',
+  var_declaration: 'var_spec',
+  const_declaration: 'const_spec',
+};
 
 /**
  * Tree sitter go adapter.
