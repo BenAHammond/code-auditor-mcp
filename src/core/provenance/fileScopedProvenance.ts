@@ -181,8 +181,9 @@ export interface FileScopedProvenanceExtract {
   /** Whether the file is a module: a top-level `import` or `export`, `export {}` included. A
    *  module's interfaces are its own; only a global script's are ambient. */
   readonly isModule?: boolean;
-  /** The interfaces and type aliases a top-level `declare global {}` declares: global even in a module. */
-  readonly globalInterfaces?: readonly string[];
+  /** The fields of the interfaces and type aliases a top-level `declare global {}` declares:
+   *  global even in a module. */
+  readonly globalInterfaceFields?: ReadonlyMap<string, ReadonlyMap<string, string>>;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

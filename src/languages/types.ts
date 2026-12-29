@@ -143,6 +143,12 @@ export interface ImportInfo {
    * and leaves this absent.
    */
   isTypeOnly?: boolean;
+  /**
+   * True for a TypeScript `import x = require('m')`: it binds the module's whole
+   * CommonJS export (its `export =`, read as the default), a separate declaration
+   * kind from an ES `import … from 'm'`, so the two never read as duplicates.
+   */
+  isImportEquals?: boolean;
 }
 
 /**

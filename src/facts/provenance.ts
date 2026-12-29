@@ -148,8 +148,9 @@ export type FileScopedProvenanceProjection = {
   readonly interfaceFields: readonly InterfaceFieldFact[];
   /** Present when the file is a module (a top-level `import` or `export`, `export {}` included). */
   readonly isModule?: true;
-  /** The interfaces and type aliases a top-level `declare global {}` declares; omitted when none. */
-  readonly globalInterfaces?: readonly string[];
+  /** The interfaces and type aliases a top-level `declare global {}` declares, with their
+   *  fields; omitted when none. */
+  readonly globalInterfaceFields?: readonly InterfaceFieldFact[];
 };
 
 /**

@@ -87,7 +87,9 @@ function collectFileInfo(
   const topLevel = new Set(root.children ?? []);
   walkAST(root, (node) => {
     if (node.type === 'import_statement') {
-      const source = getFieldNode(node, 'source');
+      // `import db = require('./db')` keeps its string inside the require clause.
+      const requireClause = node.children?.find((c) => c.type === 'import_require_clause');
+      const source = getFieldNode(node, 'source') ?? requireClause?.children?.find((c) => c.type === 'string');
       if (source) {
         const text = getNodeText(source, sourceCode);
         imports.add(text.replace(/^['"]|['"]$/g, ''));

@@ -12,7 +12,7 @@ import { runAudit } from '../../auditRunner.js';
 import { initializeLanguages } from '../../languages/index.js';
 import { initParsers } from '../../languages/tree-sitter/parser.js';
 
-type Violation = { rule?: string; file: string };
+type Violation = { rule?: string; file: string; suggestion?: string };
 const dirs: string[] = [];
 beforeAll(async () => {
   initializeLanguages();
@@ -26,26 +26,29 @@ const DB = "import { Pool } from 'pg';\nconst db = new Pool();\n";
 const handler = (importLine: string) => `${importLine}\n/** Get. @param id - id. @returns rows. */\nexport async function get(id: string) {\n  return db.query(\`SELECT * FROM users WHERE name = '\${id}'\`);\n}\n`;
 
 /**
- * Audit src/db.ts (`DB` plus `exportLine`) beside src/h.ts importing it with `importLine`.
- * @returns The rules reported on src/h.ts.
+ * Audit a project of the given files.
+ * @returns Every finding, with its file relative to the project.
  */
-async function handlerRules(exportLine: string, importLine: string): Promise<string[]> {
+async function audit(files: Record<string, string>): Promise<Violation[]> {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-export-eq-')));
   dirs.push(dir);
-  const files = {
-    'package.json': '{"name":"w","type":"module","dependencies":{"pg":"*"}}\n',
-    'src/db.ts': `${DB}${exportLine}\n`,
-    'src/h.ts': handler(importLine),
-  };
-  for (const [rel, content] of Object.entries(files)) {
+  for (const [rel, content] of Object.entries({ 'package.json': '{"name":"w","type":"module","dependencies":{"pg":"*"}}\n', ...files })) {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), content);
   }
   const result = await runAudit({ projectRoot: dir } as never);
   return Object.values((result as { analyzerResults?: Record<string, { violations?: Violation[] }> }).analyzerResults ?? {})
     .flatMap((a) => a.violations ?? [])
-    .filter((v) => v.file.endsWith('src/h.ts'))
-    .map((v) => v.rule ?? '');
+    .map((v) => ({ ...v, file: v.file.slice(dir.length + 1) }));
+}
+
+/**
+ * Audit src/db.ts (`DB` plus `exportLine`) beside src/h.ts importing it with `importLine`.
+ * @returns The rules reported on src/h.ts.
+ */
+async function handlerRules(exportLine: string, importLine: string): Promise<string[]> {
+  const found = await audit({ 'src/db.ts': `${DB}${exportLine}\n`, 'src/h.ts': handler(importLine) });
+  return found.filter((v) => v.file === 'src/h.ts').map((v) => v.rule ?? '');
 }
 
 describe('a handle exported with export =', () => {
@@ -55,5 +58,31 @@ describe('a handle exported with export =', () => {
     ['export =, imported with import = require', 'export = db;', "import db = require('./db');"],
   ])('is the database handle: %s', async (_label, exportLine, importLine) => {
     expect(await handlerRules(exportLine, importLine)).toContain('sql-injection-risk');
+  }, 60_000);
+});
+
+// `import x = require('m')` binds the module's whole CommonJS export: its own declaration kind.
+describe('an import x = require() statement', () => {
+  const user = (imports: string) => `${imports}\n/** Reports whether the config file exists and reads it. */\nexport function f(): unknown {\n  return [fs, readFileSync];\n}\n`;
+  it.each([
+    ['an ES named import of the same module', "import fs = require('fs');\nimport { readFileSync } from 'fs';"],
+    ['an import type = require beside a value import', "import type fs = require('./t');\nimport { readFileSync } from './t';"],
+    ['an ES namespace import of the same module', "import fs = require('path');\nimport * as readFileSync from 'path';"],
+    ['a value require, being import type = require', "import type fs = require('./t');\nimport readFileSync = require('./t');"],
+  ])('is no duplicate of %s', async (_label, imports) => {
+    const found = await audit({ 'src/t.ts': 'export const readFileSync = 1;\n', 'src/a.ts': user(imports) });
+    expect(found.filter((v) => v.rule === 'duplicate-import')).toEqual([]);
+  }, 60_000);
+
+  it('is a duplicate of a second require of the same module, with no merged statement offered', async () => {
+    const found = await audit({ 'src/a.ts': user("import fs = require('fs');\nimport readFileSync = require('fs');") });
+    const dup = found.filter((v) => v.rule === 'duplicate-import');
+    expect(dup).toHaveLength(1);
+    expect(dup[0].suggestion).not.toContain('import fs,');
+  }, 60_000);
+
+  it('makes the module it requires referenced', async () => {
+    const found = await audit({ 'src/d.ts': 'const value = 1;\nexport = value;\n', 'src/e.ts': "import d = require('./d');\n/** Doubles the shared value for display. */\nexport function f(): number {\n  return d * 2;\n}\n" });
+    expect(found.filter((v) => v.rule === 'unreferenced-module').map((v) => v.file)).toEqual(['src/e.ts']);
   }, 60_000);
 });

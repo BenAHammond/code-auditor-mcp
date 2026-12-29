@@ -143,6 +143,7 @@ describe('raw-element through barrels that cycle, collide or wrap an imported co
   // The pages sort after src/a/, so a barrel there is built before any page asks for it.
   const users = (importLine: string) => Object.fromEntries([1, 2, 3].map((i) => [`src/pages/Page${i}.tsx`, `${importLine.replace("'./", "'../")}\n\n/** Page ${i}. */\nexport function Page${i}() {\n  return <Button />;\n}\n`]));
   const DOCS = { 'src/docs/Button.tsx': button('doc') };
+  const KIT_IMPORT = "import { Button } from './kit';";
 
   // Two barrels `export *` from each other; Button is declared under one and imported through the
   // other. Either barrel may be reached first: the answer must not depend on which.
@@ -196,12 +197,47 @@ describe('raw-element through barrels that cycle, collide or wrap an imported co
     expect(found.every((v) => v.message.includes('b/Button.tsx, rendered in 3 files'))).toBe(true);
   }, 120_000);
 
+  // kit renames a name it gets back through compat's `export *` of kit: the barrel sorting first
+  // used to be finalized without the rename (0 findings), the other order found 7.
+  it.each([
+    ['the renaming barrel sorts first', 'src/akit', 'src/zcompat'],
+    ['the cycling barrel sorts first', 'src/zkit', 'src/acompat'],
+  ])('follows a rename that comes back through a cycle: %s', async (_label, kit, compat) => {
+    const k = kit.slice(4), c = compat.slice(4);
+    const found = await rawElementFindings({
+      [`${kit}/Button.tsx`]: button('ui'),
+      [`${kit}/index.ts`]: `export { Button as KitButton } from '../${c}';\nexport * from './Button';\n`,
+      [`${compat}/index.ts`]: `export * from '../${k}';\n`,
+      ...DOCS,
+      'src/pages/a.tsx': `import { KitButton } from '../${k}';\nexport const A = () => <KitButton />;\n`,
+      'src/pages/b.tsx': `import { KitButton } from '../${c}';\nexport const B = () => <KitButton />;\n`,
+      'src/pages/c.tsx': `import { KitButton } from '../${c}';\nexport const C = () => <KitButton />;\n`,
+      ...RAW_BUTTONS,
+    });
+    expect(found).toHaveLength(7);
+    expect(found.every((v) => v.message.includes('Button.tsx, rendered in 3 files'))).toBe(true);
+  }, 120_000);
+
+  // ECMAScript: an explicit `export { X } from` answers for X even when its target lacks it; an
+  // `export *` beside it does not step in (in a real module graph that import is a SyntaxError).
+  it('does not let export * answer for a name an explicit re-export fails to find', async () => {
+    const found = await rawElementFindings({
+      'src/kit/Button.tsx': button('ui'),
+      'src/kit/Other.tsx': '/** Other. */\nexport function Other() {\n  return null;\n}\n',
+      'src/kit/index.ts': "export { Button } from './Other';\nexport * from './Button';\n",
+      ...DOCS,
+      ...users(KIT_IMPORT),
+      ...RAW_BUTTONS,
+    });
+    expect(found.some((v) => v.message.includes('kit/Button.tsx, rendered in 3 files'))).toBe(false);
+  }, 120_000);
+
   it('treats a name two export * provide as ambiguous: it reaches neither', async () => {
     const found = await rawElementFindings({
       'src/a/Button.tsx': button('a'),
       'src/b/Button.tsx': button('b'),
       'src/kit/index.ts': "export * from '../a/Button';\nexport * from '../b/Button';\n",
-      ...users("import { Button } from './kit';"),
+      ...users(KIT_IMPORT),
       ...RAW_BUTTONS,
     });
     expect(found).toEqual([]);
@@ -212,7 +248,7 @@ describe('raw-element through barrels that cycle, collide or wrap an imported co
       'src/a/Button.tsx': '/** A default button. */\nexport default function Button() {\n  return <button className="a" />;\n}\n',
       'src/b/Button.tsx': button('b'),
       'src/kit/index.ts': "export * from '../a/Button';\nexport * from '../b/Button';\n",
-      ...users("import { Button } from './kit';"),
+      ...users(KIT_IMPORT),
       ...RAW_BUTTONS,
     });
     // Six raw buttons and a/Button's own.

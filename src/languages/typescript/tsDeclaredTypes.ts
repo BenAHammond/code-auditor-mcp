@@ -19,12 +19,14 @@ import type { AST, LanguageAdapter, ASTNode } from '../types.js';
  * @param ast the parsed file AST to walk for interface/type-alias declarations
  * @param adapter the language adapter used to find and read declaration nodes
  * @param sourceCode the file source text for reading node text
- * @returns a name → field-name → type-text map for every interface/type alias
+ * @param keep which declarations to read; all of them when omitted
+ * @returns a name → field-name → type-text map for every interface/type alias kept
  */
 export function tsInterfaceFields(
   ast: AST,
   adapter: LanguageAdapter,
   sourceCode: string,
+  keep: (decl: ASTNode) => boolean = () => true,
 ): Map<string, Map<string, string>> {
   const fields = new Map<string, Map<string, string>>();
   const decls = adapter.findNodes(ast, {
@@ -36,6 +38,7 @@ export function tsInterfaceFields(
   });
 
   for (const decl of decls) {
+    if (!keep(decl)) continue;
     const nameNode = adapter.getChildren(decl).find((c) => c.type === 'type_identifier');
     const name = nameNode ? adapter.getNodeText(nameNode, sourceCode) : null;
     if (!name) continue;

@@ -42,12 +42,20 @@ const ENV = 'interface Env {\n  DB: D1Database;\n}\n';
  * @returns Whether src/index.ts's interpolated query is reported as SQL injection.
  */
 async function injectionFound(extra: string): Promise<boolean> {
+  return handlerInjection({ 'worker-configuration.d.ts': `${ENV}${extra}` });
+}
+
+/**
+ * Audit the handler (src/index.ts) beside the given declaration files.
+ * @returns Whether the handler's `env.DB` query reports SQL injection.
+ */
+async function handlerInjection(files: Record<string, string>): Promise<boolean> {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-ambient-')));
   dirs.push(dir);
   mkdirSync(join(dir, 'src'));
   // The workers types make `D1Database` a database handle.
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'w', type: 'module', devDependencies: { '@cloudflare/workers-types': '4.0.0' } }));
-  writeFileSync(join(dir, 'worker-configuration.d.ts'), `${ENV}${extra}`);
+  for (const [rel, content] of Object.entries(files)) writeFileSync(join(dir, rel), content);
   writeFileSync(join(dir, 'src/index.ts'), HANDLER);
   const result = await runAudit({ projectRoot: dir } as never);
   return Object.values((result as { analyzerResults?: Record<string, { violations?: Violation[] }> }).analyzerResults ?? {})
@@ -69,18 +77,11 @@ describe('an ambient declaration file', () => {
     ['export {}', 'export {};\n'],
     ['an import', "import type { Fetcher } from '@cloudflare/workers-types';\n"],
   ])('is a module with %s whose declare global Env is still ambient', async (_label, marker) => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-ambient-global-')));
-    dirs.push(dir);
-    mkdirSync(join(dir, 'src'));
-    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'w', type: 'module', devDependencies: { '@cloudflare/workers-types': '4.0.0' } }));
-    writeFileSync(join(dir, 'src/env.d.ts'), `${marker}declare global {\n  interface Env {\n    DB: D1Database;\n  }\n}\n`);
-    writeFileSync(join(dir, 'src/index.ts'), HANDLER);
-    const result = await runAudit({ projectRoot: dir } as never);
-    const rules = Object.values((result as { analyzerResults?: Record<string, { violations?: Violation[] }> }).analyzerResults ?? {})
-      .flatMap((a) => a.violations ?? [])
-      .filter((v) => v.file.endsWith('src/index.ts'))
-      .map((v) => v.rule);
-    expect(rules).toContain('sql-injection-risk');
+    expect(await handlerInjection({ 'src/env.d.ts': `${marker}declare global {\n  interface Env {\n    DB: D1Database;\n  }\n}\n` })).toBe(true);
+  }, 60_000);
+
+  it("is a module whose declare module 'x' { global {} } Env is still ambient", async () => {
+    expect(await handlerInjection({ 'src/env.d.ts': "export {};\ndeclare module 'x' {\n  global {\n    interface Env {\n      DB: D1Database;\n    }\n  }\n}\n" })).toBe(true);
   }, 60_000);
 
   it.each([
@@ -94,4 +95,27 @@ describe('an ambient declaration file', () => {
   ])('is a module with %s: its Env is not ambient', async (_label, extra) => {
     expect(await injectionFound(extra)).toBe(false);
   }, 60_000);
+});
+
+// Global declarations of one name merge across files, as TypeScript merges them.
+describe('a global Env declared in two files', () => {
+  const DB_FIELD = 'DB: D1Database';
+  const script = (field: string) => `interface Env {\n  ${field};\n}\n`;
+  const augment = (field: string) => `export {};\ndeclare global {\n  interface Env {\n    ${field};\n  }\n}\n`;
+  it.each([
+    ['the wrangler script holds DB, a module augments SECRET', { 'worker-configuration.d.ts': script(DB_FIELD), 'src/env.d.ts': augment('SECRET: string') }],
+    ['the same, the module sorting first', { 'src/z-worker.d.ts': script(DB_FIELD), 'src/a-env.d.ts': augment('SECRET: string') }],
+    ['a script holds KV, a module augments DB', { 'src/a-worker.d.ts': script('KV: KVNamespace'), 'src/z-env.d.ts': augment(DB_FIELD) }],
+  ])('merges both: %s', async (_label, files) => {
+    expect(await handlerInjection(files)).toBe(true);
+  }, 60_000);
+
+  // Only `declare global` is global in a module: a same-named interface beside it stays local.
+  it.each([
+    ['a module-scoped interface Env', "export {};\ninterface Env {\n  DB: D1Database;\n}\ndeclare global {\n  interface Env {\n    KV: KVNamespace;\n  }\n}\n"],
+    ["a declare module 'x' interface Env", "export {};\ndeclare module 'cloudflare:workers' {\n  interface Env {\n    DB: D1Database;\n  }\n}\ndeclare global {\n  interface Env {\n    KV: KVNamespace;\n  }\n}\n"],
+  ])('keeps the fields of %s out of the global Env', async (_label, content) => {
+    expect(await handlerInjection({ 'src/env.ts': content })).toBe(false);
+  }, 60_000);
+
 });

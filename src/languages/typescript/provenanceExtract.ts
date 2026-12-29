@@ -13,6 +13,7 @@ import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { DB_PACKAGES, handleTypesForPackage } from './tsEcosystem.js';
 import { buildBindingEnv, extractInterfaceFields, getCallExpressionCallee, constructedName, isReceiverRootArgument } from '../provenance/receiverRoot.js';
 import { stripSqlQuotes } from '../provenance/sqlLiteral.js';
+import { tsInterfaceFields } from './tsDeclaredTypes.js';
 import type { ExpressionDescriptor, FileScopedProvenanceExtract, PropagationRule, OwnCall, ClassCall, ForwardingCall } from '../../core/provenance/fileScopedProvenance.js';
 import type { ProvenanceEvidence } from '../../facts/provenanceEvidence.js';
 
@@ -807,19 +808,23 @@ export function extractTsWithinFileProvenance(
   }
 
   // A top-level import or export statement (`export {}` included) makes the file a module; what a
-  // top-level `declare global {}` declares is global all the same.
+  // `declare global {}` (or a top-level module declaration's `global {}`) declares is global all the same.
   const topLevel = getRawNode(ast.root)?.namedChildren ?? [];
   const isModule = topLevel.some((c) => c.type === 'import_statement' || c.type === 'export_statement');
-  const globalInterfaces = topLevel
-    .filter((c) => c.type === 'ambient_declaration' && c.namedChildren[0]?.type === 'statement_block')
-    .flatMap((c) => c.namedChildren[0].namedChildren)
-    .filter((d) => d.type === 'interface_declaration' || d.type === 'type_alias_declaration')
-    .flatMap((d) => {
-      const name = d.childForFieldName('name');
-      return name ? [name.text] : [];
-    });
+  const globalInterfaceFields = tsInterfaceFields(ast, adapter, sourceCode, (decl) => {
+    const block = getRawNode(decl)?.parent;
+    if (block?.type !== 'statement_block') return false;
+    // `declare global { … }` at the top level.
+    if (block.parent?.type === 'ambient_declaration') return block.parent.parent?.type === 'program';
+    // `declare module 'x' { global { … } }`, which the grammar reads as a `global` statement
+    // followed by a block inside the module's body.
+    const marker = block.previousNamedSibling;
+    const moduleNode = block.parent?.parent;
+    return marker?.type === 'expression_statement' && marker.text === 'global'
+      && moduleNode?.type === 'module' && moduleNode.parent?.type === 'ambient_declaration' && moduleNode.parent.parent?.type === 'program';
+  });
 
-  return { seeds, bindings, localFunctions, propagationRules, wrapperFunctions, wrapperClasses, returningFunctions, interfaceFields, isModule, globalInterfaces };
+  return { seeds, bindings, localFunctions, propagationRules, wrapperFunctions, wrapperClasses, returningFunctions, interfaceFields, isModule, globalInterfaceFields };
 }
 
 // ── Reverse assignment graph (receiver inference, R2) ────────────────────────

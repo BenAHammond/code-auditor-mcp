@@ -117,9 +117,10 @@ function detectDuplicateImport(facts: readonly ImportFact[]): Finding[] {
     // import), the TS producer leaves it absent, so `alias !== undefined` marks
     // a Go import and it is skipped here.
     if (imp.alias !== undefined) continue;
-    // The kind discriminant: a type-only import and a value import of the same
-    // module key differently, so they never read as duplicates of each other.
-    const key = imp.source + '\u0000' + (imp.isTypeOnly ? 'type' : 'value');
+    // The kind discriminant: a type-only import, a value import and an
+    // `import x = require()` of the same module key differently, so they never
+    // read as duplicates of each other.
+    const key = imp.source + '\u0000' + (imp.isTypeOnly ? 'type' : 'value') + (imp.isImportEquals ? '\u0000require' : '');
     let fileMap = byFile.get(imp.file);
     if (!fileMap) {
       fileMap = new Map();

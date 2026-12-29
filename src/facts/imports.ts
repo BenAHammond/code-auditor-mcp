@@ -30,6 +30,8 @@ export type ImportFact = {
    * duplicate of a value import of the same module.
    */
   isTypeOnly?: boolean;
+  /** A TypeScript `import x = require('m')`: its own declaration kind (see `ImportInfo`). */
+  isImportEquals?: true;
   /**
    * What the statement binds, as written: the default name (`React`), the
    * namespace (`* as path`), and the named imports (`useId`, `a as b`). Read by

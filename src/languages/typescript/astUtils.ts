@@ -91,6 +91,7 @@ export function getImports(root: ASTNode, sourceCode: string): ImportInfo[] {
           source: getNodeText(required, sourceCode).replace(/^["']|["']$/g, ''),
           specifiers: [{ name: getNodeText(id, sourceCode), isDefault: true, isNamespace: false }],
           location: node.location,
+          isImportEquals: true,
         });
       }
       continue;

@@ -35,6 +35,7 @@ export function extractImports(file: ReaderFile): ImportFact[] {
     line: imp.location.start.line,
     column: imp.location.start.column,
     isTypeOnly: imp.isTypeOnly,
+    ...(imp.isImportEquals ? { isImportEquals: true as const } : {}),
     bindings: bindingsOf(imp.specifiers),
   }));
 }

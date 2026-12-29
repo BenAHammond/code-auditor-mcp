@@ -359,27 +359,27 @@ export function computeReceiverProvenance(
 }
 
 /**
- * The corpus-wide ambient interface-field map (Spec 70 criterion 9, Item 4) —
- * interface/type-alias field types declared in a *global script* file (one with
- * no top-level `import` and no top-level `export`, per TypeScript's module/script
- * split), aggregated first-wins across the corpus. `classifyMemberPath` reads
- * this as the cross-file fallback when the file-local `interfaceFields` map lacks
- * the receiver's type name: a Workers handler's `env: Env` resolves `Env` from
- * `worker-configuration.d.ts` (wrangler-generated, no import/export) even though
- * the handler file itself never declares `interface Env`.
+ * The corpus-wide ambient interface-field map (Spec 70 criterion 9, Item 4):
+ * the field types of every global interface/type alias. A global script file
+ * (no top-level `import` or `export`, per TypeScript's module/script split)
+ * declares all of its globally; a module only what its top-level `declare
+ * global {}` declares. Declarations of one name merge across files, as
+ * TypeScript merges them (a field keeps its first type). `classifyMemberPath`
+ * reads this as the cross-file fallback when the file-local `interfaceFields`
+ * map lacks the receiver's type name: a Workers handler's `env: Env` resolves
+ * `Env` from `worker-configuration.d.ts` (wrangler-generated, no import/export)
+ * and from a module's `declare global { interface Env … }` augmentation.
  *
  * A file is a module when its within-file fact says so (any top-level `import`
  * or `export`, `export {}` included) or it appears in the `import-specifiers` or
- * `export-symbols` facts. A module's declarations are module-scoped and must
- * never leak into the ambient map (that would be a guessed clean, the exact
- * failure this project pins against): a global script contributes all its
- * `interfaceFields`, a module only those its `declare global {}` declares.
+ * `export-symbols` facts. A module's other declarations are module-scoped and
+ * must never leak into the ambient map (that would be a guessed clean, the exact
+ * failure this project pins against).
  *
  * @param withinFacts the `within-file-provenance` facts (one per code file)
  * @param importFacts the `import-specifiers` facts (one per import statement)
  * @param exportFacts the `export-symbols` facts (one per exported symbol)
- * @returns name → field-name → type-text, for every interface/type alias declared
- *   in a global script file
+ * @returns name → field-name → type-text, for every global interface/type alias
  */
 export function computeAmbientInterfaceFields(
   withinFacts: readonly WithinFileProvenanceFact[],
@@ -390,16 +390,17 @@ export function computeAmbientInterfaceFields(
   for (const imp of importFacts) moduleFiles.add(imp.file);
   for (const ex of exportFacts) moduleFiles.add(ex.file);
 
-  const out = new Map<string, ReadonlyMap<string, string>>();
+  const out = new Map<string, Map<string, string>>();
   for (const fact of withinFacts) {
     const fileScoped = fileScopedProjection(fact);
     if (!fileScoped) continue;
     // A module contributes only what its `declare global {}` declares; a script, every interface.
-    const global = fileScoped.isModule || moduleFiles.has(fact.file) ? new Set(fileScoped.globalInterfaces ?? []) : undefined;
-    for (const iface of fileScoped.interfaceFields) {
-      if (global !== undefined && !global.has(iface.name)) continue;
-      if (out.has(iface.name)) continue; // first-wins across the corpus
-      out.set(iface.name, new Map(iface.fields.map((f) => [f.name, f.typeText])));
+    const isModule = fileScoped.isModule || moduleFiles.has(fact.file);
+    for (const iface of (isModule ? fileScoped.globalInterfaceFields : fileScoped.interfaceFields) ?? []) {
+      // Global declarations of one name merge, as TypeScript merges them; a field keeps its first type.
+      let fields = out.get(iface.name);
+      if (fields === undefined) out.set(iface.name, (fields = new Map()));
+      for (const f of iface.fields) if (!fields.has(f.name)) fields.set(f.name, f.typeText);
     }
   }
   return out;

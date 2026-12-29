@@ -90,6 +90,16 @@ function tsLoopBinds(loop: SyntaxNode): Set<string> {
 }
 
 /** True when the node is, or within two wrappers holds, a JSX element or fragment. */
+/**
+ * Whether an import statement is `import type …`: the anonymous `type` keyword
+ * sits on the statement itself (distinct from `import { type X }`, whose `type`
+ * lives on the specifier). A type-only import erases at compile time, so it is
+ * a separate declaration kind from a value import of the same module.
+ */
+function isTypeOnlyImport(node: SyntaxNode): boolean {
+  return node.children.some((child) => !child.isNamed && child.type === 'type');
+}
+
 function holdsJsx(node: SyntaxNode, depth = 0): boolean {
   if (/^jsx_(element|self_closing_element|fragment)$/.test(node.type)) return true;
   return depth < 2 && node.namedChildren.some((c) => c !== null && holdsJsx(c, depth + 1));
@@ -686,6 +696,8 @@ class TsExtraction extends TsNameDocumentation {
         source: required.text.slice(1, -1),
         specifiers: [{ name: id.text, isDefault: true, isNamespace: false }],
         location: toSourceLocation(node),
+        isImportEquals: true,
+        isTypeOnly: isTypeOnlyImport(node),
       };
     }
 
@@ -699,14 +711,7 @@ class TsExtraction extends TsNameDocumentation {
       this.collectImportSpecifiers(child, specifiers);
     }
 
-    // `import type { X } from '…'` puts an anonymous `type` keyword on the import
-    // statement itself (distinct from `import { type X }`, whose `type` lives on the
-    // specifier). A type-only import is a separate declaration kind — it erases at
-    // compile time — so it must never read as a duplicate of a value import of the
-    // same module.
-    const isTypeOnly = node.children.some(
-      (child) => !child.isNamed && child.type === 'type',
-    );
+    const isTypeOnly = isTypeOnlyImport(node);
 
     return {
       source,

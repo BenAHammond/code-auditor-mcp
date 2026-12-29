@@ -18,7 +18,7 @@
  */
 
 import type { ReaderFile } from '../readerFile.js';
-import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, TsBindingFact } from '../../facts/provenance.js';
+import type { WithinFileProvenanceFact, ProvenanceEvidenceFact, WithinFileOwnCall, TsBindingFact, InterfaceFieldFact } from '../../facts/provenance.js';
 import type { ProvenanceEvidence } from './provenance.js';
 import type { OwnCall } from '../../core/provenance/fileScopedProvenance.js';
 import type { Binding } from '../../core/provenance/rootClassification.js';
@@ -49,6 +49,14 @@ export function evidenceToFact(e: ProvenanceEvidence): ProvenanceEvidenceFact {
 /** Project an `OwnCall` (interface) into its §4-serializable `type`. */
 function ownCallToFact(c: OwnCall): WithinFileOwnCall {
   return c.sqlParam !== undefined ? { callee: c.callee, isD1Rest: c.isD1Rest, sqlParam: c.sqlParam } : { callee: c.callee, isD1Rest: c.isD1Rest };
+}
+
+/** An interface-field map as facts: `Env → { DB: 'D1Database' }` → `{ name: 'Env', fields: [{ name: 'DB', typeText: 'D1Database' }] }`. */
+function interfaceFieldFacts(map: ReadonlyMap<string, ReadonlyMap<string, string>> | undefined): InterfaceFieldFact[] {
+  return [...(map ?? new Map<string, ReadonlyMap<string, string>>()).entries()].map(([name, fields]) => ({
+    name,
+    fields: [...fields.entries()].map(([field, typeText]) => ({ name: field, typeText })),
+  }));
 }
 
 /** Project a `Binding` (interface) into its §4-serializable `type`. Exported so the
@@ -106,14 +114,9 @@ export function extractWithinFileProvenance(file: ReaderFile): WithinFileProvena
           })),
           wrapperClasses: extract.projection.wrapperClasses,
           returningFunctions: extract.projection.returningFunctions,
-          interfaceFields: [...(extract.projection.interfaceFields ?? new Map()).entries()].map(
-            ([name, fields]) => ({
-              name,
-              fields: [...fields.entries()].map(([field, typeText]) => ({ name: field, typeText })),
-            }),
-          ),
+          interfaceFields: interfaceFieldFacts(extract.projection.interfaceFields),
           ...(extract.projection.isModule ? { isModule: true as const } : {}),
-          ...(extract.projection.globalInterfaces?.length ? { globalInterfaces: [...extract.projection.globalInterfaces] } : {}),
+          ...(extract.projection.globalInterfaceFields?.size ? { globalInterfaceFields: interfaceFieldFacts(extract.projection.globalInterfaceFields) } : {}),
         },
       },
     ];
