@@ -59,7 +59,8 @@ const SYMBOL_DOC_NEEDS = declareNeeds({
  *  interfaces, named types) from declarations, which carry go/doc's comment
  *  attachment, so Go class symbols do not reach this rule. */
 const TYPE_DOC_NEEDS = declareNeeds({
-  typescript: { reads: ['file-symbols'] },
+  // Classes from file-symbols; interfaces, type aliases and enums from declaration-docs.
+  typescript: { reads: ['file-symbols', 'declaration-docs'] },
   go: { reads: ['declaration-docs'] },
 });
 

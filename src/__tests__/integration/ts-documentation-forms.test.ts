@@ -13,6 +13,7 @@
  * - a documentation rule turned off in config reports that, not "clean";
  * - an accessor pair is one member: documented by either accessor, reported once;
  * - a function returning a value it does not annotate still needs `@returns`.
+ * - an exported interface, type alias or enum needs a doc, as a Go type does.
  *
  * Integration suite: a real audit of a temporary project.
  */
@@ -118,6 +119,16 @@ const FILES = {
     '  0;',
     '',
   ].join('\n'),
+  'src/shapes.ts': [
+    '/** A shape anything can draw. */',
+    'export interface Drawn { draw(): void }',
+    'export interface Bare { x: number }',
+    'export type Point = { x: number; y: number };',
+    'export enum Mode { On, Off }',
+    'interface Hidden { y: number }',
+    'export const origin: Point & Hidden = { x: 0, y: 0 };',
+    '',
+  ].join('\n'),
   'src/gauge.ts': [
     '/** A gauge. */',
     'export class Gauge {',
@@ -173,6 +184,11 @@ describe('documentation rules on TypeScript forms', () => {
     expect(returns('twice').map((v) => v.line)).toEqual([16]);
     // A bare `return;` and a nested callback's return hand the caller nothing.
     expect(returns('logAll')).toEqual([]);
+  });
+
+  it('reports undocumented exported interfaces, type aliases and enums', () => {
+    expect(['Drawn', 'Bare', 'Point', 'Mode', 'Hidden'].flatMap((n) => named(n).filter((v) => v.rule === 'class-documentation').map((v) => [n, v.line])))
+      .toEqual([['Bare', 3], ['Point', 4], ['Mode', 5]]);
   });
 
   it('takes an accessor pair\'s doc on either accessor for both', () => {
