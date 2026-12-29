@@ -625,14 +625,14 @@ function renderCounts(scanResults: ComponentScanResult[]): Map<string, number> {
 
 /**
  * The files rendering each declaration, as `declaringFile::name`: a tag a file
- * imports counts toward the file its import resolves to, and a tag it declares
- * toward itself. A tag reached neither way (an import nothing resolved) is
- * not attributed.
+ * imports counts toward the component its import resolves to, and a tag it
+ * declares toward itself. A default import whose module's default no export
+ * fact records (a run that read none for it) counts toward that file's one
+ * exported component, else the one the tag names. Any other tag is not
+ * attributed.
  */
 function attributedRenders(scanResults: ComponentScanResult[]): Map<string, Set<string>> {
   const declared = new Set(scanResults.flatMap((r) => r.components.map((c) => `${r.filePath}::${c.name}`)));
-  // A default import whose file's default no export fact records (unresolved, or outside a
-  // scoped run) is the file's one exported component, or else the component the importer's tag names.
   const soleExport = new Map<string, string>();
   for (const r of scanResults) {
     const exported = r.components.filter((c) => c.isExported);
@@ -699,11 +699,11 @@ function pinnedTypeOf(component: ComponentScanResult['components'][number], elem
  * Auto-detect each watched element's wrapper: an exported component that
  * renders the element, is named for it (`Button`, `TextArea`, `DataTable`) and
  * is rendered in at least `minRenders` files. The most widely rendered one
- * wins, the shorter name on a tie. A component named for something else (a
- * password pair, a one-off button that opens a dialog), barely used, or
- * sharing its name with another exported component (which one a tag means
- * is unknown) is not "what this project uses" for that element, so it never
- * becomes the wrapper.
+ * wins, the shorter name on a tie. A name several exported components share
+ * counts each one's attributed renders (the imports that reach it), and two
+ * reaching the floor are a tie: neither is the wrapper. A component named for
+ * something else (a password pair, a one-off button that opens a dialog) or
+ * barely used is not "what this project uses" for that element.
  */
 function autoDetectWrapperMap(
   scanResults: ComponentScanResult[],
@@ -733,9 +733,10 @@ function autoDetectWrapperMap(
       for (const element of new Set(component.jsxElements)) {
         if (!watchSet.has(element) || !lowerName.endsWith(element)) continue;
         const rivals = [...(declaring.get(component.name) ?? [])].filter((f) => f !== result.filePath);
-        const count = rivals.length === 0
-          ? renders.get(component.name) ?? 0
-          : attributed.get(`${result.filePath}::${component.name}`)?.size ?? 0;
+        // Alone, a component counts every render of its tag and every import reaching it under another
+        // name (`export { Button as KitButton }`); beside a rival, only the imports reaching it.
+        const reaching = attributed.get(`${result.filePath}::${component.name}`)?.size ?? 0;
+        const count = rivals.length === 0 ? Math.max(renders.get(component.name) ?? 0, reaching) : reaching;
         if (count < minRenders) continue;
         if (rivals.some((f) => (attributed.get(`${f}::${component.name}`)?.size ?? 0) >= minRenders)) continue;
         const existing = wrapperMap.get(element);

@@ -1,9 +1,10 @@
 /**
  * raw-element: a wrapper whose file exports it as a wrapped default
  * (`export default memo(Button)`, `forwardRef(function Button …)`, an HOC)
- * beside other components. No default binding names it, so a default import
- * counts toward the component its tag names, not toward nothing; an unused
- * same-named rival (docs/Button.tsx) must not become the wrapper.
+ * beside other components, renamed (`export { Button as KitButton }`) or
+ * re-exported through a barrel. A default import counts toward the component
+ * the default wraps, and a default that wraps none is no component's; an
+ * unused same-named rival (docs/Button.tsx) must not become the wrapper.
  */
 import { describe, it, expect, afterAll } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -60,8 +61,12 @@ describe('raw-element with a wrapped default export beside other components', ()
     // The component is not always the first argument: of the candidates, the one that is a component.
     ['styled(Button)(styles)', "declare const styled: any;\nconst styles = { color: 'red' };\nexport default styled(Button)(styles);", BUTTON, 'StyledButton'],
     ['withTheme(theme, Button)', 'declare const withTheme: any;\nconst theme = {};\nexport default withTheme(theme, Button);', BUTTON, 'ThemedButton'],
-    // A default no binding names at all: the tag decides, as before.
-    ['new Store(Button)', 'declare const Store: any;\nexport default new Store(Button);', BUTTON],
+    // A style callback is no candidate: it renders nothing.
+    ['styled(Button)(p => ({ … }))', "declare const styled: any;\nexport default styled(Button)((p: unknown) => ({ color: 'red' }));", BUTTON, 'StyledButton'],
+    ['styled(Button).attrs({})`…`', 'declare const styled: any;\nexport default styled(Button).attrs({})`color: red;`;', BUTTON, 'StyledButton'],
+    ['x = Button', 'let x: unknown;\nexport default x = Button;', BUTTON],
+    // A Button the module exports only as its default is still the module's exported Button.
+    ['memo of a Button not exported by name', 'export default memo(Button);', 'function Button() {\n  return <button className="ui" />;\n}\n'],
   ])('names ui/Button.tsx through %s', async (_label, defaultLine, button, local?: string) => {
     // Six raw buttons and the unused docs Button's own.
     const found = await rawButtons(defaultLine, button, local);
@@ -82,6 +87,12 @@ describe('raw-element when a file\'s default is a different component from its B
     // The wrapped component is the local LinkButton, though the exported Button is a later candidate.
     ['withLoading(LinkButton, Button) with LinkButton local', 'declare const withLoading: any;\nexport default withLoading(LocalLink, Button);'],
     ['withLayout(Button)(LinkButton) with LinkButton local', 'declare const withLayout: any;\nexport default withLayout(Button)(LocalLink);'],
+    // An anonymous component wrapped first is the default, not the Button after it.
+    ['withFallback(() => <a/>, Button)', 'declare const withFallback: any;\nexport default withFallback(() => <a href="#" />, Button);'],
+    // A default that is no component (nothing names it) is still a default, not Button's.
+    ['styled.button`…`', 'declare const styled: any;\nexport default styled.button`color: red;`;'],
+    ['a member (Kit.Link)', 'declare const Kit: any;\nexport default Kit.Link;'],
+    ['new Store(Button)', 'declare const Store: any;\nexport default new Store(Button);'],
   ])('names kit/Button.tsx when the default is %s', async (_label, defaultLine) => {
     const found = await rawElementFindings({
       'src/kit/Button.tsx': '/** The kit button. */\nexport function Button() {\n  return <button className="kit" />;\n}\n',
@@ -95,3 +106,34 @@ describe('raw-element when a file\'s default is a different component from its B
     expect(found.every((v) => v.message.includes('kit/Button.tsx, rendered in 2 files'))).toBe(true);
   }, 120_000);
 });
+
+describe('raw-element through a renamed export or an import-then-export barrel', () => {
+  // ui's Button is reached only under another name or through ui/index.ts; docs' is never imported.
+  const UI = '/** The button. */\nexport function Button() {\n  return <button className="ui" />;\n}\n';
+  it.each([
+    ['a same-file rename', { 'src/ui/Button.tsx': '/** The button. */\nfunction Button() {\n  return <button className="ui" />;\n}\n\nexport { Button as KitButton };\n' }, "import { KitButton as Button } from './ui/Button';"],
+    ['an import-then-export barrel', { 'src/ui/Button.tsx': UI, 'src/ui/index.ts': "import { Button } from './Button';\n\nexport { Button };\n" }, "import { Button } from './ui';"],
+    ['an import-then-export-default barrel', { 'src/ui/Button.tsx': `${UI}\nexport default Button;\n`, 'src/ui/index.ts': "import Button from './Button';\n\nexport default Button;\n" }, "import Button from './ui';"],
+  ])('names ui/Button.tsx through %s', async (_label, ui: Record<string, string>, importLine) => {
+    const found = await rawElementFindings({
+      ...ui,
+      'src/docs/Button.tsx': '/** A docs button. */\nexport function Button() {\n  return <button className="doc" />;\n}\n',
+      ...Object.fromEntries([1, 2, 3].map((i) => [`src/Page${i}.tsx`, `${importLine}\n\n/** Page ${i}. */\nexport function Page${i}() {\n  return <Button />;\n}\n`])),
+      ...RAW_BUTTONS,
+    });
+    // Six raw buttons and the unused docs Button's own.
+    expect(found).toHaveLength(7);
+    expect(found.every((v) => v.message.includes('ui/Button.tsx, rendered in 3 files'))).toBe(true);
+  }, 120_000);
+});
+
+it('raw-element counts a renamed export\'s renders under the importers\' name with no rival', async () => {
+  // Every render is `<KitButton />`: none carries the tag Button, so only the resolved imports count.
+  const found = await rawElementFindings({
+    'src/ui/Button.tsx': '/** The button. */\nfunction Button() {\n  return <button className="ui" />;\n}\n\nexport { Button as KitButton };\n',
+    ...Object.fromEntries([1, 2, 3].map((i) => [`src/Page${i}.tsx`, `import { KitButton } from './ui/Button';\n\n/** Page ${i}. */\nexport function Page${i}() {\n  return <KitButton />;\n}\n`])),
+    ...RAW_BUTTONS,
+  });
+  expect(found).toHaveLength(6);
+  expect(found.every((v) => v.message.includes('ui/Button.tsx, rendered in 3 files'))).toBe(true);
+}, 120_000);

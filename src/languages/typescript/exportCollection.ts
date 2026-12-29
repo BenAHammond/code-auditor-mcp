@@ -5,6 +5,7 @@
 
 import { getRawNode } from '../tree-sitter/rawNode.js';
 import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
+import { ANONYMOUS_DEFAULT } from '../../core/exportNames.js';
 import { walkASTNodes } from '../astWalk.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { unquote } from '../../core/quotes.js';
@@ -37,9 +38,6 @@ function firstIdentifierText(node: ASTNode, adapter: LanguageAdapter, sourceCode
   return id ? adapter.getNodeText(id, sourceCode) : null;
 }
 
-/** The spec's name for a default export no binding names (`export default () => …`). */
-export const ANONYMOUS_DEFAULT = '*default*';
-
 /** The wrappers a default value is read through to the expression inside. */
 const TRANSPARENT = new Set(['parenthesized_expression', 'as_expression', 'satisfies_expression', 'non_null_expression']);
 
@@ -56,6 +54,11 @@ const FUNCTION_LIKE = new Set(['function_expression', 'function', 'generator_fun
 function defaultBinding(value: SyntaxNode): { name?: string; wraps?: string[] } {
   if (TRANSPARENT.has(value.type)) return value.namedChildren[0] ? defaultBinding(value.namedChildren[0]) : {};
   if (value.type === 'identifier') return { name: value.text };
+  // `export default x = Button` exports the assigned value.
+  if (value.type === 'assignment_expression') {
+    const right = value.childForFieldName('right');
+    return right ? defaultBinding(right) : {};
+  }
   if (FUNCTION_LIKE.has(value.type)) return { name: value.childForFieldName('name')?.text ?? ANONYMOUS_DEFAULT };
   if (value.type === 'call_expression') {
     const wraps = wrappedBindings(value);
@@ -64,9 +67,18 @@ function defaultBinding(value: SyntaxNode): { name?: string; wraps?: string[] } 
   return {};
 }
 
+const JSX = ['jsx_element', 'jsx_self_closing_element', 'jsx_fragment'];
+
+/** Whether a function's body is or contains JSX (`() => <a />` included). */
+function rendersJsx(fn: SyntaxNode): boolean {
+  let body = fn.childForFieldName('body');
+  while (body && TRANSPARENT.has(body.type)) body = body.namedChildren[0];
+  return body != null && (JSX.includes(body.type) || body.descendantsOfType(JSX).length > 0);
+}
+
 /**
  * The bindings a wrapping call may wrap, nearest first: its own arguments,
- * then its callee call's (`connect(map)(Panel)` → Panel, map;
+ * then its callee call's (or the call a method is chained on) (`connect(map)(Panel)` → Panel, map;
  * `styled(Button)(styles)` → styles, Button; `memo(() => …)` → `*default*`).
  * Which of them is the component, only a reader that knows the components
  * can say.
@@ -78,10 +90,18 @@ function wrappedBindings(call: SyntaxNode): string[] {
     while (arg && TRANSPARENT.has(arg.type)) arg = arg.namedChildren[0];
     if (!arg) continue;
     if (arg.type === 'identifier') out.push(arg.text);
-    else if (FUNCTION_LIKE.has(arg.type)) out.push(arg.childForFieldName('name')?.text ?? ANONYMOUS_DEFAULT);
+    else if (FUNCTION_LIKE.has(arg.type)) {
+      // An anonymous function is a candidate only when it renders (`withFallback(() => <a/>, Button)`),
+      // never a style or config callback (`styled(Button)(p => ({ … }))`).
+      const name = arg.childForFieldName('name')?.text;
+      if (name !== undefined) out.push(name);
+      else if (rendersJsx(arg)) out.push(ANONYMOUS_DEFAULT);
+    }
     else if (arg.type === 'call_expression') out.push(...wrappedBindings(arg));
   }
-  const callee = call.childForFieldName('function');
+  // The callee call (`styled(Button)\`…\``), or the call a method is chained on (`styled(Button).attrs({})\`…\``).
+  let callee = call.childForFieldName('function');
+  if (callee?.type === 'member_expression') callee = callee.childForFieldName('object');
   if (callee?.type === 'call_expression') out.push(...wrappedBindings(callee));
   return out;
 }
@@ -142,9 +162,11 @@ export function collectExports(
     // `export default <expression>` (no declaration).
     if (isDefault) {
       const value = getRawNode(stmt)?.childForFieldName?.('value');
+      // Every default is recorded, `*default*` when nothing names it: a default that exists is never
+      // mistaken for one that was not seen.
       const binding = value ? defaultBinding(value) : {};
       if (binding.name !== undefined) out.push({ name: binding.name, source, isDefault: true });
-      else if (binding.wraps !== undefined) out.push({ name: ANONYMOUS_DEFAULT, source, isDefault: true, wraps: binding.wraps });
+      else if (value) out.push({ name: ANONYMOUS_DEFAULT, source, isDefault: true, ...(binding.wraps !== undefined ? { wraps: binding.wraps } : {}) });
     }
 
     // `export * from '…'`.

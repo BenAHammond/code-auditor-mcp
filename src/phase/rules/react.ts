@@ -26,6 +26,7 @@ import { declareNeeds } from '../languageCoverage.js';
 import { supportForFile } from '../languageSupport.js';
 import * as path from 'node:path';
 import type { ExportSymbolFact } from '../../facts/imports.js';
+import { ANONYMOUS_DEFAULT } from '../../core/exportNames.js';
 import type { RuleDefinition, Finding, ThresholdValues } from '../types.js';
 import { remedyOf } from '../types.js';
 import type { ReactComponentScan } from '../../facts/react.js';
@@ -216,34 +217,34 @@ const accessibility: RuleDefinition<ReactNeeds> = {
 
 // ── raw-element (gated by rawElementCheck) ───────────────────────────────────
 
+/** A component as a module exports it: the file that declares it, and its name there. */
+type Declared = { file: string; name: string };
+
 /**
- * Each scan with every import resolved to the component it reaches: the file
- * that declares it, and its name there. An alias (`@/components/ui/button`)
- * goes through the language's resolver; a barrel (`export { Button } from
- * './Button'`, `export { Button as Legacy }`, `export { default as Button }`,
- * `export *`) is followed to its source; a default import names the file's
- * default-exported binding. So a render counts toward the component its file
+ * Each scan with every import resolved to the component it reaches, and with
+ * every component its own module exports counted as exported.
+ *
+ * Each module's export map (exported name → declaring file and name) is built
+ * once: its own exports first, clause renames included (`export { Button as
+ * KitButton }`), with a default named by its binding (`export default Table`,
+ * a wrapping call's component, `*default*` for one nothing names) and a
+ * binding the module imports followed to its module (`import { Button } from
+ * './Button'; export { Button }`); then `export { … } from`; then `export *`,
+ * which never forwards `default` nor shadows an explicit export. An import
+ * resolves through the language's resolver (aliases included) and reads its
+ * name off that map, so a render counts toward the component its file
  * actually reaches, whatever the importer calls it. An import nothing resolves
  * is left as it was.
  */
 function withResolvedImports(results: ComponentScanResult[], exportSymbols: readonly ExportSymbolFact[], projectRoot: string | undefined): ComponentScanResult[] {
   const files = new Set([...results.map((r) => r.filePath), ...exportSymbols.map((e) => e.file)]);
-  const declares = new Map(results.map((r) => [r.filePath, new Set(r.components.filter((c) => c.isExported).map((c) => c.name))]));
-  const reexports = new Map<string, ExportSymbolFact[]>();
-  // Each file's own default-exported binding (`export default Table`, `export { run as default }`):
-  // of a wrapping call's candidates, the first that is a component the file declares (exported or
-  // not: `withLoading(LinkButton, Button)` wraps the local LinkButton), else the first.
-  const components = new Map(results.map((r) => [r.filePath, new Set(r.components.map((c) => c.name))]));
-  const defaults = new Map<string, string>();
+  const scanOf = new Map(results.map((r) => [r.filePath, r]));
+  const componentsOf = new Map(results.map((r) => [r.filePath, new Set(r.components.map((c) => c.name))]));
+  const factsOf = new Map<string, ExportSymbolFact[]>();
   for (const e of exportSymbols) {
-    if (e.source === undefined && (e.isDefault || e.exported === 'default')) {
-      const candidates = e.wraps ?? [e.name];
-      defaults.set(e.file, candidates.find((c) => components.get(e.file)?.has(c)) ?? candidates[0]);
-    }
-    if (e.source === undefined) continue;
-    const list = reexports.get(e.file);
+    const list = factsOf.get(e.file);
     if (list) list.push(e);
-    else reexports.set(e.file, [e]);
+    else factsOf.set(e.file, [e]);
   }
   const resolved = new Map<string, string | undefined>();
   const resolve = (specifier: string, from: string): string | undefined => {
@@ -254,33 +255,75 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
     }
     return resolved.get(key);
   };
-  // `name` is what the importer asks `file` for; the answer is the component's own name where it is declared.
-  const declaring = (file: string, name: string, depth: number): { file: string; name: string } | undefined => {
-    const local = name === 'default' ? defaults.get(file) : name;
-    if (local !== undefined && declares.get(file)?.has(local)) return { file, name: local };
-    if (depth < 4) {
-      for (const e of reexports.get(file) ?? []) {
-        // `export *` never re-exports a default; a clause matches on the name importers use.
-        const star = e.name === '*';
-        if (star ? name === 'default' : (e.exported ?? e.name) !== name) continue;
-        const target = resolve(e.source as string, file);
-        const found = target === undefined ? undefined : declaring(target, star ? name : e.name, depth + 1);
-        if (found !== undefined) return found;
+  const importTarget = (imp: { path: string; candidates?: string[] }, from: string): string | undefined =>
+    imp.candidates?.find((f) => files.has(f)) ?? resolve(imp.path, from);
+  // The binding a local export names: of a wrapping call's candidates, the first that is a
+  // component the file declares, exported or not, or an anonymous one rendering JSX (`*default*`),
+  // else the first.
+  const bindingOf = (e: ExportSymbolFact): string => {
+    const candidates = e.wraps ?? [e.name];
+    return candidates.find((c) => c === ANONYMOUS_DEFAULT || componentsOf.get(e.file)?.has(c)) ?? candidates[0];
+  };
+  // What an import binding `local` of `file` reaches, read off its module's export map.
+  const importedBinding = (file: string, local: string): Declared | undefined => {
+    const imp = scanOf.get(file)?.imports?.find((i) => i.name === local);
+    if (imp === undefined) return undefined;
+    const target = importTarget(imp, file);
+    return target === undefined ? undefined : exportMap(target).get(imp.imported ?? imp.name);
+  };
+  const maps = new Map<string, Map<string, Declared>>();
+  const building = new Set<string>();
+  const exportMap = (file: string): Map<string, Declared> => {
+    const done = maps.get(file);
+    if (done) return done;
+    const out = new Map<string, Declared>();
+    // A cycle: what this module exports is still being worked out further up.
+    if (building.has(file)) return out;
+    building.add(file);
+    const facts = factsOf.get(file) ?? [];
+    for (const e of facts) {
+      if (e.source !== undefined || e.name === '*') continue;
+      const local = bindingOf(e);
+      const key = e.isDefault ? 'default' : (e.exported ?? e.name);
+      // A binding the module imports is the component it reaches there; one that is no component
+      // here and no import stays this file's: nothing else takes its renders.
+      out.set(key, (componentsOf.get(file)?.has(local) ? undefined : importedBinding(file, local)) ?? { file, name: local });
+    }
+    for (const e of facts) {
+      if (e.source === undefined || e.name === '*' || out.has(e.exported ?? e.name)) continue;
+      const target = resolve(e.source, file);
+      const found = target === undefined ? undefined : exportMap(target).get(e.name);
+      if (found) out.set(e.exported ?? e.name, found);
+    }
+    for (const e of facts) {
+      if (e.source === undefined || e.name !== '*') continue;
+      const target = resolve(e.source, file);
+      for (const [name, found] of target === undefined ? [] : exportMap(target)) {
+        if (name !== 'default' && !out.has(name)) out.set(name, found);
       }
     }
-    // A default whose binding is no component here (`*default*` for `export default () => …`)
-    // is still this file's, under that binding: no other component takes its renders. With no
-    // default seen at all it stays `default`, for attribution to read the file's one component.
-    return name === 'default' && declares.has(file) ? { file, name: local ?? name } : undefined;
+    // An exported component no export fact named (a run that read no facts for it) as itself.
+    for (const c of scanOf.get(file)?.components ?? []) if (c.isExported && !out.has(c.name)) out.set(c.name, { file, name: c.name });
+    building.delete(file);
+    maps.set(file, out);
+    return out;
   };
-  return results.map((r) => ({
-    ...r,
-    imports: (r.imports ?? []).map((imp) => {
-      const target = imp.candidates?.find((f) => files.has(f)) ?? resolve(imp.path, r.filePath);
-      const found = target === undefined ? undefined : declaring(target, imp.imported ?? imp.name, 0);
-      return found === undefined ? imp : { ...imp, candidates: [found.file], imported: found.name };
-    }),
-  }));
+  return results.map((r) => {
+    // A component its module exports under any name (`export default memo(Button)`) is exported.
+    const exported = new Set([...exportMap(r.filePath).values()].filter((d) => d.file === r.filePath).map((d) => d.name));
+    return {
+      ...r,
+      components: r.components.map((c) => (c.isExported || !exported.has(c.name) ? c : { ...c, isExported: true })),
+      imports: (r.imports ?? []).map((imp) => {
+        const target = importTarget(imp, r.filePath);
+        const asked = imp.imported ?? imp.name;
+        // With no default fact at all (none read for that module), attribution reads the file's one component.
+        const found = target === undefined ? undefined
+          : exportMap(target).get(asked) ?? (asked === 'default' && scanOf.has(target) ? { file: target, name: 'default' } : undefined);
+        return found === undefined ? imp : { ...imp, candidates: [found.file], imported: found.name };
+      }),
+    };
+  });
 }
 
 const rawElement: RuleDefinition<ReactNeeds> = {
