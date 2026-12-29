@@ -80,6 +80,8 @@ describe('corpus-derived fixtures — full analyzer set, complete finding set by
       await expectCompleteSet(FIXTURE_ROOT, 'd1-workers', [
         'cross-domain::cross-domain/written-never-read@src/statements.ts:26',
         'data-access::loop-query@src/statements.ts:43',
+        'documentation::class-documentation@src/db.ts:15',
+        'documentation::class-documentation@src/db.ts:9',
         'documentation::parameter-documentation@src/escapes.ts:40',
         'documentation::parameter-documentation@src/statements.ts:22',
         'documentation::parameter-documentation@src/statements.ts:32',
@@ -118,6 +120,8 @@ describe('corpus-derived fixtures — full analyzer set, complete finding set by
     it('fires only the bare-UPDATE unfiltered write', async () => {
       await expectCompleteSet(FIXTURE_ROOT, 'crowd-answer-game', [
         'data-access::unfiltered-query@src/writes.ts:21',
+        'documentation::class-documentation@src/db.ts:11',
+        'documentation::class-documentation@src/db.ts:6',
         'documentation::return-documentation@src/db.ts:18',
       ]);
     });

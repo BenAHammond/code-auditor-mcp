@@ -66,6 +66,8 @@ describe('composite fixtures — full analyzer set, complete finding set by equa
         'cross-domain::cross-domain/written-never-read@src/mixed.ts:22',
         'data-access::loop-query@src/mixed.ts:31',
         'data-access::unfiltered-query@src/mixed.ts:38',
+        'documentation::class-documentation@src/db.ts:14',
+        'documentation::class-documentation@src/db.ts:8',
         'documentation::parameter-documentation@src/mixed.ts:18',
         'documentation::parameter-documentation@src/mixed.ts:28',
         'documentation::return-documentation@src/db.ts:22',

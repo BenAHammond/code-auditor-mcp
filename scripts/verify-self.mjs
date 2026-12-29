@@ -86,6 +86,7 @@ const report = JSON.parse(readFileSync(reportPath, 'utf8'));
 const byRule = new Map(); // rule -> count
 const byAnalyzer = new Map(); // analyzer -> count
 const matchedExemptions = new Set(); // (file, rule) keys an exemption actually absorbed
+const remaining = []; // each blocking finding, so the failure says what to fix and where
 let total = 0;
 
 for (const analyzerName of Object.keys(report.analyzerResults ?? {})) {
@@ -108,6 +109,7 @@ for (const analyzerName of Object.keys(report.analyzerResults ?? {})) {
       continue;
     }
     total++;
+    remaining.push({ where: `${rel}:${v.line ?? '?'}`, rule: ruleName, message: v.message ?? '' });
     byRule.set(ruleName, (byRule.get(ruleName) ?? 0) + 1);
     byAnalyzer.set(analyzerName, (byAnalyzer.get(analyzerName) ?? 0) + 1);
   }
@@ -128,6 +130,11 @@ for (const [rule, count] of [...byRule.entries()].sort((a, b) => b[1] - a[1])) {
   console.log(`    ${rule.padEnd(32)} ${count}`);
 }
 console.log('');
+if (remaining.length > 0) {
+  console.log('  findings:');
+  for (const f of remaining) console.log(`    ${f.where}  ${f.rule}  ${f.message}`);
+  console.log('');
+}
 
 rmSync(outDir, { recursive: true, force: true });
 rmSync(cacheDir, { recursive: true, force: true });
@@ -147,6 +154,6 @@ if (total === 0) {
   console.log('PASS — zero scoped blocking violations.');
   process.exit(0);
 } else {
-  console.log(`FAIL — ${total} scoped blocking violation(s) remaining. The zero-violations assertion is live: fix the above and re-run.`);
+  console.log(`FAIL — ${total} scoped blocking violation(s) remaining. The zero-violations assertion is live: fix each finding listed above and re-run.`);
   process.exit(1);
 }

@@ -131,6 +131,13 @@ function runRuleEngine(args: InvariantCheckArgs): { violations: Violation[]; dia
 
 /**
  * The invariants analyzer function — conforms to AnalyzerFunction.
+ *
+ * @param files - The files to judge against the project's invariant rules.
+ * @param config - The analyzer config: the pre-loaded rules (`rules` or `invariantRules`) and the run's file data.
+ * @param options - The audit options; `projectRoot` is the directory rule paths are matched from.
+ * @param _progressCallback - Unused; part of the AnalyzerFunction signature.
+ * @returns The rule violations plus config and engine diagnostics; an empty result when the
+ *   project declares no rules, and only the config diagnostics when no declared rule is valid.
  */
 export const analyzeInvariants: AnalyzerFunction = async (
   files: string[],
