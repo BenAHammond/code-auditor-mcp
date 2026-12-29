@@ -67,6 +67,10 @@ export function formatFlatIndexMessage(flatPath: string, dataDir: string): strin
 /** Process-scoped guard: once per data dir per process (an MCP server reopening the index). */
 const notifiedThisProcess = new Set<string>();
 
+/**
+ * Test overrides for the flat-index notice: data and config dirs, the message sink, and
+ * whether stderr is interactive.
+ */
 export interface FlatIndexNoticeOptions {
   /** Override the data dir (tests). Defaults to `CODE_AUDITOR_DATA_DIR`. */
   dataDir?: string;

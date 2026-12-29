@@ -13,6 +13,11 @@ import {
   CrossReference
 } from '../facts/crossLanguage.js';
 
+/**
+ * Constructor options for `DependencyGraphBuilder`: which dependencies to
+ * include (internal, external), how deep to walk, which languages to skip, and
+ * whether to cluster nodes by package.
+ */
 export interface GraphBuilderOptions {
   includeInternalDependencies?: boolean;
   includeExternalDependencies?: boolean;
@@ -904,6 +909,11 @@ interface TightlyCoupledCluster {
   clusters: [string, string];
 }
 
+/**
+ * A structural problem the dependency graph builder found (a cycle, a tightly
+ * coupled cluster, or orphaned nodes), with its severity, impact and the nodes
+ * involved.
+ */
 export interface DependencyIssue {
   type: 'circular-dependency' | 'tight-coupling' | 'orphaned-nodes';
   severity: 'critical' | 'severe' | 'high';
@@ -914,6 +924,11 @@ export interface DependencyIssue {
   details?: Record<string, unknown>;
 }
 
+/**
+ * A recommended fix the dependency graph builder pairs with its issues (break
+ * cycles, reduce coupling, review orphans), with a priority and how to carry
+ * it out.
+ */
 export interface DependencySuggestion {
   type: 'break-cycles' | 'reduce-coupling' | 'review-orphans';
   priority: 'high' | 'medium' | 'low';

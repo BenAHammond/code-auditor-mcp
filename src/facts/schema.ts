@@ -3,6 +3,11 @@
  */
 
 import type { Dialect } from './sql.js';
+/**
+ * One reference to a database table found in code, with flags for how it was made
+ * (transaction handle, ORM object, relation). Schema rules read it to check table usage
+ * against the catalog.
+ */
 export interface TableReference {
   table: string;
   /** The write runs on a transaction handle the enclosing function was

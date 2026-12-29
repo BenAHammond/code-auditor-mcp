@@ -19,6 +19,10 @@
 
 import { performance } from 'perf_hooks';
 
+/**
+ * Accumulated wall time and call count for one rule ID, collected when
+ * `CODE_AUDITOR_RULE_TIMING=1` is set.
+ */
 export interface RuleTimingEntry {
   /** Total wall time attributed to this rule across the run, in ms. */
   totalMs: number;

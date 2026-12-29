@@ -50,6 +50,11 @@ export const DEFAULT_SQL_DIALECT: Dialect = 'sqlite';
 
 // ─── Parse result ────────────────────────────────────────────────────────────
 
+/**
+ * Closed set of statement kinds a parsed SQL statement is classified into,
+ * mapped from node-sql-parser's statement `type`; anything else is `other`.
+ * Carried on `SqlParseOk.kind`.
+ */
 export type SqlStatementKind =
   | 'select'
   | 'insert'
@@ -62,6 +67,11 @@ export type SqlStatementKind =
   | 'use'
   | 'other';
 
+/**
+ * Successful result of `parseSql`: the parsed AST (and every per-statement AST
+ * for multi-statement input), its statement kind, and flags recording a
+ * truncated `ON CONFLICT` clause.
+ */
 export interface SqlParseOk {
   readonly ok: true;
   readonly ast: AST;
@@ -83,11 +93,19 @@ export interface SqlParseOk {
   readonly conflictReadsTarget?: boolean;
 }
 
+/**
+ * Failed result of `parseSql`, carrying the reason the text could not be
+ * parsed so callers report it instead of returning an empty fact set.
+ */
 export interface SqlParseFail {
   readonly ok: false;
   readonly reason: string;
 }
 
+/**
+ * Outcome of `parseSql`: either a parsed statement or a failure with a reason,
+ * discriminated on `ok`.
+ */
 export type SqlParseResult = SqlParseOk | SqlParseFail;
 
 /** Map a node-sql-parser statement `type` to the closed {@link SqlStatementKind}. */
@@ -1819,6 +1837,10 @@ function parseSqlProgramTolerantUncached(text: string, dialect: Dialect, recogni
 
 // ─── Relation (table) extraction ─────────────────────────────────────────────
 
+/**
+ * A table (or CTE alias) referenced by a statement, with the clause it came
+ * from and its schema qualifier. Returned by `collectRelations`.
+ */
 export interface RelationRef {
   /** The relation name (a table name, or a CTE alias before filtering). */
   readonly name: string;
@@ -2089,8 +2111,17 @@ export function maxJoinedTables(ast: AST): { relations: number; distinct: number
 // collected, and it subtracts CTE names and ALTER RENAME targets (named result
 // sets and transient names, not stored tables).
 
+/**
+ * How a statement uses a table (read, insert, update, delete or create), as
+ * recorded on a `TypedRelation` for the schema-usage rules.
+ */
 export type SchemaRefType = 'select' | 'insert' | 'update' | 'delete' | 'create';
 
+/**
+ * A stored table referenced by a SQL statement together with how the statement
+ * uses it. Returned by `collectTypedRelations` and `routineBodyRelations` for
+ * the schema-usage, unknown-table and lifecycle rules.
+ */
 export interface TypedRelation {
   readonly table: string;
   /** Schema qualifier (`db` in `db.table`), null when unqualified. */
@@ -2281,6 +2312,10 @@ export function collectTypedRelations(
 
 // ─── Where facts ─────────────────────────────────────────────────────────────
 
+/**
+ * Row-limiting facts about a statement: whether it has a WHERE, HAVING or
+ * LIMIT and whether its WHERE is a tautology. Returned by `whereFacts`.
+ */
 export interface WhereFacts {
   readonly hasWhere: boolean;
   readonly hasHaving: boolean;
@@ -2736,6 +2771,11 @@ export function ddlTableNames(ast: AST): string[] {
   return Array.from(names);
 }
 
+/**
+ * One column defined by a `CREATE TABLE` or `ALTER TABLE ... ADD COLUMN`
+ * statement, with its constraint flags and data type. Returned by
+ * `ddlColumnDefinitions` and read by the schema migration checks.
+ */
 export interface DdlColumn {
   readonly table: string;
   readonly column: string;
@@ -2745,6 +2785,10 @@ export interface DdlColumn {
   readonly dataType: string | null;
 }
 
+/**
+ * One foreign-key constraint from DDL: the local table and columns and the
+ * table and columns they reference. Returned by `ddlForeignKeys`.
+ */
 export interface DdlForeignKey {
   readonly table: string;
   readonly columns: string[];

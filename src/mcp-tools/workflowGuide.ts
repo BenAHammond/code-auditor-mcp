@@ -3,6 +3,11 @@
  * Provides guidance on optimal tool usage patterns and workflows
  */
 
+/**
+ * A named workflow guide (e.g. initial project setup): a description, the
+ * ordered tool steps to follow, and optional tips. Returned by the guide tool
+ * from `WORKFLOW_SCENARIOS`.
+ */
 export interface WorkflowScenario {
   name: string;
   description: string;
@@ -10,6 +15,11 @@ export interface WorkflowScenario {
   tips?: string[];
 }
 
+/**
+ * One step in a `WorkflowScenario`: its order, the MCP tool to call with
+ * suggested parameters, what it does, and an optional condition for when to
+ * run it.
+ */
 export interface WorkflowStep {
   order: number;
   tool: string;

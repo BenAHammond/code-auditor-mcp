@@ -27,6 +27,11 @@ import { DEFAULT_CONVENTIONS_CONFIG } from './conventionsConfig.js';
 import { DEFAULT_REACT_CONFIG } from '../analyzers/reactAnalyzer.js';
 import { DEFAULT_SCHEMA_CONFIG } from '../analyzers/universal/schema/config.js';
 
+/**
+ * Where an effective config value came from: the built-in default, project or
+ * lint config, an env var, a CLI flag, a named path profile or a named preset.
+ * Reported per key by `computeEffectiveConfig`.
+ */
 export type ConfigSource =
   | 'default'
   | 'project-config'
@@ -36,6 +41,10 @@ export type ConfigSource =
   | `path-profile:${string}`
   | `preset:${string}`;
 
+/**
+ * One resolved config key for a file: its effective value, which layer set it,
+ * and whether it differs from the runtime default.
+ */
 export interface EffectiveKey {
   /** Dot-notation key (e.g. `solid.maxMethodsPerClass`). */
   key: string;
@@ -46,12 +55,21 @@ export interface EffectiveKey {
   defaultValue?: unknown;
 }
 
+/**
+ * The resolved config keys for one analyzer namespace (e.g. `solid`), as part
+ * of an effective-config report.
+ */
 export interface EffectiveAnalyzerConfig {
   /** Kebab namespace matching pipeline visitor names. */
   namespace: string;
   keys: EffectiveKey[];
 }
 
+/**
+ * What `computeEffectiveConfig` returns for one file: the path profiles that
+ * matched, whether the file is excluded from the gate, and every resolved key
+ * per analyzer plus the top-level keys, each with its source.
+ */
 export interface EffectiveConfigResult {
   filePath: string;
   relativePath: string;

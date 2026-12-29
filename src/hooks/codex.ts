@@ -20,6 +20,10 @@
 import { readStdin, runHookAudit, type HookAuditOutput } from './core.js';
 import chalk from 'chalk';
 
+/**
+ * The PostToolUse event payload Codex sends the hook on stdin; the hook reads the edited
+ * file path from `tool_input`.
+ */
 export interface CodexPostToolUse {
   session_id?: string;
   transcript_path?: string;
@@ -35,6 +39,10 @@ export interface CodexPostToolUse {
   tool_response?: unknown;
 }
 
+/**
+ * What the Codex hook returns to its caller: the process exit code and the stdout and
+ * stderr text to emit.
+ */
 export interface CodexHookResult {
   exitCode: number;
   stdout: string;

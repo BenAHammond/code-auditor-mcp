@@ -23,6 +23,10 @@ export interface SqliteRunResult {
   lastInsertRowid: number | bigint;
 }
 
+/**
+ * A prepared statement in the SQLite driver abstraction, with the run/get/all
+ * calls both backends (`node:sqlite`, `better-sqlite3`) provide.
+ */
 export interface SqliteStatement {
   /** Accepts positional `?` args (spread) or a leading named-bind object. */
   run(...params: unknown[]): SqliteRunResult;
@@ -41,6 +45,11 @@ export interface SqliteTransaction<Args extends unknown[] = unknown[], R = unkno
   deferred(...args: Args): R;
 }
 
+/**
+ * A SQLite connection in the driver abstraction: prepare, exec, pragma,
+ * transaction and close, implemented over either `node:sqlite` or
+ * `better-sqlite3`.
+ */
 export interface SqliteDatabase {
   prepare(sql: string): SqliteStatement;
   exec(sql: string): void;
@@ -52,8 +61,16 @@ export interface SqliteDatabase {
   close(): void;
 }
 
+/**
+ * Which SQLite library backs a connection: the built-in `node:sqlite` or the
+ * optional `better-sqlite3`.
+ */
 export type SqliteBackend = 'node-sqlite' | 'better-sqlite3';
 
+/**
+ * Options for `openSqlite`: how long (ms) to wait on a locked database before
+ * failing.
+ */
 export interface OpenSqliteOptions {
   timeoutMs: number;
 }

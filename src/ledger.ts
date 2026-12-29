@@ -21,6 +21,12 @@ import { DEFAULT_LEDGER_RUNS_KEPT } from './config/defaults.js';
 
 // ── Types ────────────────────────────────────────────────────────────────
 
+/**
+ * Run metadata supplied when writing an audit to the findings ledger: git
+ * state of the audited tree and of the tool, the command and surface that ran
+ * it, and the scope and target. Passed to `writeAuditToLedger` and built by
+ * the run-input helper.
+ */
 export interface LedgerRunInput {
   gitSha?: string;
   toolGitSha?: string | null;
@@ -32,6 +38,11 @@ export interface LedgerRunInput {
   target: string;
 }
 
+/**
+ * One row of the ledger's runs table: the run's metadata plus its duration and
+ * exit status. Returned by `exportLedger` and extended by `LedgerRunDetail`
+ * for detached-run lifecycle fields.
+ */
 export interface LedgerRunRecord {
   runId: string;
   timestamp: string;
@@ -47,6 +58,10 @@ export interface LedgerRunRecord {
   exitStatus: number;
 }
 
+/**
+ * One finding stored in the ledger for a run, keyed by a stable fingerprint.
+ * Returned by `queryLedgerFindings` and `exportLedger`.
+ */
 export interface LedgerFindingRecord {
   runId: string;
   analyzer: string;
@@ -59,6 +74,10 @@ export interface LedgerFindingRecord {
   fingerprint: string;
 }
 
+/**
+ * Compact listing entry for a ledger run, including how many findings it
+ * recorded. Returned by `listRuns`.
+ */
 export interface LedgerRunSummary {
   runId: string;
   timestamp: string;
@@ -72,6 +91,10 @@ export interface LedgerRunSummary {
   toolGitSha?: string | null;
 }
 
+/**
+ * Aggregate ledger statistics: total run count and per-analyzer finding totals
+ * broken down by rule and severity. Returned by `getLedgerStats`.
+ */
 export interface LedgerStats {
   totalRuns: number;
   perAnalyzer: Record<string, { total: number; perRule: Record<string, number>; severityDistribution: Record<string, number> }>;
@@ -79,6 +102,10 @@ export interface LedgerStats {
 
 // ── Spec 41 — Detached runs & queryable findings ────────────────────────────
 
+/**
+ * Lifecycle state of a ledger run; detached runs move from queued to running
+ * to completed or failed.
+ */
 export type LedgerRunStatus = 'queued' | 'running' | 'completed' | 'failed';
 
 /** Full lifecycle view of a ledger run (job). */
@@ -119,6 +146,10 @@ export interface LedgerRunPatch {
   runnerHost?: string | null;
 }
 
+/**
+ * Filters, pagination and the count-only switch for `queryLedgerFindings`;
+ * `file` is a substring match.
+ */
 export interface LedgerFindingsQuery {
   rule?: string;
   analyzer?: string;
@@ -129,12 +160,20 @@ export interface LedgerFindingsQuery {
   offset?: number;
 }
 
+/**
+ * Optional rule, analyzer and coverage-state filters for querying a run's
+ * recorded rule coverage.
+ */
 export interface LedgerCoverageQuery {
   rule?: string;
   analyzer?: string;
   state?: RuleCoverageState;
 }
 
+/**
+ * One rule-coverage row recorded for a run: whether the rule ran, how many
+ * findings it produced, and why it did not run if so.
+ */
 export interface LedgerCoverageRow {
   analyzer: string;
   ruleId: string;
@@ -143,6 +182,11 @@ export interface LedgerCoverageRow {
   reason: string | null;
 }
 
+/**
+ * Per-file sha256 manifest of the files an audit read, with the newest mtime
+ * seen. Stored with a run so later staleness checks can tell which files
+ * changed.
+ */
 export interface FileSetManifest {
   files: Record<string, string>; // relPath -> sha256 hex
   newestMtime: number | null;
@@ -155,6 +199,10 @@ export interface FileSetManifest {
 /** The coarsest mtime resolution in common use (FAT: 2 s; HFS+: 1 s). */
 const MTIME_GRANULARITY_MS = 2000;
 
+/**
+ * Result of `hashFileSet`: an aggregate content hash over a file set, its file
+ * count, the per-file manifest and the newest mtime.
+ */
 export interface FileSetHash {
   contentHash: string;
   filesCount: number;
@@ -162,6 +210,11 @@ export interface FileSetHash {
   newestMtime: number | null;
 }
 
+/**
+ * Result of `computeStaleness`: whether a run's recorded files differ from the
+ * working tree, which files changed, and the recorded versus current hash,
+ * count and mtime.
+ */
 export interface StalenessResult {
   stale: boolean;
   changedFiles: string[];
@@ -1169,6 +1222,10 @@ export function exportLedger(
 
 // ── Trends (Spec 13 R4) ──────────────────────────────────────────────────────
 
+/**
+ * Per-rule new, fixed and net finding counts across the compared runs in a
+ * `TrendReport`.
+ */
 export interface TrendRuleSummary {
   rule: string;
   newCount: number;
@@ -1176,6 +1233,7 @@ export interface TrendRuleSummary {
   net: number;
 }
 
+/** One pair of consecutive full-audit runs that a `TrendReport` compared. */
 export interface TrendRunPair {
   previousRunId: string;
   previousTimestamp: string;
@@ -1183,6 +1241,10 @@ export interface TrendRunPair {
   currentTimestamp: string;
 }
 
+/**
+ * Per-rule finding trends across consecutive full-audit runs of one target,
+ * with the run pairs and time range covered.
+ */
 export interface TrendReport {
   target: string;
   runPairs: TrendRunPair[];

@@ -24,11 +24,19 @@ import { initParsers } from '../languages/index.js';
 import { BLOCKING_SEVERITIES, type Severity, type AuditScope, type Violation } from '../types.js';
 import { computeGatingDecision } from '../enforcement/gate.js';
 
+/**
+ * Input to `runHookAudit`: the files an edit hook wants audited and the
+ * project root.
+ */
 export interface HookAuditInput {
   filePaths: string[];      // Absolute or relative paths to audit
   projectRoot: string;      // Project root directory
 }
 
+/**
+ * A blocking finding in the shape the edit hook reports it: analyzer, rule,
+ * severity, message and location, plus optional suggestion and details.
+ */
 export interface HookViolation {
   analyzer: string;
   rule: string;
@@ -54,6 +62,11 @@ export interface HookDiagnostic {
   line?: number;
 }
 
+/**
+ * What `runHookAudit` returns to an edit hook: the blocking violations, counts
+ * by severity, how many files were analyzed, and non-blocking coverage
+ * diagnostics.
+ */
 export interface HookAuditOutput {
   violations: HookViolation[];
   summary: {

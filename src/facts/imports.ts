@@ -57,6 +57,11 @@ export type LoopCallFact = {
   invariant?: boolean;
 };
 
+/**
+ * One import statement in a file as the `import-specifiers` fact records it: the module
+ * source and each imported specifier. Receiver provenance reads it to trace handles
+ * across files.
+ */
 export type ImportSpecifiersFact = {
   file: string;
   source: string;
@@ -162,6 +167,11 @@ export type ImportFormFact = {
  * by construction, not re-implemented.
  */
 
+/**
+ * One exported name of a file, with its re-export source, default flag, renamed name and
+ * wrapped bindings. Cross-file receiver provenance and guard-surface resolution resolve
+ * imports against it.
+ */
 export type ExportSymbolFact = {
   file: string;
   name: string;

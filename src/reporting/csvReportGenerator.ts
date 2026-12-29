@@ -6,6 +6,10 @@
 import { AuditResult, Violation, SEVERITY_RANK } from '../types.js';
 import { getFilesProcessed } from '../pipeline.js';
 
+/**
+ * Options for the CSV report: delimiter, header row, which columns to include and custom
+ * computed columns.
+ */
 export interface CSVReportConfig {
   delimiter?: string;
   includeHeaders?: boolean;

@@ -17,6 +17,10 @@
 import type { AST, ASTNode } from './languages/types.js';
 import { isFunctionType, isClassType } from './languages/tree-sitter/converter.js';
 
+/**
+ * Limits on how deep and how many nodes the structural signature of a subtree walks,
+ * which keeps signatures coarse and bounded.
+ */
 export interface SignatureOptions {
   /** Stop descending past this depth (default 8). Keeps the shape coarse. */
   maxDepth?: number;

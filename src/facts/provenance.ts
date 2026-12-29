@@ -109,6 +109,11 @@ export type BindingKind =
   | 'class'
   | 'type';
 
+/**
+ * An AST-free, serializable description of an expression (await, new, call, identifier,
+ * member access and so on). Provenance propagation rules read it instead of walking the
+ * tree.
+ */
 export type ExpressionDescriptor =
   | { readonly kind: 'await'; readonly operand: ExpressionDescriptor | null }
   | { readonly kind: 'new'; readonly ctorName: string | null }

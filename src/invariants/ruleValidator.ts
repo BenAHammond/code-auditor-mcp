@@ -23,6 +23,10 @@ function invalidGlobMessage(kind: string, value: string): string {
   return `Invalid glob pattern in "${kind}": "${value}"`;
 }
 
+/**
+ * One problem `validateRulesConfig` found in the invariant rules config, with the
+ * offending rule's ID when known.
+ */
 export interface RuleValidationError {
   ruleId?: string;
   message: string;

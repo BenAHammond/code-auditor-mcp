@@ -23,6 +23,10 @@ import { DEFAULT_CHURN_CONFIG } from '../config/defaults.js';
 // Public API
 // ---------------------------------------------------------------------------
 
+/**
+ * Summary returned by `extractChurn`: how many files and functions got churn rows and how
+ * long extraction took, for evidence bundles.
+ */
 export interface ChurnResult {
   fileCount: number;
   functionCount: number;

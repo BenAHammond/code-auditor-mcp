@@ -7,6 +7,10 @@
 
 /** A set of fields that share a word, and the pattern that names them (`Db*`, `*NodeCount`). */
 import { pushTo } from './collections.js';
+/**
+ * A set of field or method names that share a naming pattern (a common word), as
+ * `fieldGroups` and `methodGroups` cluster them.
+ */
 export interface FieldGroup { pattern: string; fields: string[] }
 
 /** `DbRetainOnDelete` → `['Db', 'Retain', 'On', 'Delete']`; `VpcCIDR` → `['Vpc', 'CIDR']`; `db_host` → `['db', 'host']`. */

@@ -18,6 +18,10 @@
  * Each invalidated existing baselines with no migration path.
  */
 
+/**
+ * Where a retired rule ID now points: its replacement rule ID, or `null` for a rule
+ * removed with no replacement, plus the reason.
+ */
 export interface RuleAlias {
   /**
    * The current rule ID this old ID maps to, or `null` for a tombstone

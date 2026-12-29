@@ -26,6 +26,10 @@ import type { AST, ASTNode } from '../types.js';
 // AST parse result
 // ---------------------------------------------------------------------------
 
+/**
+ * The result of parsing one source file: its AST and any parse errors with
+ * their positions.
+ */
 export interface ParseResult {
   ast: AST;
   errors: Array<{ message: string; line?: number; column?: number }>;
@@ -35,6 +39,10 @@ export interface ParseResult {
 // Import / Export information (legacy types from astParser.ts)
 // ---------------------------------------------------------------------------
 
+/**
+ * One exported symbol of a file (the legacy astParser shape): its name, what
+ * kind of declaration it is, whether it is the default export, and its line.
+ */
 export interface ExportInfo {
   name: string;
   type: 'function' | 'class' | 'interface' | 'type' | 'const' | 'let' | 'var' | 'enum';

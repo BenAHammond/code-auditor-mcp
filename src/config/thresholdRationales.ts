@@ -22,6 +22,10 @@ import { RULE_REGISTRY } from '../analyzers/ruleRegistry.js';
 import { RULE_ANALYZER } from '../phase/rules/registry.js';
 import { RUNTIME_DEFAULT_CONFIGS, flatten } from './effectiveConfig.js';
 
+/**
+ * One analyzer threshold the user set away from its default, with whether they gave a
+ * rationale for it.
+ */
 export interface ThresholdChange {
   /** Dot-notation key within the analyzer namespace, e.g. `solid.maxLinesPerMethod`. */
   key: string;
@@ -33,6 +37,10 @@ export interface ThresholdChange {
   hasRationale: boolean;
 }
 
+/**
+ * Result of checking threshold rationales: an error for each changed threshold that has
+ * no rationale, plus every change found.
+ */
 export interface ThresholdCheckResult {
   /** Config errors — one per changed threshold with no rationale. */
   errors: string[];

@@ -12,8 +12,16 @@ import { parseLcov, lcovToLineCoverage } from './lcovParser.js';
 import { parseIstanbul, istanbulToLineCoverage } from './istanbulParser.js';
 import { isGoCoverProfile, parseGoCover, goCoverToLineCoverage, goModulePath } from './goCoverParser.js';
 
+/**
+ * The coverage report formats code-auditor can import: LCOV, Istanbul JSON and Go cover
+ * profiles.
+ */
 export type CoverageFormat = 'lcov' | 'istanbul' | 'go';
 
+/**
+ * Summary of one coverage import: the detected format, how many files and entries were
+ * stored, and the source report.
+ */
 export interface ImportResult {
   format: CoverageFormat;
   filesImported: number;

@@ -19,6 +19,11 @@ import type { DirectoryPurity, MartinEntry } from '../types.js';
 
 // ── Types ────────────────────────────────────────────────────────────────
 
+/**
+ * A file-level import graph: weighted edges between files, plus the set of all
+ * files. Built from the index's function dependencies and fed to community
+ * detection.
+ */
 export interface ImportGraph {
   /** Adjacency: filePath → (neighborFilePath → edgeWeight) */
   adjacency: Map<string, Map<string, number>>;
@@ -26,6 +31,10 @@ export interface ImportGraph {
   filePaths: Set<string>;
 }
 
+/**
+ * The output of community detection on an `ImportGraph`: each file's community
+ * id, the number of communities, and the final modularity score.
+ */
 export interface CommunityResult {
   /** filePath → community ID */
   communities: Map<string, number>;
@@ -35,6 +44,11 @@ export interface CommunityResult {
   modularity: number;
 }
 
+/**
+ * How well directories match import-graph communities, from
+ * `computeDirectoryPurity`: per-directory purity, directories that look like
+ * they should be split or merged, and an overall agreement score.
+ */
 export interface PurityResult {
   directoryPurities: DirectoryPurity[];
   splitCandidates: Array<{ directory: string; communities: number[]; fileCounts: number[] }>;

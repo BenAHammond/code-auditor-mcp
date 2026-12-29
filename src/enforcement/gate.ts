@@ -30,6 +30,10 @@ export interface ResolutionGap {
   reason: 'no-resolution';
 }
 
+/**
+ * The gate's verdict for a set of findings: the ones that block the write, plus
+ * resolution gaps where a resolvable rule named no next action.
+ */
 export interface GatingDecision<V extends Violation = Violation> {
   /** Findings that block the write. Every one is at a blocking severity. */
   blocking: V[];

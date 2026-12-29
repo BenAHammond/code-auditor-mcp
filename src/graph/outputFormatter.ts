@@ -10,6 +10,10 @@ import type { ImportGraph } from './importGraph.js';
 
 // ── Types ────────────────────────────────────────────────────────────────
 
+/**
+ * Rendering options for a Graphviz DOT export of a graph: label, node labels, community
+ * coloring, legend, direction and node limit.
+ */
 export interface DotOptions {
   /** Graph label */
   label?: string;
@@ -29,6 +33,10 @@ export interface DotOptions {
   depth?: number;
 }
 
+/**
+ * Rendering options for a Mermaid export of a graph: label, node labels, community
+ * styling, node limit and edge weights.
+ */
 export interface MermaidOptions {
   /** Graph label */
   label?: string;

@@ -62,6 +62,11 @@ function servable(kind: FactKind, presentDeclared: readonly Format[]): boolean {
   return presentDeclared.some((f) => formats.has(f));
 }
 
+/**
+ * Everything `deriveCoverage` needs to state, per rule, whether it ran, found nothing,
+ * was skipped or could not judge: the rules, findings, present formats and the run's
+ * gaps.
+ */
 export interface CoverageInput {
   /** The rules in scope (the migrated set, or the whole registry). */
   rules: readonly RuleDefinition<any>[];

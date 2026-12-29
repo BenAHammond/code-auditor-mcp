@@ -33,6 +33,11 @@ import type {
   DaemonDiagnosticsResult,
 } from './types.js';
 
+/**
+ * What resolving the project's daemon found: a ready daemon, one that is still indexing
+ * (`not-ready`), none listening (`absent`), or none because its watchdog recorded a
+ * stall.
+ */
 export type ResolutionMode = 'ready' | 'not-ready' | 'absent' | 'stalled';
 
 /** A stall the daemon's watchdog recorded before killing it. */
@@ -51,6 +56,10 @@ export interface DaemonStall {
   projectRoot?: string;
 }
 
+/**
+ * The outcome of looking for the project's daemon: the resolution mode, its socket path,
+ * and its state or recorded stall when known.
+ */
 export interface ResolvedDaemon {
   mode: ResolutionMode;
   socketPath: string;

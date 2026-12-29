@@ -9,6 +9,12 @@ import { EnhancedFunctionMetadata } from '../types.js';
 import path from 'path';
 import { randomBytes } from 'crypto';
 
+/**
+ * Flags controlling what a generated code map includes and how it is laid out:
+ * which sections to show, grouping by directory, how many files to list per
+ * group, and the complexity threshold to highlight. Passed to
+ * `CodeMapGenerator`'s generate and format methods.
+ */
 export interface CodeMapOptions {
   includeComplexity?: boolean;
   includeDocumentation?: boolean;
@@ -20,6 +26,11 @@ export interface CodeMapOptions {
   minComplexity?: number;
 }
 
+/**
+ * Project-wide totals shown at the top of a code map: file, function and
+ * component counts, complexity and documentation figures, and when the index
+ * was last built.
+ */
 export interface CodeMapStats {
   totalFiles: number;
   totalFunctions: number;
@@ -31,6 +42,10 @@ export interface CodeMapStats {
   lastIndexed: Date | null;
 }
 
+/**
+ * One directory's section of a code map: the files in it and their aggregate
+ * function, component, complexity and documentation figures.
+ */
 export interface FileGroup {
   directory: string;
   files: FileMapInfo[];
@@ -42,6 +57,10 @@ export interface FileGroup {
   };
 }
 
+/**
+ * One file's entry in a code map: its functions and components, line count,
+ * complexity, unused imports and documentation score.
+ */
 export interface FileMapInfo {
   path: string;
   relativePath: string;
@@ -53,6 +72,11 @@ export interface FileMapInfo {
   documentationScore: number;
 }
 
+/**
+ * One function or component listed under a file in a code map, with the
+ * optional complexity, purpose, parameter, hook, dependency and call details
+ * drawn from the index.
+ */
 export interface FunctionMapInfo {
   name: string;
   line: number;
@@ -68,6 +92,11 @@ export interface FunctionMapInfo {
   hasDocumentation?: boolean;
 }
 
+/**
+ * A dependency listed in a code map's dependency section: how often indexed
+ * functions use it, which functions those are, and which files import it
+ * without using it.
+ */
 export interface DependencyInfo {
   name: string;
   version?: string;

@@ -30,6 +30,10 @@ Options:
   -v, --version              print the version and exit
 `;
 
+/**
+ * The daemon's command-line options as `parseArgs` returns them: project root, config,
+ * idle timeout and the foreground, LSP, retry, help and version flags.
+ */
 export interface DaemonArgs {
   projectRoot: string;
   configName?: string;

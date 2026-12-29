@@ -2,6 +2,12 @@
  * Whitelist types for managing allowed dependencies and instantiations
  */
 
+/**
+ * Kind of allowed name a legacy whitelist entry records (platform API,
+ * framework class, project dependency, shared library or Node builtin). No
+ * check reads whitelists any more; the stored rows stay readable via
+ * `WhitelistIndex`.
+ */
 export enum WhitelistType {
   PlatformAPI = 'platform-api',      // Browser/Node.js built-in APIs
   FrameworkClass = 'framework-class', // Framework classes meant to be instantiated
@@ -10,6 +16,10 @@ export enum WhitelistType {
   NodeBuiltin = 'node-builtin'       // Node.js built-in modules
 }
 
+/**
+ * Review state of a legacy whitelist entry (active, pending confirmation,
+ * rejected or disabled); a filter for `WhitelistIndex.getWhitelist`.
+ */
 export enum WhitelistStatus {
   Active = 'active',
   Pending = 'pending',      // Awaiting LLM confirmation
@@ -17,6 +27,11 @@ export enum WhitelistStatus {
   Disabled = 'disabled'     // Temporarily disabled
 }
 
+/**
+ * One row of the legacy `whitelist` table: an allowed class name or import
+ * path with its kind, status, provenance and optional package metadata.
+ * Returned by `WhitelistIndex.getWhitelist`; no check reads it.
+ */
 export interface WhitelistEntry {
   id?: string;
   name: string;                    // Class name or import path
@@ -38,23 +53,3 @@ export interface WhitelistEntry {
   };
 }
 
-export interface WhitelistSuggestion {
-  name: string;
-  type: WhitelistType;
-  reason: string;
-  frequency: number;
-  examples: Array<{
-    file: string;
-    line: number;
-    context: string;
-  }>;
-  confidence: number;
-}
-
-export interface ProjectWhitelistConfig {
-  projectPath: string;
-  autoDetect: boolean;              // Enable auto-detection
-  requireLLMConfirmation: boolean;  // Require LLM approval for auto-detected
-  inheritGlobal: boolean;           // Include global whitelist entries
-  customEntries: WhitelistEntry[];  // Project-specific entries
-}

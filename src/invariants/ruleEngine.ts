@@ -88,6 +88,11 @@ function matchesNone(patterns: string[], path: string): boolean {
 
 // ── File-level import extraction ──────────────────────────────────────────
 
+/**
+ * One import statement, dynamic `import()` or `require()` found in a file,
+ * with its specifier, line and resolved target. The invariant rule engine
+ * checks these against import-ban and module-boundary rules.
+ */
 export interface FileImport {
   /** The module specifier (e.g. "lodash", "./foo", "@scope/pkg") */
   moduleSpecifier: string;
@@ -644,6 +649,11 @@ function checkNoRawValuesRules(
 
 // ── Main rule checking ────────────────────────────────────────────────────
 
+/**
+ * Input to the invariant rule engine: the rules from `.codeauditor.json`, the
+ * files to check, the project directory, and optional index and source-reader
+ * handles for the rules that need them.
+ */
 export interface RuleEngineOptions {
   /** The invariant rules to enforce */
   rules: InvariantRule[];

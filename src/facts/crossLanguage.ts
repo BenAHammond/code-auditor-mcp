@@ -168,6 +168,11 @@ export interface JSDocInfo {
   see?: string[];                        // See also references
 }
 
+/**
+ * A cross-language dependency graph: its nodes, edges, detected cycles and
+ * summary metrics. Built by `DependencyGraphBuilder` and read by its coupling,
+ * orphan and health-score checks.
+ */
 export interface DependencyGraph {
   nodes: DependencyNode[];
   edges: DependencyEdge[];
@@ -175,6 +180,10 @@ export interface DependencyGraph {
   metrics: DependencyMetrics;
 }
 
+/**
+ * One symbol (function, class, method, etc.) in a `DependencyGraph`, with the
+ * flags the orphan check uses to tell when no in-repo caller is expected.
+ */
 export interface DependencyNode {
   id: string;
   name: string;
@@ -190,6 +199,10 @@ export interface DependencyNode {
   declaredUnused?: boolean;              // the source suppresses its language's unused-symbol lint on it (reader-marked)
 }
 
+/**
+ * A directed dependency from one `DependencyGraph` node to another (by id),
+ * with its kind and optional strength.
+ */
 export interface DependencyEdge {
   from: string;
   to: string;
@@ -198,12 +211,20 @@ export interface DependencyEdge {
   protocol?: string;
 }
 
+/**
+ * A circular dependency found in a `DependencyGraph`: the ids of the nodes in
+ * the cycle, its severity, and an optional hint on how to break it.
+ */
 export interface DependencyCycle {
   nodes: string[];                       // IDs of nodes in cycle
   severity: 'critical' | 'severe' | 'high'; // Cycle severity
   suggestion?: string;                   // How to break the cycle
 }
 
+/**
+ * Summary numbers for a `DependencyGraph`: node, edge and cycle counts,
+ * average and max depth, and the number of strongly connected components.
+ */
 export interface DependencyMetrics {
   totalNodes: number;
   totalEdges: number;

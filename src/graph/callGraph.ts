@@ -12,6 +12,10 @@ import type { RiskEntry, GraphStats } from '../types.js';
 
 // ── Types ────────────────────────────────────────────────────────────────
 
+/**
+ * The weighted function call graph built from the code index: adjacency between numeric
+ * node IDs plus each node's function name and file path.
+ */
 export interface CallGraph {
   /** Adjacency: nodeId → (neighborId → edgeWeight) */
   adjacency: Map<number, Map<number, number>>;
@@ -21,13 +25,6 @@ export interface CallGraph {
   nodeNames: Map<number, string>;
   /** nodeId → file path */
   nodePaths: Map<number, string>;
-}
-
-export interface CentralityScores {
-  pageRank: Map<number, number>;
-  betweenness: Map<number, number>;
-  /** Number of pivots sampled (Brandes-Pich when > 0) */
-  betweennessPivotCount: number;
 }
 
 // ── R1 — Call graph construction ───────────────────────────────────────

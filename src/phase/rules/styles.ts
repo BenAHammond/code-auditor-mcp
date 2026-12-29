@@ -57,6 +57,7 @@ import {
 import { DISMISS_COMMAND, DISMISS_WITH_REASON } from '../../core/remedies.js';
 import { editDistance } from '../../core/editDistance.js';
 import { pushTo } from '../../core/collections.js';
+import { jaccardPrefixLength } from '../../core/setSimilarity.js';
 
 /** The shared declaration for every styles rule in this slice. */
 const STYLES_NEEDS = declareNeeds({
@@ -102,6 +103,12 @@ function resolveStylesConfig(t: ThresholdValues): StylesConfig {
 
 // ── Legacy DB-row shapes (snake_case — the re-home's internal form) ─────────
 
+/**
+ * One style declaration in the snake_case row shape the styles detectors read,
+ * mapped from the camelCase declarations fact by `toDeclRow`: property, raw
+ * and normalized value, styling mechanism, location, selector context and
+ * token reference.
+ */
 export interface StyleDeclRow {
   property: string;
   raw_value: string;
@@ -172,6 +179,11 @@ function flattenClassUsage(files: readonly StyleDeclarationsFile[]): StylesClass
 
 // ── Violation reporter (the legacy makeViolation, on the Finding shape) ─────
 
+/**
+ * What a styles detector supplies for one finding besides its location and
+ * message: severity, rule ID, optional symbol and column, and a suggestion or
+ * resolution telling the user what to do.
+ */
 export interface StyleViolationClassification {
   severity: 'critical' | 'severe' | 'high';
   rule: string;
@@ -183,6 +195,11 @@ export interface StyleViolationClassification {
   column?: number;
 }
 
+/**
+ * Callback the styles detectors use to emit a finding from a file, line,
+ * message and classification; generic in the result so the default
+ * `makeFinding` can return the phase `Finding` shape.
+ */
 export type StylesViolationReporter<R = Finding> = (
   filePath: string,
   line: number,
@@ -870,6 +887,11 @@ export function flagFileMechanismMixing<R>(
 
 // ── Detector 6: Declaration-Set Similarity ──────────────────────────────────
 
+/**
+ * The declarations of one selector in one file and at-rule context, built by
+ * `buildDeclarationBlocks` for the declaration-set-similarity detector: its
+ * property:value set, declaration count and the declarations as written.
+ */
 export interface DeclarationBlock {
   key: string;
   filePath: string;
@@ -928,9 +950,12 @@ export function buildDeclarationBlocks(
     .filter(b => b.declCount >= minDeclarations);
 }
 
+/**
+ * A `DeclarationBlock` with its property:value set sorted rarest-first and its
+ * size, as used by the prefix-filtered similarity search in
+ * `flagSimilarBlockPairs`.
+ */
 export type OrderedBlock = DeclarationBlock & { values: string[]; size: number };
-
-export const prefixLen = (threshold: number, s: number) => s - Math.ceil(threshold * s) + 1;
 
 /**
  * How two similar rules overlap, counted in declarations as written (a
@@ -988,7 +1013,7 @@ export function flagSimilarBlockPairs<R>(
 export function buildInvertedIndex(ordered: OrderedBlock[], threshold: number): Map<string, number[]> {
   const inverted = new Map<string, number[]>();
   ordered.forEach((b, i) => {
-    const p = Math.max(1, Math.min(prefixLen(threshold, b.size), b.size));
+    const p = Math.max(1, Math.min(jaccardPrefixLength(b.size, threshold), b.size));
     for (let k = 0; k < p; k++) {
       const v = b.values[k];
       const list = inverted.get(v);

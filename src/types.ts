@@ -32,12 +32,30 @@ export const SEVERITIES: Severity[] = ['critical', 'severe', 'high'];
  */
 export const BLOCKING_SEVERITIES: ReadonlySet<Severity> = new Set(SEVERITIES);
 
+/**
+ * Output formats a finished audit can be rendered to; passed to
+ * `generateReport` (reporting/reportGenerator.ts) to pick the HTML, JSON, CSV
+ * or SARIF writer.
+ */
 export type ReportFormat = 'html' | 'json' | 'csv' | 'sarif';
 
+/**
+ * Where a component renders (client, server, or not determined), as recorded on
+ * a `ComponentAnalysis`.
+ */
 export type RenderType = 'client' | 'server' | 'unknown';
 
+/**
+ * How a component fetches its data (server side, client side, or not at all),
+ * as recorded on a `ComponentAnalysis`.
+ */
 export type DataFetchingMethod = 'server' | 'client' | 'none';
 
+/**
+ * One database query found in source: its kind, the tables it touches, its
+ * line, and optional join, complexity and organization-filter flags. Listed in
+ * `DataAccessPattern.queries`.
+ */
 export interface QueryInfo {
   type: string;
   tables: string[];
@@ -45,16 +63,6 @@ export interface QueryInfo {
   hasJoins?: boolean;
   complexity?: 'simple' | 'moderate' | 'complex';
   hasOrganizationFilter?: boolean;
-}
-
-export interface SecurityViolation extends Violation {
-  type: 'security';
-  category: string;
-}
-
-export interface ArchitectureViolation extends Violation {
-  type: 'architecture';
-  category: string;
 }
 
 /**
@@ -87,6 +95,12 @@ export interface Resolution {
  */
 export type AuditResultScope = 'full' | 'scoped';
 
+/**
+ * One finding an analyzer reports: the file and position, the canonical rule
+ * ID, severity, message, and the identity fields the fingerprint, baseline,
+ * dismissals and gate read. Every analyzer result carries a list of these in
+ * `AnalyzerResult.violations`.
+ */
 export interface Violation {
   file: string;
   /** The canonical rule ID this violation represents (one emitter per ID — see ruleRegistry). */
@@ -222,6 +236,11 @@ export interface CoverageDiagnostic {
  */
 export type RuleCoverageState = 'fired' | 'clean' | 'notApplicable' | 'unsupported' | 'cannot-fire' | 'incomplete';
 
+/**
+ * Coverage verdict for one rule on one audit run: which analyzer owns it, its
+ * `RuleCoverageState`, how many findings it produced, and why it did not run
+ * when it did not. Listed in `AuditResult.metadata.coverage`.
+ */
 export interface RuleCoverage {
   ruleId: string;
   analyzer: string;
@@ -331,18 +350,36 @@ export interface AnalyzerVisitorStatus {
   filesProcessed: number;
 }
 
+/**
+ * `AnalyzerStatus` variant for a stage-3/4 reducer that ran, with the number of
+ * facts it consumed.
+ */
 export interface AnalyzerReducerStatus {
   status: 'reducer-ran';
   factsConsumed: number;
 }
 
+/**
+ * `AnalyzerStatus` variant for an analyzer that was skipped or errored, with
+ * the reason. Distinct from a run that found nothing.
+ */
 export interface AnalyzerNotRunStatus {
   status: 'notRun';
   reason: string;
 }
 
+/**
+ * How an analyzer's run went: a visitor that ran, a reducer that ran, or one
+ * that did not run. Carried on every `AnalyzerResult.status` so "not run" is
+ * never mistaken for "ran and found zero".
+ */
 export type AnalyzerStatus = AnalyzerVisitorStatus | AnalyzerReducerStatus | AnalyzerNotRunStatus;
 
+/**
+ * What one analyzer returns for an audit run: its findings, run time, run
+ * status, per-file errors, coverage diagnostics and optional metrics.
+ * `AuditResult.analyzerResults` maps analyzer names to these.
+ */
 export interface AnalyzerResult {
   violations: Violation[];
   executionTime: number;
@@ -374,6 +411,10 @@ export interface RawFileASTTuple {
   sourceCode: string;
 }
 
+/**
+ * One file streamed from stage 1 to the stage-2 visitors: either parsed by a
+ * language adapter or passed through as raw source.
+ */
 export type FileASTTuple = ParsedFileASTTuple | RawFileASTTuple;
 
 /** Context passed to per-file visitors in stage 2. */
@@ -666,6 +707,12 @@ export interface PipelineResult {
   indexFacts?: IndexFactsEntry[];
 }
 
+/**
+ * Basic options for an audit run: which paths and extensions to include or
+ * exclude, the minimum severity to report, index-only mode, output directory,
+ * verbosity and config file. `AuditRunnerOptions` extends it with the runner's
+ * own settings.
+ */
 export interface AuditOptions {
   includePaths?: string[];
   excludePaths?: string[];
@@ -686,6 +733,11 @@ export interface AuditOptions {
   };
 }
 
+/**
+ * Callback an analyzer calls to report progress (files done out of total, the
+ * analyzer, and optionally the current file and phase). The fourth argument of
+ * an `AnalyzerFunction`.
+ */
 export interface ProgressCallback {
   (progress: {
     current: number;
@@ -697,6 +749,12 @@ export interface ProgressCallback {
 }
 
 // Pure functional analyzer type
+/**
+ * Signature of a standalone analyzer: takes the files, its config, audit
+ * options and an optional progress callback, and resolves to an
+ * `AnalyzerResult`. The invariants analyzer (`analyzeInvariants`) conforms to
+ * it.
+ */
 export type AnalyzerFunction = (
   files: string[],
   config: any,
@@ -704,6 +762,12 @@ export type AnalyzerFunction = (
   progressCallback?: ProgressCallback
 ) => Promise<AnalyzerResult>;
 
+/**
+ * Headline totals for an audit run: file and finding counts, per-severity and
+ * per-category counts, top issues, a per-analyzer rollup, dismissed and held-
+ * out counts, and the unproven-site totals. Stored as `AuditResult.summary` and
+ * shown at the top of reports.
+ */
 export interface AuditSummary {
   totalFiles: number;
   totalViolations: number;
@@ -772,6 +836,12 @@ export function allViolations(result: Pick<AuditResult, 'analyzerResults'>): Vio
   return Object.values(result.analyzerResults ?? {}).flatMap((a) => a.violations ?? []);
 }
 
+/**
+ * The full result of one audit run: when it ran, the summary, every analyzer's
+ * result, recommendations, and run metadata (timing, scope, coverage, baseline,
+ * file accounting and more). Returned by the audit runner and consumed by
+ * reports, the gate and storage.
+ */
 export interface AuditResult {
   timestamp: Date;
   summary: AuditSummary;
@@ -879,6 +949,11 @@ export class AuditAbortedError extends Error {
   }
 }
 
+/**
+ * Legacy per-file record of a UI component's analysis: render type, error
+ * boundary, data fetching, findings, suggestions, imports and exports. Also
+ * exported under the alias `PageAnalysis`.
+ */
 export interface ComponentAnalysis {
   filePath: string;
   renderType: RenderType;
@@ -892,6 +967,11 @@ export interface ComponentAnalysis {
   hasPageHeader?: boolean;
 }
 
+/**
+ * Legacy per-file record of an API route's security analysis: HTTP methods,
+ * auth pattern and wrapper, rate limiting, error handling, organization
+ * filtering and findings. Also exported under the alias `RouteAnalysis`.
+ */
 export interface SecurityAnalysis {
   filePath: string;
   httpMethods: string[];
@@ -904,12 +984,22 @@ export interface SecurityAnalysis {
   violations: Violation[];
 }
 
+/**
+ * A SOLID finding: a `Violation` that names which of the five principles it
+ * breaks, with optional class and method names. Re-exported from the package
+ * entry point.
+ */
 export interface SOLIDViolation extends Violation {
   principle: 'single-responsibility' | 'open-closed' | 'liskov-substitution' | 'interface-segregation' | 'dependency-inversion';
   className?: string;
   methodName?: string;
 }
 
+/**
+ * A duplication finding: a `Violation` with the duplication kind, similarity
+ * score, the other locations involved, and duplicate-line metrics. Re-exported
+ * from the package entry point.
+ */
 export interface DRYViolation extends Violation {
   type: 'exact-duplicate' | 'pattern-duplication' | 'similar-logic';
   similarity?: number;
@@ -920,6 +1010,12 @@ export interface DRYViolation extends Violation {
   };
 }
 
+/**
+ * Summary of how one file reaches the database: whether it is a component, API
+ * or service, which database and tables it uses, the queries found, a
+ * performance-risk level, and organization-filter and SQL-injection flags. Re-
+ * exported from the package entry point.
+ */
 export interface DataAccessPattern {
   source: 'component' | 'api' | 'service';
   filePath: string;
@@ -932,21 +1028,30 @@ export interface DataAccessPattern {
   hasSqlInjectionRisk?: boolean;
 }
 
-export interface DataAccessViolation extends Violation {
-  pattern: 'raw-sql' | 'missing-validation' | 'no-pooling' | 'performance-issue';
-  query?: string;
-  risk?: 'sql-injection' | 'performance' | 'security' | 'data-leak';
-}
-
+/**
+ * An auth/security pattern finding: a `Violation` naming the pattern problem
+ * (missing or inconsistent auth, missing validation, bypass) and the pattern
+ * expected. Also exported under the alias `AuthPatternIssue`.
+ */
 export interface SecurityPatternIssue extends Violation {
   pattern: 'missing-auth' | 'inconsistent-auth' | 'missing-validation' | 'security-bypass';
   expectedPattern?: string;
 }
 
+/**
+ * Interface for an object that renders an `AuditResult` as a report string in a
+ * given `ReportFormat`. Re-exported from the package entry point; the built-in
+ * generator lives in reporting/reportGenerator.ts.
+ */
 export interface ReportGenerator {
   generate(result: AuditResult, format: ReportFormat): string;
 }
 
+/**
+ * A suggested improvement attached to an audit result: title, description,
+ * priority, effort, category, affected files and an optional example. Listed in
+ * `AuditResult.recommendations`.
+ */
 export interface Recommendation {
   title: string;
   description: string;
@@ -957,6 +1062,11 @@ export interface Recommendation {
   exampleImplementation?: string;
 }
 
+/**
+ * A named set of glob paths and the analyzer config overrides applied to files
+ * that match them. Listed in `AuditConfig.pathProfiles`; built-in profiles can
+ * be replaced by name.
+ */
 export interface PathProfile {
   /** Unique name for this profile (used in attribution and built-in replacement). */
   name: string;
@@ -968,6 +1078,11 @@ export interface PathProfile {
   builtin?: boolean;
 }
 
+/**
+ * The project's audit configuration, as read from `.codeauditor.json` and
+ * merged with defaults: include/exclude paths, output, severity floor, health
+ * threshold, path profiles, per-feature configs and analyzer options.
+ */
 export interface AuditConfig {
   includePaths?: string[];
   excludePaths?: string[];
@@ -1113,16 +1228,26 @@ export interface DaemonConfig {
 }
 
 // Legacy type aliases for backward compatibility
+/** Legacy alias for `ComponentAnalysis`, kept for backward compatibility. */
 export type PageAnalysis = ComponentAnalysis;
+/** Legacy alias for `SecurityAnalysis`, kept for backward compatibility. */
 export type RouteAnalysis = SecurityAnalysis;
-export type AuthWrapper = string;
+/** Legacy alias for `SecurityPatternIssue`, kept for backward compatibility. */
 export type AuthPatternIssue = SecurityPatternIssue;
-export type DatabaseType = string;
-
 // Additional types
+/**
+ * Alias for `Severity`, kept for callers that use the older name (analyzerUtils
+ * and the package exports).
+ */
 export type SeverityLevel = Severity;
+/** Priority of a `Recommendation`: high, medium or low. */
 export type RecommendationPriority = 'high' | 'medium' | 'low';
 
+/**
+ * Run metadata for an audit: duration, files analyzed, analyzers run, config
+ * used, report paths, the schema table catalog, per-stage timing and threshold
+ * changes and sources. Re-exported from the package entry point.
+ */
 export interface AuditMetadata {
   auditDuration: number;
   filesAnalyzed: number;
@@ -1156,17 +1281,30 @@ export interface ThresholdSource {
   defaultValue: unknown;
 }
 
+/**
+ * Options every analyzer accepts: verbose logging and a config file path. Re-
+ * exported from the package entry point.
+ */
 export interface BaseAnalyzerOptions {
   verbose?: boolean;
   configFile?: string;
 }
 
+/**
+ * Basic facts about a file on disk: its path, size in bytes and last-modified
+ * time. Re-exported from the package entry point.
+ */
 export interface FileInfo {
   path: string;
   size: number;
   lastModified: Date;
 }
 
+/**
+ * One export of a module: its name, whether it is the default export or type-
+ * only, and its line. Re-exported from the package entry point (the language
+ * layer has its own `ExportInfo` in languages/types.ts).
+ */
 export interface ExportInfo {
   name: string;
   isDefault: boolean;
@@ -1174,6 +1312,12 @@ export interface ExportInfo {
   line: number;
 }
 
+/**
+ * A progress update from a running audit: position out of total, the current
+ * analyzer, file, phase and an optional message. Sent to
+ * `AuditRunnerOptions.progressCallback`; the daemon uses it to track its seed
+ * audit.
+ */
 export interface AuditProgress {
   current: number;
   total: number;
@@ -1181,24 +1325,6 @@ export interface AuditProgress {
   file?: string;
   phase?: string;
   message?: string;
-}
-
-export interface AnalyzerConfigDocument {
-  $loki?: number;
-  meta?: any;
-  analyzerName: string;              // e.g., 'solid', 'dry'
-  projectPath?: string | null;       // Optional project-specific config
-  config: Record<string, any>;       // The actual configuration
-  isGlobal: boolean;                 // true for global, false for project-specific
-  version?: string;                  // Config version for migration
-  createdAt: Date;
-  updatedAt: Date;
-  createdBy: 'system' | 'user';
-  metadata?: {
-    description?: string;
-    category?: string;
-    dependencies?: string[];        // Other analyzers this depends on
-  };
 }
 
 /**
@@ -1213,6 +1339,12 @@ export interface AnalyzerConfigDocument {
  */
 export type AuditScope = 'all' | 'changed' | `git:${string}` | string[];
 
+/**
+ * Everything the audit runner accepts on top of `AuditOptions`: callbacks,
+ * project root, rules override, SQL dialect, analyzer configs, presets, scope
+ * and explicit files, path profiles, cancellation, and whether to write the
+ * findings ledger.
+ */
 export interface AuditRunnerOptions extends AuditOptions {
   progressCallback?: (progress: AuditProgress) => void;
   errorCallback?: (error: Error, context: string) => void;
@@ -1257,6 +1389,11 @@ export interface AuditRunnerOptions extends AuditOptions {
 }
 
 // Code Index Types
+/**
+ * A function as stored in the code index: name, file, line range, language,
+ * dependencies, purpose and context text, and optional body and metadata.
+ * Collected during audits and synced to the index.
+ */
 export interface FunctionMetadata {
   name: string;
   filePath: string;
@@ -1272,6 +1409,11 @@ export interface FunctionMetadata {
 }
 
 // Enhanced function metadata with additional searchable fields
+/**
+ * A `FunctionMetadata` with the extra fields code search reads: parameters,
+ * return type, JSDoc, type info, complexity, tokens, content hash, and
+ * component, call-graph, import-usage and content-match metadata.
+ */
 export interface EnhancedFunctionMetadata extends FunctionMetadata {
   parameters: Array<{
     name: string;
@@ -1323,6 +1465,12 @@ export interface EnhancedFunctionMetadata extends FunctionMetadata {
 }
 
 // Parsed search query structure
+/**
+ * A code-search query after parsing: the search terms, quoted phrases, excluded
+ * terms, and the filters (path, file type, language, JSDoc, export, complexity,
+ * dates, metadata and style operators) plus fuzzy/stemming flags. Produced by
+ * the query parser in src/search/ and used by codeIndex/search.ts.
+ */
 export interface ParsedQuery {
   terms: string[];
   originalTerms?: string[]; // Original terms before synonym expansion
@@ -1365,6 +1513,12 @@ export interface ParsedQuery {
   searchFields?: string[];
 }
 
+/**
+ * Options for a code-index search: the query text or a parsed query, filters,
+ * strategy, fields to search, metadata/content mode, scoring weights, paging
+ * and snippet/highlight flags. Passed to `searchFunctions` and the index's
+ * search methods.
+ */
 export interface SearchOptions {
   query?: string;
   parsedQuery?: ParsedQuery;
@@ -1412,6 +1566,11 @@ export interface SearchOptions {
   highlightMatches?: boolean;
 }
 
+/**
+ * Outcome of registering functions in the code index: whether it succeeded, how
+ * many were registered and failed, and per-function errors. Returned by
+ * codeIndexService.ts.
+ */
 export interface RegisterResult {
   success: boolean;
   registered: number;
@@ -1419,6 +1578,11 @@ export interface RegisterResult {
   errors?: Array<{ function: string; error: string }>;
 }
 
+/**
+ * Result of a code-index search: the matching functions with score, highlights
+ * and content matches, the total count, the query, execution time, facets and
+ * suggestions. Returned by `searchFunctions`.
+ */
 export interface SearchResult {
   functions: Array<EnhancedFunctionMetadata & {
     score: number;  // Required for relevance ranking
@@ -1449,15 +1613,13 @@ export interface SearchResult {
   suggestions?: string[];
 }
 
-export interface IndexStats {
-  totalFunctions: number;
-  languages: Record<string, number>;
-  topDependencies: Array<{ name: string; count: number }>;
-  filesIndexed: number;
-  lastUpdated: Date;
-}
-
 // React Component Types
+/**
+ * A React component as stored in the code index: a `FunctionMetadata` with
+ * component kind, props, hooks, JSX elements and their details, imports, error-
+ * boundary and props-validation info, complexity, export flag and full body.
+ * Read by the React rules.
+ */
 export interface ComponentMetadata extends FunctionMetadata {
   entityType: 'component';  // Distinguishes from 'function'
   componentType: 'functional' | 'class' | 'memo' | 'forwardRef';
@@ -1487,6 +1649,10 @@ export interface ComponentMetadata extends FunctionMetadata {
   body?: string;
 }
 
+/**
+ * One prop a React component declares: its name, type, whether it is required
+ * and whether it has a default.
+ */
 export interface PropDefinition {
   name: string;
   type?: string;
@@ -1494,12 +1660,22 @@ export interface PropDefinition {
   hasDefault: boolean;
 }
 
+/**
+ * One React hook call inside a component: the hook's name, its line, and
+ * whether it is a custom hook.
+ */
 export interface HookUsage {
   name: string;
   line: number;
   customHook: boolean;
 }
 
+/**
+ * One import in a component file: local name, module path, default-or-named,
+ * and for resolution the candidate files, whether the specifier is bare, and
+ * the imported name when it differs. Listed on `ComponentMetadata.imports` and
+ * `ComponentScanResult.imports`.
+ */
 export interface ComponentImport {
   name: string;
   path: string;
@@ -1553,6 +1729,11 @@ export interface JsxElementDetail {
 }
 
 // Component Responsibility Types for SRP Detection
+/**
+ * Kinds of responsibility a React component can take on (data fetching, form
+ * handling, routing and so on), used to describe a component's mixed
+ * responsibilities for single-responsibility checks.
+ */
 export enum ResponsibilityType {
   DataFetching = 'data-fetching',
   FormHandling = 'form-handling',
@@ -1569,35 +1750,22 @@ export enum ResponsibilityType {
   StateManagement = 'state-management'
 }
 
-export interface ComponentResponsibility {
-  type: ResponsibilityType;
-  indicators: string[];
-  severity: 'related' | 'unrelated' | 'mixed';
-  line?: number;
-  column?: number;
-  details?: string;
-}
-
-export interface RefactoringSuggestion {
-  pattern: 'extract-hook' | 'split-component' | 'container-presenter' | 'compose-components' | 'extract-service';
-  description: string;
-  example?: string;
-  relatedResponsibilities: ResponsibilityType[];
-}
-
-export interface ComponentRelationship {
-  parentComponent: string;
-  childComponent: string;
-  usageCount: number;
-  importPath: string;
-}
-
+/**
+ * A React finding: a `Violation` with the component name and the React check
+ * that fired (props, hooks naming, error boundary, complexity, performance,
+ * accessibility, raw element). Built by the React analyzer and rules.
+ */
 export interface ReactViolation extends Violation {
   componentName?: string;
   violationType: 'missing-props' | 'hooks-naming' | 'no-error-boundary' |
                  'complexity' | 'performance' | 'accessibility' | 'raw-element';
 }
 
+/**
+ * Settings for the React analyzer: which quality, performance, accessibility
+ * and key-prop checks run, complexity limits, and the raw-element wrapper
+ * detection options.
+ */
 export interface ReactAnalyzerConfig {
   // Quality Checks
   requirePropTypes: boolean;
@@ -1630,6 +1798,11 @@ export interface ReactAnalyzerConfig {
 }
 
 // Component Scanner Types
+/**
+ * What scanning one file for React components yields: the components, the
+ * file's imports, optional file hash and parse errors, and names wrapped in
+ * `memo(...)`. Consumed by the React analyzer and rules.
+ */
 export interface ComponentScanResult {
   filePath: string;
   components: ComponentMetadata[];
@@ -1641,6 +1814,11 @@ export interface ComponentScanResult {
 }
 
 // Dependency Tracking Types
+/**
+ * One call made inside a function: the callee name, whether it is a direct,
+ * method or dynamic call, its position and argument count. Produced by the
+ * dependency extractor in the language layer.
+ */
 export interface FunctionCall {
   callee: string;           // Function being called
   callType: 'direct' | 'method' | 'dynamic';
@@ -1649,6 +1827,12 @@ export interface FunctionCall {
   arguments?: number;       // Argument count
 }
 
+/**
+ * One imported binding: the local name, the exported name it refers to, the
+ * module path, the import kind (named, default, namespace) and whether it is
+ * type-only. Built by the language layer's import maps and dependency
+ * extractor.
+ */
 export interface ImportMapping {
   localName: string;        // Name used in code
   importedName: string;     // Original export name
@@ -1657,18 +1841,31 @@ export interface ImportMapping {
   isTypeOnly: boolean;
 }
 
+/**
+ * A file's or function's dependency picture: its imports, the calls it makes,
+ * and how each identifier is used.
+ */
 export interface DependencyInfo {
   imports: ImportMapping[];
   functionCalls: FunctionCall[];
   identifierUsage: Map<string, UsageInfo>;
 }
 
+/**
+ * How one identifier is used: directly, as a type, or re-exported, with the
+ * count and line numbers. Values of `DependencyInfo.identifierUsage`.
+ */
 export interface UsageInfo {
   usageType: 'direct' | 'type' | 'reexport';
   usageCount: number;
   lineNumbers: number[];
 }
 
+/**
+ * How one import is used inside a function: the import path, the usage kind
+ * (direct, type, re-export), the count and line numbers. Listed in
+ * `EnhancedFunctionMetadata.metadata.importUsage`.
+ */
 export interface ImportUsageInfo {
   importPath: string;
   usageType: 'direct' | 'type' | 'reexport';
@@ -1677,6 +1874,11 @@ export interface ImportUsageInfo {
 }
 
 // Database Schema Types
+/**
+ * One column (or document field) of a schema table: name, type, nullability,
+ * key/unique/index flags, default, size and precision, description and enum
+ * values.
+ */
 export interface SchemaColumn {
   name: string;
   type: string;
@@ -1692,6 +1894,10 @@ export interface SchemaColumn {
   enum?: string[];
 }
 
+/**
+ * A foreign-key reference from a column in one table to a column in another,
+ * with optional on-delete/on-update actions.
+ */
 export interface SchemaReference {
   foreignKey: string;           // Column name in this table
   referencedTable: string;      // Target table name
@@ -1701,6 +1907,10 @@ export interface SchemaReference {
   description?: string;
 }
 
+/**
+ * An index on a schema table: its name, columns, uniqueness, index type and
+ * description.
+ */
 export interface SchemaIndex {
   name: string;
   columns: string[];
@@ -1709,6 +1919,11 @@ export interface SchemaIndex {
   description?: string;
 }
 
+/**
+ * A table, collection or view in a database schema: its columns, references,
+ * indexes, constraints, tags and storage hints. Listed in
+ * `DatabaseSchema.tables`.
+ */
 export interface SchemaTable {
   name: string;
   type: 'table' | 'collection' | 'view';
@@ -1725,6 +1940,11 @@ export interface SchemaTable {
   partitionKey?: string;       // For NoSQL/distributed databases
 }
 
+/**
+ * One database in a schema definition: its engine type, connection details,
+ * tables, relationships, description and environment metadata. Listed in
+ * `SchemaDefinition.databases`.
+ */
 export interface DatabaseSchema {
   name: string;
   type: 'postgresql' | 'mysql' | 'mongodb' | 'sqlite' | 'redis' | 'dynamodb' | 'other';
@@ -1746,6 +1966,10 @@ export interface DatabaseSchema {
   };
 }
 
+/**
+ * A one-to-one, one-to-many or many-to-many relationship between two tables, by
+ * the columns that join them.
+ */
 export interface SchemaRelationship {
   id: string;
   type: 'one-to-one' | 'one-to-many' | 'many-to-many';
@@ -1757,6 +1981,11 @@ export interface SchemaRelationship {
   bidirectional?: boolean;
 }
 
+/**
+ * A complete schema document: version, name, its databases and global
+ * references, and authoring metadata. Stored and loaded by codeIndex/schema.ts
+ * (`storeSchema`).
+ */
 export interface SchemaDefinition {
   version: string;
   name: string;
@@ -1773,6 +2002,11 @@ export interface SchemaDefinition {
 }
 
 // Schema Analysis Types
+/**
+ * A schema finding: a `Violation` with the schema problem kind (missing
+ * reference, orphaned table, naming, missing index, circular dependency) and
+ * the table, column and schemas involved.
+ */
 export interface SchemaViolation extends Violation {
   schemaType: 'missing-reference' | 'orphaned-table' | 'table-naming-convention' | 'missing-index' | 'circular-dependency';
   tableName?: string;
@@ -1781,6 +2015,10 @@ export interface SchemaViolation extends Violation {
   actualSchema?: string;
 }
 
+/**
+ * A table pattern detected in a schema (entity, junction, audit, lookup,
+ * temporal table), with the tables that match it and a confidence score.
+ */
 export interface SchemaPattern {
   pattern: 'entity-table' | 'junction-table' | 'audit-table' | 'lookup-table' | 'temporal-table';
   tableNames: string[];
@@ -1788,6 +2026,12 @@ export interface SchemaPattern {
   description: string;
 }
 
+/**
+ * One place source code uses a database table: the table, file, enclosing
+ * function (by name and start coordinate), the kind of use, its position, the
+ * raw query and parameters, and which builder form produced it. Persisted to
+ * the schema_usage table and read by the schema and cross-domain rules.
+ */
 export interface SchemaUsage {
   tableName: string;
   filePath: string;
@@ -1814,6 +2058,11 @@ export interface SchemaUsage {
   origin?: 'query-builder' | 'collection-adapter' | 'warehouse';
 }
 
+/**
+ * What the code index records about one stored schema: ids and names, when it
+ * was indexed, table and relationship counts, the usages, patterns and findings
+ * found, and the last analysis time. Used by codeIndex/schema.ts.
+ */
 export interface SchemaIndexMetadata {
   schemaId: string;
   schemaName: string;
@@ -1827,17 +2076,16 @@ export interface SchemaIndexMetadata {
 }
 
 // Enhanced function metadata to include schema usage
-export interface SchemaAwareFunctionMetadata extends EnhancedFunctionMetadata {
-  schemaUsage?: SchemaUsage[];
-  affectedTables?: string[];
-  schemaPatterns?: string[];
-}
-
 // ═══════════════════════════════════════════════════════════════════════════
 // ═══════════════════════════════════════════════════════════════════════════
 // Spec 10 — Style Intelligence Analyzer Config
 // ═══════════════════════════════════════════════════════════════════════════
 
+/**
+ * Thresholds for the styles analyzer (Spec 10): color-drift distance, scale
+ * properties, z-index and mechanism limits, declaration-set similarity
+ * settings, the off-scale usage floor and properties excluded from value drift.
+ */
 export interface StylesAnalyzerConfig {
   /** CIEDE2000 ΔE00 threshold for color drift detection. Default 1.0. */
   colorDeltaE: number;
@@ -1939,25 +2187,6 @@ export interface HotspotEntry {
   busFactorRisk: boolean;
   /** Complexity value (raw, not percentile). */
   complexity: number;
-}
-
-/** Summary of trend changes between two full-audit runs of the same target. */
-export interface TrendSummary {
-  /** The target directory these trends are for. */
-  target: string;
-  /** Time range covered — [earliest run timestamp, latest run timestamp]. */
-  range: [string, string];
-  /** Run IDs used for comparison (ordered oldest→newest). */
-  comparedRunIds: string[];
-  /** Per-rule trend counts. */
-  rules: Record<string, {
-    /** Findings present in run N but absent in run N-1. */
-    newCount: number;
-    /** Findings absent in run N but present in run N-1. */
-    fixedCount: number;
-    /** fixedCount - newCount. Negative means net increase. */
-    net: number;
-  }>;
 }
 
 /** Config for diverging-clone detection (R5). */
@@ -2106,56 +2335,6 @@ export interface CrossDomainConfig {
   schemaLifecycle: SchemaLifecycleConfig;
   validatorBypass: ValidatorBypassConfig;
   coverage: CoverageConfig;
-}
-
-/** A row in the coverage_data table. */
-export interface CoverageEntry {
-  functionName: string;
-  filePath: string;
-  lineNumber: number;
-  /** Which coverage basis was used. */
-  basis: 'static-reach' | 'measured';
-  /** Whether this function is covered. */
-  covered: boolean;
-  /** For measured coverage: source file path (lcov .info or istanbul JSON). */
-  source?: string;
-  /** When this entry was imported (measured basis only). */
-  importedAt?: string;
-}
-
-/** Coverage report returned by coverage --by-risk (R4). */
-export interface CoverageReport {
-  totalFunctions: number;
-  coveredFunctions: number;
-  coverageRate: number;
-  byRiskDecile: Array<{
-    decile: number;
-    covered: number;
-    total: number;
-    rate: number;
-  }>;
-  untestedTopDecile: Array<{
-    functionName: string;
-    filePath: string;
-    riskScore: number;
-    basis: 'static-reach' | 'measured';
-  }>;
-  /** Whether imported coverage data is stale (older than last full sync). */
-  staleImport: boolean;
-}
-
-/** Validator set entry for config inspectability (R3). */
-export interface ValidatorEntry {
-  /** Function name or "file#name". */
-  name: string;
-  /** How this validator was discovered. */
-  basis: 'user-config' | 'provenance' | 'heuristic-match';
-  /** For provenance basis: the package that sourced it (e.g. "zod"). */
-  source?: string;
-  /** For heuristic-match basis: confidence is "downgraded". */
-  confidence?: 'high' | 'downgraded';
-  /** File path where this validator is defined. */
-  filePath?: string;
 }
 
 // Re-export whitelist types

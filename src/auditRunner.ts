@@ -2913,6 +2913,10 @@ function mergeLintUnderProject(
 
 // ── Zero-files diagnostic (extracted for testability) ───────────────────────
 
+/**
+ * A warning from `runZeroFilesDiagnostics` that an enabled analyzer produced no result
+ * (`no-result`) or ran but matched zero files (`zero-files`).
+ */
 export interface DiagnosticWarning {
   analyzerName: string;
   kind: 'no-result' | 'zero-files';

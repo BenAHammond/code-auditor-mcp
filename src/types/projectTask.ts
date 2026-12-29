@@ -3,6 +3,10 @@
  * Survives clearIndex (same DB file; clearIndex clears analysis-derived collections only).
  */
 
+/**
+ * Workflow state of a persistent project task. `completeProjectTask` moves a
+ * task to `done` only once its subtasks and dependencies are done.
+ */
 export type ProjectTaskStatus =
   | 'pending'
   | 'in_progress'
@@ -10,7 +14,13 @@ export type ProjectTaskStatus =
   | 'done'
   | 'cancelled';
 
+/** Priority level a project task may carry; used as a list filter. */
 export type ProjectTaskPriority = 'low' | 'medium' | 'high';
+/**
+ * How deleting a project task treats its subtasks: `reject` refuses when it
+ * has children, `detach` reparents them to top level, `cascade` deletes them
+ * too. Passed to `deleteProjectTask`.
+ */
 export type ProjectTaskDeleteMode = 'reject' | 'detach' | 'cascade';
 
 /** Who created or last logically "owns" the task row */
@@ -58,6 +68,11 @@ export type ProjectTask = Omit<ProjectTaskDocument, '$loki' | 'meta'> & {
   relatedSymbols: string[];
 };
 
+/**
+ * Fields accepted when creating a project task through `createProjectTask`;
+ * only the project path and title are required, and the rest fall back to
+ * defaults.
+ */
 export interface CreateProjectTaskInput {
   projectPath: string;
   title: string;
@@ -77,6 +92,11 @@ export interface CreateProjectTaskInput {
   fingerprint?: string | null;
 }
 
+/**
+ * One node of the task tree returned by `listProjectTasksTree`: the task, its
+ * depth and parent, and counts of its children, descendants and open
+ * descendants.
+ */
 export interface ListProjectTasksTreeNode {
   task: ProjectTask;
   depth: number;
@@ -86,12 +106,22 @@ export interface ListProjectTasksTreeNode {
   openDescendantCount: number;
 }
 
+/**
+ * Result of `completeProjectTask`: the task now marked done, plus the open
+ * dependency and subtask IDs checked (completion throws instead when either
+ * list is non-empty).
+ */
 export interface CompleteProjectTaskResult {
   task: ProjectTask;
   blockedByOpenDependencyTaskIds: string[];
   blockedByOpenSubtaskIds: string[];
 }
 
+/**
+ * Filters and limit for listing project tasks: status, source, priority,
+ * label, parent, blocking task, text query, and the overdue-only and
+ * actionable-only switches.
+ */
 export interface ListProjectTasksOptions {
   status?: ProjectTaskStatus;
   source?: ProjectTaskSource;
@@ -106,6 +136,10 @@ export interface ListProjectTasksOptions {
   limit?: number;
 }
 
+/**
+ * The project task fields an update may change; every field is optional and
+ * identity and timestamp fields are excluded.
+ */
 export type UpdateProjectTaskPatch = Partial<
   Pick<
     ProjectTaskDocument,

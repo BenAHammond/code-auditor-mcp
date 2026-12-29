@@ -328,6 +328,11 @@ function governingTsconfig(fromDir: string, root: string): { configDir: string; 
 
 // ── tsconfig alias reading ──────────────────────────────────────────────────
 
+/**
+ * The import-alias settings read from a project's tsconfig.json (`paths`,
+ * `baseUrl`). Import classification uses them to resolve alias specifiers to
+ * project files.
+ */
 export interface TsconfigAliases {
   /** Keys of `compilerOptions.paths` (e.g. `['@/*', '~/*']`). */
   pathPatterns: string[];
@@ -476,6 +481,11 @@ function readTsconfigAt(configPath: string, visited: Set<string>): TsconfigAlias
 
 // ── package.json entry-point reading ─────────────────────────────────────────
 
+/**
+ * The entry points a project's package.json declares, as absolute paths plus
+ * their sibling facade files. Used so published entry files are not reported
+ * as unreferenced modules.
+ */
 export interface PackageEntryPoints {
   /** Absolute paths of declared entry points plus their sibling facades. */
   entryPaths: string[];

@@ -29,6 +29,11 @@ import type { Resolution } from '../types.js';
  * severity (R2) at the gate, not by a flag on the rule.
  */
 
+/**
+ * One rule's canonical metadata in `RULE_REGISTRY`: its message, docs, thresholds,
+ * input sources, known-answer samples and whether it must name a resolution.
+ * Reports, coverage and the gate look rules up here by rule ID.
+ */
 export interface RuleRegistryEntry {
   /**
    * Spec 33 Item 14 — the input sources this rule consumes (legacy pipeline

@@ -6,6 +6,10 @@
 import type { SqliteDatabase } from '../sqlite/types.js';
 import { MetaStore } from './meta.js';
 
+/**
+ * One identifier inferred to be a database receiver, with the file it lives in and the
+ * reason. The set is persisted as a single meta record in the code index.
+ */
 export interface InferredReceiver {
   identifier: string;
   file: string;

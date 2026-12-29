@@ -7,31 +7,6 @@
  * Format reference: https://github.com/istanbuljs/istanbuljs
  */
 
-export interface IstanbulCoverage {
-  [filePath: string]: {
-    path: string;
-    statementMap: Record<string, {
-      start: { line: number; column: number };
-      end: { line: number; column: number };
-    }>;
-    fnMap: Record<string, {
-      name: string;
-      decl: { start: { line: number; column: number }; end: { line: number; column: number } };
-      loc: { start: { line: number; column: number }; end: { line: number; column: number } };
-      line?: number;
-    }>;
-    branchMap: Record<string, unknown>;
-    /** Statement hit counts: statementId → execution count */
-    s: Record<string, number>;
-    /** Function hit counts: functionId → execution count */
-    f: Record<string, number>;
-    /** Branch hit counts */
-    b: Record<string, number[]>;
-    /** Full path to the source file */
-    [key: string]: unknown;
-  };
-}
-
 interface ParsedFile {
   sourceFile: string;
   /** Set of covered line numbers (statement hit count > 0) */
@@ -46,6 +21,9 @@ interface ParsedFile {
 
 /**
  * Parse Istanbul JSON coverage data string.
+ *
+ * @param content - The coverage file's JSON text (a coverage map, or a report wrapping one).
+ * @returns One entry per source file in the coverage map; none when the JSON holds no map.
  */
 export function parseIstanbul(content: string): ParsedFile[] {
   const raw: unknown = JSON.parse(content);
@@ -152,6 +130,9 @@ function extractCoverageMap(raw: unknown): Record<string, unknown> | null {
 
 /**
  * Convert Istanbul parsed files to a file → covered lines map.
+ *
+ * @param files - The parsed per-file coverage.
+ * @returns Each file's path to the set of line numbers a test executed.
  */
 export function istanbulToLineCoverage(files: ParsedFile[]): Map<string, Set<number>> {
   const map = new Map<string, Set<number>>();

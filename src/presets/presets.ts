@@ -20,6 +20,10 @@
 import type { TableSourceEntry } from '../facts/schema.js';
 import { deepMerge } from '../config/analyzerConfigLayers.js';
 
+/**
+ * A named, stack-specific bundle of analyzer config that `--preset <id>` layers into the
+ * effective config.
+ */
 export interface Preset {
   /** Stable machine id, used in `--preset <id>` and `preset:<id>` sources. */
   id: string;

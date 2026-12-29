@@ -154,6 +154,11 @@ export interface ResolutionFacts {
 
 // ─── Evidence source ─────────────────────────────────────────────────────────
 
+/**
+ * One kind of evidence that can show a call site's receiver is a database
+ * handle. Given a call site and the resolution facts, it returns a verdict;
+ * the registry holds exactly one per evidence id.
+ */
 export interface EvidenceSource<S extends EvidenceSourceId> {
   readonly id: S;
   evaluate(site: CallSite, facts: ResolutionFacts): SourceVerdict<S>;
@@ -166,8 +171,16 @@ export type EvidenceSources = {
 
 // ─── Resolution implementation (nested seam) ─────────────────────────────────
 
+/**
+ * The verdict on a call's receiver root: it is a database handle, it is not
+ * one, or neither could be proven.
+ */
 export type RootDisposition = 'handle' | 'not-handle' | 'unproven';
 
+/**
+ * The result of classifying a call's receiver root: the root name, its
+ * disposition, the reason, and whether a `not-handle` verdict is conclusive.
+ */
 export interface ResolvedRoot {
   readonly root: string;
   readonly disposition: RootDisposition;
@@ -203,6 +216,11 @@ export interface PackageScopedProvenanceExtract {
   readonly bindings: ReadonlyMap<string, PackageBinding>;
 }
 
+/**
+ * The per-language seam (TypeScript, Go) that decides whether a call's
+ * receiver is a database handle, and extracts and re-derives a file's
+ * within-file provenance without the AST.
+ */
 export interface ResolutionImplementation {
   readonly format: Format;
   resolveRoot(site: CallSite, facts: ResolutionFacts): ResolvedRoot;

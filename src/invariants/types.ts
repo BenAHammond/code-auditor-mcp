@@ -2,7 +2,15 @@
  * Invariant rule type definitions for Spec 05
  */
 
+/**
+ * The severity an invariant rule may declare. Invariants always gate, so only
+ * the blocking levels are allowed.
+ */
 export type RuleSeverity = 'critical' | 'severe' | 'high';
+/**
+ * The seven kinds of invariant rule a project can declare in
+ * `.codeauditor.json`; each kind has its own rule interface below.
+ */
 export type RuleKind = 'import-ban' | 'call-constraint' | 'module-boundary' | 'naming' | 'ast-pattern' | 'style-mechanism' | 'no-raw-values';
 
 /** Base fields shared by all rule kinds */

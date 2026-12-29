@@ -124,6 +124,11 @@ export interface FileRecord {
   mtimeMs: number;
 }
 
+/**
+ * Persisted state of the incremental `next-file` loop: each file's hash and
+ * mtime plus the cached findings split into file-local, corpus and schema
+ * buckets. Stored in the index meta table and refreshed on every warm call.
+ */
 export interface NextFileSnapshot {
   version: number;
   projectRoot: string;
@@ -133,14 +138,28 @@ export interface NextFileSnapshot {
   schemaFindings: Violation[];
 }
 
+/**
+ * Sorted changed, added and deleted file paths between a snapshot's file set
+ * and the current one. Returned by `diffFiles`.
+ */
 export interface FileDiff {
   changed: string[];
   added: string[];
   deleted: string[];
 }
 
+/**
+ * Why `assertNoStaleFiles` refuses a cached snapshot: content changed while
+ * the mtime stayed the same, or a file left the discovered set but still
+ * exists on disk.
+ */
 export type StalenessReason = 'mtime-preserved-content-change' | 'missing-on-disk';
 
+/**
+ * One file that makes the cached `next-file` snapshot unsafe to reuse, with
+ * the reason. Returned by `assertNoStaleFiles`; any such entry is a hard
+ * error.
+ */
 export interface StalenessViolation {
   file: string;
   reason: StalenessReason;
@@ -256,6 +275,11 @@ export interface AnalyzerResultLike {
   violations: Violation[];
 }
 
+/**
+ * Audit findings partitioned by cacheability: file-local findings keyed by
+ * relative path, corpus (DB-backed) findings and schema findings. Returned by
+ * `splitFindings`.
+ */
 export interface SplitResult {
   visitorFindings: Record<string, Violation[]>;
   corpusFindings: Violation[];
@@ -298,6 +322,10 @@ export function splitFindings(
   return { visitorFindings, corpusFindings, schemaFindings };
 }
 
+/**
+ * Input to `mergeFindings`: cached and freshly audited findings for each
+ * bucket plus the changed, added and deleted file lists of the warm call.
+ */
 export interface MergeInput {
   cachedVisitor: Record<string, Violation[]>;
   freshVisitor: Record<string, Violation[]>;
@@ -311,6 +339,10 @@ export interface MergeInput {
   deleted: string[];
 }
 
+/**
+ * Result of `mergeFindings`: the merged file-local, corpus and schema findings
+ * and their flattened union.
+ */
 export interface MergeOutput {
   visitorFindings: Record<string, Violation[]>;
   corpusFindings: Violation[];
@@ -357,6 +389,10 @@ export function mergeFindings(input: MergeInput): MergeOutput {
   return { visitorFindings, corpusFindings, schemaFindings, all };
 }
 
+/**
+ * Result of `runNextFile`: the refreshed snapshot, the merged violations,
+ * whether this was a cold seed, and the summary.
+ */
 export interface RunNextFileResult {
   snapshot: NextFileSnapshot;
   violations: Violation[];
@@ -364,6 +400,10 @@ export interface RunNextFileResult {
   summary: NextFileSummary;
 }
 
+/**
+ * Severity counts, per-category counts and top issue types computed from the
+ * merged `next-file` violation set.
+ */
 export interface NextFileSummary {
   totalViolations: number;
   criticalIssues: number;

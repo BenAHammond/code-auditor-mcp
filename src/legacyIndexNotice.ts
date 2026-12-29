@@ -70,6 +70,10 @@ function formatMessage(legacyPaths: string[]): string {
  *  spams — the persisted marker handles cross-process repetition. */
 const notifiedThisProcess = new Set<string>();
 
+/**
+ * Test overrides for the legacy-index notice: config dir, the message sink, and whether
+ * stderr is interactive.
+ */
 export interface LegacyIndexNoticeOptions {
   /** Override the user config dir (tests). */
   configDir?: string;

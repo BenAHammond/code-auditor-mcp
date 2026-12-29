@@ -19,6 +19,11 @@ import { MIGRATED_RULES } from './rules/registry.js';
 import type { AuditResult } from '../types.js';
 import type { Disposition } from './types.js';
 
+/**
+ * One candidate site in the candidates artifact: file, position, the matcher's
+ * disposition, and the source line text so the site can be reviewed without
+ * file access.
+ */
 export interface CandidatesArtifactSite {
   file: string;
   span: { line: number; column?: number };
@@ -28,6 +33,10 @@ export interface CandidatesArtifactSite {
   source: string;
 }
 
+/**
+ * One rule's entry in the candidates artifact: its disposition vocabulary and
+ * the candidate sites it emitted.
+ */
 export interface CandidatesArtifactRule {
   ruleId: string;
   /** The rule's disposition vocabulary, copied from the rule's own
@@ -36,6 +45,11 @@ export interface CandidatesArtifactRule {
   sites: CandidatesArtifactSite[];
 }
 
+/**
+ * The JSON file `--emit-candidates` writes for sampled audits: the candidate
+ * sites the deterministic matchers emitted, grouped by rule. Built by
+ * `buildCandidatesArtifact`.
+ */
 export interface CandidatesArtifact {
   schemaVersion: 1;
   generatedAt: string;

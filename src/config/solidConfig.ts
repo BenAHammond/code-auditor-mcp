@@ -3,6 +3,10 @@
  * unset (src/phase/rules/solid.ts reads them through the effective config).
  */
 
+/**
+ * The `solid` namespace of analyzer config: size, parameter and complexity limits plus
+ * toggles for the interface-size and Liskov checks.
+ */
 export interface SOLIDAnalyzerConfig {
   maxMethodsPerClass?: number;
   maxLinesPerMethod?: number;

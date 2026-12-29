@@ -9,6 +9,10 @@ import { resolvePathProfile } from '../config/pathProfiles.js';
 import { promises as fs } from 'fs';
 import { makeVisitorStatus } from '../pipeline.js';
 
+/**
+ * Options passed to a `UniversalAnalyzer`: an optional progress callback plus analyzer-
+ * specific settings.
+ */
 export interface UniversalAnalyzerOptions {
   progressCallback?: (progress: number) => void;
   [key: string]: any;

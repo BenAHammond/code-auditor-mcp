@@ -20,6 +20,11 @@ export type DaemonStatus =
 /** Seed phases, in completion order. `retryAfterMs` prices each on its own rate. */
 export type DaemonSeedPhase = 'files' | 'reducers' | 'derived' | 'finalize';
 
+/**
+ * How far the daemon's initial index seed has got: files indexed out of the
+ * total, and the current seed phase with progress inside it. Reported in the
+ * daemon status so callers can watch it advance.
+ */
 export interface DaemonProgress {
   filesIndexed: number;
   filesTotal: number;
@@ -59,6 +64,11 @@ export interface DaemonDiagnostic extends Violation {
   stale?: boolean;
 }
 
+/**
+ * Reply to a daemon `diagnostics` request: the daemon status, the diagnostics
+ * for the requested files, and the files skipped because they changed on disk
+ * since they were indexed.
+ */
 export interface DaemonDiagnosticsResult {
   status: DaemonStatus;
   diagnostics: DaemonDiagnostic[];
@@ -66,6 +76,11 @@ export interface DaemonDiagnosticsResult {
   staleFiles: string[];
 }
 
+/**
+ * Reply to a daemon `findings` request: the daemon status, the current
+ * violations, and the files whose findings are withheld because they changed
+ * on disk since they were indexed.
+ */
 export interface DaemonFindingsResult {
   status: DaemonStatus;
   violations: Violation[];
@@ -76,6 +91,10 @@ export interface DaemonFindingsResult {
 /** Wire protocol for the Unix socket face (Face B). Newline-delimited JSON. */
 export type SocketMethod = 'status' | 'diagnostics' | 'findings' | 'shutdown';
 
+/**
+ * One request on the daemon's Unix socket (newline-delimited JSON): a
+ * caller-chosen id, the method to call, and its params.
+ */
 export interface SocketRequest {
   id: number;
   method: SocketMethod;
@@ -85,6 +104,10 @@ export interface SocketRequest {
   };
 }
 
+/**
+ * The daemon's reply to a `SocketRequest`, matched by `id`: `ok` with a
+ * `result`, or an `error` message.
+ */
 export interface SocketResponse {
   id: number;
   ok: boolean;

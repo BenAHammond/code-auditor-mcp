@@ -46,12 +46,26 @@ export { extractMemberExpressionProperty } from '../memberProperty.js';
 import type { R3Site } from './sqlArgumentCredit.js';
 export { creditSqlArgumentRoot, type R3Site } from './sqlArgumentCredit.js';
 
+/**
+ * How the schema analyzer finds database code: `provenance` uses import and
+ * declaration provenance, `names` uses the legacy name-based detection, and
+ * `hybrid` uses provenance with the name-based fallback.
+ */
 export type DetectionMode = 'hybrid' | 'provenance' | 'names';
 
+/**
+ * The schema analyzer's detection settings; currently only the
+ * `DetectionMode`.
+ */
 export interface DetectionConfig {
   mode: DetectionMode;
 }
 
+/**
+ * Per-file provenance facts for the schema and data-access analyzers: which
+ * identifiers come from database or validator packages, the receivers of
+ * DB-shaped calls, and the active detection mode.
+ */
 export interface ProvenanceContext {
   /** All DB-provenanced identifiers in the current file */
   dbProvenanced: Map<string, ProvenanceEvidence>;
@@ -70,6 +84,11 @@ export interface ProvenanceContext {
   dbActivity: Set<string>;
 }
 
+/**
+ * Identifiers that `inferReceivers` concluded are database receivers by
+ * following assignments from already-provenanced names, with the reason for
+ * each.
+ */
 export interface InferredReceiverSet {
   identifiers: string[];
   evidence: Array<{ identifier: string; reason: string }>;
@@ -200,6 +219,10 @@ export function getMemberExpressionReceiver(
   return object ? resolveReceiverText(object, adapter, sourceCode, null) : null;
 }
 
+/**
+ * Options for building a file's `ProvenanceContext`: the detection mode,
+ * cross-file provenance seeds, and known DB binding and wrapper names.
+ */
 export interface BuildProvenanceContextOptions {
   mode: DetectionMode;
   /**

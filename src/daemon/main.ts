@@ -91,6 +91,10 @@ async function daemonMs(arg: number | undefined, envName: string, fromConfig: ()
   return positiveMs(arg) ?? positiveMs(Number(process.env[envName])) ?? positiveMs(configured) ?? fallback;
 }
 
+/**
+ * Settings for running the daemon process: project, timeouts, whether to retry after a
+ * recorded stall, foreground logging and whether to also serve LSP over stdio.
+ */
 export interface DaemonRunOptions {
   projectRoot: string;
   configName?: string;

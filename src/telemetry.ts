@@ -96,6 +96,11 @@ export function languageHint(filePath: string): string {
 
 // ── Assembly ─────────────────────────────────────────────────────────────────
 
+/**
+ * The fields `buildTelemetryPayload` needs to describe one dismissal: install
+ * id, tool version, rule, severity, the written reason, the finding signature
+ * and the language.
+ */
 export interface TelemetryPayloadInput {
   install_id: string;
   toolVersion: string;
@@ -151,6 +156,10 @@ export function formatTelemetryPreview(payload: TelemetryPayload): string {
 
 // ── Config (opt-in) ──────────────────────────────────────────────────────────
 
+/**
+ * The resolved telemetry settings: whether the user opted in, and the endpoint
+ * to send to (empty means nothing is sent).
+ */
 export interface TelemetryConfig {
   enabled: boolean;
   /** Endpoint URL. Empty/absent → telemetry is a no-op (nothing to send to). */
@@ -210,6 +219,10 @@ export function resolveTelemetryConfig(
 
 // ── Send (best-effort, offline-safe) ─────────────────────────────────────────
 
+/**
+ * What `sendTelemetry` returns: whether the payload was sent, and an error
+ * message when it was not. Sending never throws.
+ */
 export interface TelemetrySendResult {
   sent: boolean;
   error?: string;

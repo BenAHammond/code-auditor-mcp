@@ -6,6 +6,10 @@
 import { spawn } from 'node:child_process';
 import { resolveJobRunnerEntrypoint } from './mcpAuditJobs.js';
 
+/**
+ * What a detached audit job's child process is started with: the job ID, its serialized
+ * arguments and defaults, and the log file descriptor for its stderr.
+ */
 export interface DetachedAuditLaunch {
   jobId: string;
   /** JSON of the job's audit arguments. */

@@ -45,6 +45,10 @@ import type { Severity, Violation } from '../types.js';
 /** Server→client notification carrying the daemon's observable state (R6). */
 const STATUS_NOTIFICATION = '$/code-auditor/status';
 
+/**
+ * Settings for the daemon's LSP face: the shared daemon core it serves and whether to log
+ * lifecycle lines to stderr.
+ */
 export interface LspFaceOptions {
   core: DaemonCore;
   /** Log lifecycle lines to stderr (foreground) instead of running silent. */

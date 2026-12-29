@@ -55,6 +55,11 @@ export interface NormalizedDeclaration {
   sourceClass?: string;
 }
 
+/**
+ * A design token defined in a stylesheet (a CSS custom property or a Tailwind
+ * theme value), with its value, defining file and usage counts. Produced by
+ * the CSS token extractors and read by the style analyzers.
+ */
 export interface StyleToken {
   name: string;
   value: string;
@@ -69,6 +74,11 @@ export interface StyleToken {
   bypassCount?: number;
 }
 
+/**
+ * One place a CSS class name is used in markup (`className` in JSX or `class`
+ * in HTML/Vue), with whether its value was too dynamic to resolve. Produced by
+ * the class-usage extractor.
+ */
 export interface StyleClassUsage {
   className: string;
   filePath: string;
@@ -79,6 +89,11 @@ export interface StyleClassUsage {
   unresolvable: boolean;
 }
 
+/**
+ * A style value parsed into a comparable form: a color, a length, or a literal
+ * kept as text. Lets the style analyzers compare raw values across
+ * stylesheets.
+ */
 export type NormalizedValue = NormalizedColor | NormalizedLength | NormalizedLiteral;
 
 /**
@@ -261,6 +276,11 @@ export interface UnreadStyleSource {
  * at-rule — see that function's doc.
  */
 
+/**
+ * A CSS class name that a stylesheet (or CSS-in-JS block) defines, with the
+ * file that defines it. Used to tell which class names in markup have a
+ * definition.
+ */
 export interface DefinedClassRef {
   className: string;
   filePath: string;

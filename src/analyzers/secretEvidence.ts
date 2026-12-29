@@ -19,6 +19,11 @@
  * merely because nothing excluded it.
  */
 
+/**
+ * Why `classifySecret` judged a value to be a secret: it matches a known credential
+ * format (named by `format`), or it sits in a credential-named context. The secrets rules
+ * carry it into the finding.
+ */
 export type SecretEvidence =
   | { readonly kind: 'credential-format'; readonly format: string }
   | { readonly kind: 'credential-context' };

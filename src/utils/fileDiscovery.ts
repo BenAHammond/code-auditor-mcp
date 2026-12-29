@@ -260,6 +260,10 @@ export function getLanguageFromPath(filePath: string): string {
   return adapter.getLanguageId?.(filePath) ?? adapter.name;
 }
 
+/**
+ * Options for walking the project to find source files: extensions, excluded dirs,
+ * include and exclude path globs, symlinks and a callback for skipped extensions.
+ */
 export interface FileDiscoveryOptions {
   extensions?: string[];
   excludeDirs?: string[];

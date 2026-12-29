@@ -7,6 +7,10 @@
 import { execFileSync } from 'node:child_process';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+/**
+ * How to run one git command: working directory, stdin text, timeout and the stdout size
+ * limit.
+ */
 export interface GitOptions {
   /** Directory git runs in. */
   cwd: string;

@@ -143,6 +143,11 @@ export type ForwardingCall = {
 };
 
 
+/**
+ * Everything about one file that DB-handle provenance needs, extracted once from its AST
+ * (import seeds, bindings and related tables) so later receiver classification and
+ * folding can run with no AST.
+ */
 export interface FileScopedProvenanceExtract {
   /** `extractDBProvenancedImports` — the DB-package import seeds. */
   readonly seeds: ReadonlyMap<string, ProvenanceEvidence>;

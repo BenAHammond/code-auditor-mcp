@@ -26,6 +26,10 @@ import { extractSymbol } from './symbols.js';
 import { canonicalRuleId } from './ruleAliases.js';
 import { pushTo } from './core/collections.js';
 
+/**
+ * The fields a finding's stable fingerprint is computed from (analyzer, rule, file and
+ * symbol). Baselines and dismissals match findings by that fingerprint.
+ */
 export interface FingerprintInput {
   analyzer: string;
   rule: string;

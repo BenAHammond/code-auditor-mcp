@@ -263,6 +263,11 @@ export type FoldOptions = {
   declaredTypePackages: ReadonlySet<string> | undefined;
 };
 
+/**
+ * What folding one file's receiver environment produces in a language's receiver model:
+ * the DB-provenanced names, bindings and package and type environments that receiver
+ * classification reads.
+ */
 export type FoldResult = {
   /** The language whose receiver model folded this result. */
   language: ReceiverModel['language'];

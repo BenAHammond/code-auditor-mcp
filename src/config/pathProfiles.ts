@@ -13,6 +13,10 @@
 import path from 'path';
 import { matchesAnyGlob } from '../utils/globMatch.js';
 
+/**
+ * A user-declared path profile from config: glob patterns plus the analyzer config
+ * overrides applied to files they match.
+ */
 export interface PathProfile {
   /** Unique name for this profile. */
   name: string;
@@ -24,6 +28,10 @@ export interface PathProfile {
   builtin?: boolean;
 }
 
+/**
+ * The merged result of every path profile matching one file: its analyzer overrides and
+ * whether the file is excluded from the gate or from analysis.
+ */
 export interface ResolvedProfile {
   /** Merged overrides (excluding gate-exclusion). */
   overrides: Record<string, unknown>;

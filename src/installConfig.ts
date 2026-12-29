@@ -59,6 +59,10 @@ export function resolveTelemetryEndpoint(input?: string): string {
 const INSTALL_ID_FILENAME = 'install-id';
 const TELEMETRY_FILENAME = 'telemetry.json';
 
+/**
+ * The user's stored dismissal-telemetry choice: whether it is enabled and the endpoint
+ * reports go to.
+ */
 export interface TelemetryOptIn {
   enabled: boolean;
   endpoint: string;

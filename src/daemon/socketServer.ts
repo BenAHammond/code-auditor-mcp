@@ -16,6 +16,10 @@ import path from 'node:path';
 import type { DaemonCore } from './core.js';
 import type { SocketRequest, SocketResponse } from './types.js';
 
+/**
+ * Settings for the daemon's socket face: the shared daemon core and the socket path it
+ * listens on.
+ */
 export interface SocketFaceOptions {
   core: DaemonCore;
   socketPath: string;

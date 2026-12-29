@@ -23,8 +23,15 @@ import {
   type LedgerRunStatus,
 } from '../ledger.js';
 
+/**
+ * Lifecycle state of a background audit job started through `audit.start`.
+ */
 export type AuditJobStatus = 'queued' | 'running' | 'completed' | 'failed';
 
+/**
+ * Progress reported by a running background audit job: the current phase, a
+ * message, and a current/total count.
+ */
 export interface AuditJobProgress {
   phase?: string;
   message?: string;
@@ -32,6 +39,10 @@ export interface AuditJobProgress {
   total?: number;
 }
 
+/**
+ * The tracked state of one background audit job: its id, status, project path,
+ * timestamps, progress, and the stored result id or error once it ends.
+ */
 export interface AuditJobRecord {
   jobId: string;
   status: AuditJobStatus;

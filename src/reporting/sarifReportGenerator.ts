@@ -120,6 +120,10 @@ function normalizeAnalyzerName(name: string): string {
 
 // ── SARIF generation ────────────────────────────────────────────────────────
 
+/**
+ * Options for the SARIF report: the root that artifact URIs are made relative to and the
+ * repository and commit for version-control provenance.
+ */
 export interface SARIFReportConfig {
   /** Base path for making artifact URIs relative (default: process.cwd()) */
   rootDir?: string;

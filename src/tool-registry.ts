@@ -10,6 +10,11 @@
  * to CLI subcommand wiring so tool surfaces are never written twice.
  */
 
+/**
+ * One parameter of an MCP tool action: its name, JSON type, whether it is
+ * required, description, default and allowed values. Used to build the tool's
+ * input schema and to list valid actions in errors.
+ */
 export interface ToolParameter {
   name: string;
   type: 'string' | 'number' | 'boolean' | 'object' | 'array';
@@ -19,6 +24,11 @@ export interface ToolParameter {
   enum?: string[];
 }
 
+/**
+ * One action of a registered MCP tool: its name, description, parameters and
+ * the async handler that dispatch calls with the request arguments and an
+ * optional abort signal.
+ */
 export interface ActionDefinition {
   name: string;
   description: string;
@@ -29,12 +39,21 @@ export interface ActionDefinition {
   ) => Promise<unknown>;
 }
 
+/**
+ * An MCP tool as registered with `ToolRegistry`: its unique name, description
+ * and the actions it dispatches to.
+ */
 export interface ToolDefinition {
   name: string;
   description: string;
   actions: ActionDefinition[];
 }
 
+/**
+ * Error result returned by `ToolRegistry` dispatch for an unknown tool or
+ * action, listing the valid actions and their parameters so the caller can
+ * correct the call.
+ */
 export interface StructuredError {
   success: false;
   error: string;
@@ -45,6 +64,10 @@ export interface StructuredError {
   }>;
 }
 
+/**
+ * MCP tool schema generated from a `ToolDefinition` by `getMCPToolSchemas`,
+ * for answering the list-tools request.
+ */
 export interface MCPToolSchema {
   name: string;
   description: string;

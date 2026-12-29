@@ -5,6 +5,9 @@
 
 import { AuditResult, Violation, SEVERITY_RANK } from '../types.js';
 
+/**
+ * Options for the HTML report: color theme, whether to include charts and extra CSS.
+ */
 export interface HTMLReportConfig {
   theme?: 'light' | 'dark';
   includeCharts?: boolean;

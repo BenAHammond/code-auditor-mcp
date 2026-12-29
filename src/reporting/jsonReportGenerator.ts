@@ -7,6 +7,10 @@ import { AuditResult } from '../types.js';
 import { getFilesProcessed, getFactsConsumed, isReducerStatus } from '../pipeline.js';
 import { fingerprint, buildFingerprintInput } from '../fingerprint.js';
 
+/**
+ * Options for the JSON report: pretty-printing, whether to include metadata and
+ * recommendations, and extra fields to merge in.
+ */
 export interface JSONReportConfig {
   pretty?: boolean;
   includeMetadata?: boolean;

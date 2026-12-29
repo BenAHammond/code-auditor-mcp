@@ -24,6 +24,10 @@ function severityRank(severity: Severity): number {
   return rank;
 }
 
+/**
+ * One file in the fix-next ranking from `rankFilesByPriority`: its highest severity,
+ * finding count and findings.
+ */
 export interface RankedFile {
   file: string;
   /** Highest severity present on the file (critical < severe < high). */

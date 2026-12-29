@@ -45,6 +45,10 @@ import { dataDirEnv, getFallbackCacheRoot, getPinnedCliRoot } from './dataPaths.
 /** A project index untouched this long is considered abandoned and GC-eligible. */
 export const PROJECT_CACHE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
+/**
+ * Inputs to `gcStaleCacheDirs`: which cache roots to prune, the staleness age for project
+ * dirs, and a clock override for tests.
+ */
 export interface CacheGcOptions {
   /** Parent of the pinned-CLI copies (`<cliRoot>/<version>`). Omit to skip. */
   cliRoot?: string;
@@ -56,6 +60,10 @@ export interface CacheGcOptions {
   now?: number;
 }
 
+/**
+ * What `gcStaleCacheDirs` deleted: the superseded pinned-CLI version dirs and the stale
+ * project cache dirs.
+ */
 export interface CacheGcResult {
   /** Names of superseded `cli/<version>` dirs removed. */
   removedCliVersions: string[];

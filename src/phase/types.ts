@@ -24,17 +24,6 @@
  * `Serializable`'s `{ readonly [k: string]: Serializable }` arm.
  */
 
-/**
- * The single namespace of fact kinds. Adding a kind here without a producer in
- * {@link PRODUCERS} (producers.ts) fails compilation at the residue check.
- *
- * Each shape is a serializable value (§4): plain data, no functions, no class
- * instances, no handles, no `Date`. Where the processor migration (§3.2) pins
- * a shape more precisely than this initial declaration, it narrows the type —
- * the serializability assertion is the guardrail that keeps any such narrowing
- * honest.
- */
-
 import type { WireSchemaFact } from '../facts/wireSchema.js';
 import type { DeclarationDocFact, ExportedValueFact, FileHeaderFact } from '../facts/documentation.js';
 import type { FileSymbols } from '../facts/symbols.js';
@@ -46,6 +35,20 @@ import type { Dialect, GoSqlWrapperFact, LuaSqlCallFact, DynamicSqlFact, QuerySi
 import type { SchemaUsageCandidatesFact, SchemaUsageFact } from '../facts/schema.js';
 import type { VendorSurfaces } from '../languages/dataAccess/vendorSets.js';
 
+/**
+ * Maps every fact kind to the serializable shape its producer emits; a rule's
+ * `needs.facts` names keys of this map and receives these shapes in
+ * `ctx.facts`. `ast` is reserved as `never` so no tree can reach a rule.
+ *
+ * The single namespace of fact kinds. Adding a kind here without a producer in
+ * {@link PRODUCERS} (producers.ts) fails compilation at the residue check.
+ *
+ * Each shape is a serializable value (§4): plain data, no functions, no class
+ * instances, no handles, no `Date`. Where the processor migration (§3.2) pins
+ * a shape more precisely than this initial declaration, it narrows the type —
+ * the serializability assertion is the guardrail that keeps any such narrowing
+ * honest.
+ */
 export interface FactShapes {
   /** Reserved: an AST is not a fact and cannot be declared. */
   ast: never;
@@ -341,7 +344,6 @@ export type ColorValuesFact = {
  * `type` is the call's kind label (`db.query` / `db.execute` / …), not a SQL
  * verb — the write/read verb is derived at analysis time from `queryText`.
  */
-
 export type ResolvedQuery = {
   type: string;
   method: string | null;
@@ -655,6 +657,10 @@ export type ConditionalAssertionFact = import('../facts/assertions.js').Conditio
 /** An `if (x === A) return B` with non-trivial literals (see `phase/fixtureSpecialCases.ts`). */
 export type SpecialCaseFact = import('../facts/shortcuts.js').SpecialCase & { file: string };
 
+/**
+ * One special case's literals found together on a line of a same-stem fixture
+ * file, as produced by `fixtureMatches` for the `fixture-matches` fact.
+ */
 export type FixtureMatchFact = import('./fixtureSpecialCases.js').FixtureMatch;
 
 /** A catch that drops the error and returns a default around I/O (see `phase/droppedErrors.ts`). */
@@ -785,6 +791,12 @@ export type TestSupportModule = {
   ownNames: string[];
 };
 
+/**
+ * The project's test functions read as walk roots for reach from tests, with
+ * the test globs and files read and the package re-exports of imported test-
+ * support modules. Shape of the `test-functions` and `test-reach` facts;
+ * nothing in it is reported.
+ */
 export type TestFunctionsFact = {
   testGlobs: string[];
   files: string[];
@@ -856,17 +868,9 @@ export type ThresholdKey = string;
 /** The resolved threshold values a rule reads at analysis time. */
 export type ThresholdValues = Readonly<Record<string, unknown>>;
 
-/** A single valid/invalid sample (re-exported shape; defined in ruleRegistry). */
-export type RuleSample = {
-  code: string;
-  nearMiss?: boolean;
-  resolution?: import('../types.js').Resolution;
-};
-
-export type RuleSamples = {
-  valid: RuleSample[];
-  invalid: RuleSample[];
-};
+/** A rule's inline samples: one shape, defined where the rule registry declares them. */
+import type { RuleSample, RuleSamples } from '../analyzers/ruleRegistry.js';
+export type { RuleSample, RuleSamples };
 
 /**
  * One member of a rule's disposition vocabulary — the set of labels the rule can
@@ -1062,6 +1066,10 @@ export interface RuleDefinition<N extends Needs> {
 
 // ── Processors (Spec 68 §3) ────────────────────────────────────────────────
 
+/**
+ * Identifier of a file or corpus processor, as carried on processors and named
+ * in oracle shortfall reports.
+ */
 export type ProcessorId = string;
 
 /** A parsed file handed to a per-file processor — the only place an AST lives. */
@@ -1138,6 +1146,11 @@ import type { ReactComponentScan } from '../facts/react.js';
 
 import type { UtilityClassResolution, StyleDeclarationsFile, DefinedClassesFact, UnreadStyleSourceFact } from '../facts/styles.js';
 
+/**
+ * A `ParsedFile` that has a parse tree and the language adapter that produced
+ * it, i.e. one of a grammar-backed format rather than text-only `sql` or
+ * `markup`. Handed to per-file extractors that walk the AST.
+ */
 export type AstFile = ParsedFile & { readonly ast: AST; readonly adapter: LanguageAdapter };
 
 /** The fragment a per-file processor returns for one file. The fragment is the

@@ -87,6 +87,10 @@ const AGENTS: AgentInfo[] = [
   },
 ];
 
+/**
+ * Options for installing the code-auditor skill into an agent: which agent, user or
+ * project scope, whether to wire hooks, or just list support.
+ */
 export interface InstallOptions {
   agent: string;        // claude | cursor | codex | gemini | agents | all
   scope: 'user' | 'project';
@@ -94,6 +98,10 @@ export interface InstallOptions {
   list: boolean;        // print support matrix and exit
 }
 
+/**
+ * The outcome of installing into one agent: where the skill went, whether it installed
+ * and wired hooks, or why it was skipped.
+ */
 export interface InstallResult {
   agent: string;
   displayName: string;

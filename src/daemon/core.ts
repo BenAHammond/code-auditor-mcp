@@ -74,6 +74,10 @@ interface SeedProgress {
   orphanTotal: number;
 }
 
+/**
+ * Settings for constructing the daemon core: the project, idle and seed timeouts, and
+ * callbacks fired on state and findings changes.
+ */
 export interface DaemonCoreOptions {
   projectRoot: string;
   configName?: string;

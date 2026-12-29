@@ -16,6 +16,10 @@ import type { Violation } from './types.js';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
+/**
+ * One finding recorded in a baseline snapshot: its fingerprint plus the file
+ * it was in. Used to label a run's findings as known or new.
+ */
 export interface BaselineEntry {
   /** SHA-256 fingerprint of [analyzer, rule, file, symbol]. */
   fingerprint: string;
@@ -23,6 +27,10 @@ export interface BaselineEntry {
   file: string;
 }
 
+/**
+ * Summary stats stored with a baseline snapshot: tool version, finding counts
+ * per analyzer and corpus size at the time it was taken.
+ */
 export interface BaselineMetadata {
   /** Tool version from package.json at snapshot time. */
   toolVersion: string;
@@ -37,6 +45,11 @@ export interface BaselineMetadata {
   };
 }
 
+/**
+ * The on-disk shape of `.codeauditor.baseline.json`: the advisory findings
+ * that existed when the snapshot was taken. It only labels findings known or
+ * new in reports and never exempts them from the gate.
+ */
 export interface Baseline {
   /**
    * Schema version for forward-compatibility. Bumped 3 → 4 in 5.0.0 (Spec 68
@@ -52,6 +65,10 @@ export interface Baseline {
   metadata: BaselineMetadata;
 }
 
+/**
+ * The result of comparing a run's findings to a baseline: new findings, known
+ * findings, and baseline entries that no longer match anything (fixed).
+ */
 export interface ClassifiedFindings {
   /** Findings whose fingerprints are absent from the baseline. */
   new: Violation[];
@@ -74,6 +91,11 @@ const STALE_NOTIFIED_DIR = 'baseline-migrated';
  *  per project hash per process; the persisted marker handles cross-process. */
 const notifiedThisProcess = new Set<string>();
 
+/**
+ * Optional overrides for loading a baseline, used by tests: the user config
+ * directory that holds the stale-baseline notice marker, and where that notice
+ * is printed.
+ */
 export interface BaselineLoadOptions {
   /** Override the user config dir (tests). */
   configDir?: string;

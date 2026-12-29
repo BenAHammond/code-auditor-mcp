@@ -7,6 +7,9 @@
  * Format reference: https://ltp.sourceforge.net/coverage/lcov/geninfo.1.php
  */
 
+/**
+ * One `SF:` record of an LCOV report: a source file's line, function and summary counts.
+ */
 export interface LcovEntry {
   /** Source file path (SF:) */
   sourceFile: string;
@@ -25,6 +28,9 @@ export interface LcovEntry {
 /**
  * Parse an LCOV .info file string into structured entries.
  * One entry per `end_of_record` delimited record.
+ *
+ * @param content - The .info file's text.
+ * @returns The records, in file order.
  */
 export function parseLcov(content: string): LcovEntry[] {
   const entries: LcovEntry[] = [];
@@ -124,6 +130,9 @@ export function parseLcov(content: string): LcovEntry[] {
 /**
  * Convert LCOV entries to a flat coverage map:
  * sourceFile → Set of covered line numbers.
+ *
+ * @param entries - The parsed LCOV records.
+ * @returns Each source file to the line numbers with a non-zero hit count.
  */
 export function lcovToLineCoverage(entries: LcovEntry[]): Map<string, Set<number>> {
   const map = new Map<string, Set<number>>();

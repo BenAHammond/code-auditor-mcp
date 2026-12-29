@@ -35,6 +35,10 @@ function autoClass(prefix: string): string {
   return `${prefix}-auto`;
 }
 
+/**
+ * The outcome of initializing the Tailwind probe: whether it worked, where Tailwind was
+ * loaded from or the error, and whether the package was found.
+ */
 export interface ProbeInitResult {
   /** Whether initialization succeeded. */
   ok: boolean;

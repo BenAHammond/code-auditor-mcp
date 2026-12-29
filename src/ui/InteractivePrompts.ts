@@ -6,6 +6,10 @@
 import inquirer from 'inquirer';
 import chalk from 'chalk';
 
+/**
+ * One entry in the interactive AI-tool picker: the display name, the tool value returned
+ * and its checked or disabled state.
+ */
 export interface ToolChoice {
   name: string;
   value: string;

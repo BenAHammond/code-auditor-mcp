@@ -5,6 +5,10 @@
 
 import { DEFAULT_SERVER_URL } from '../constants.js';
 
+/**
+ * What a tool config generator produces: the main config file's name and content, any
+ * extra files, and setup instructions to show the user.
+ */
 export interface ConfigOutput {
   filename: string;
   content: string;
@@ -12,6 +16,9 @@ export interface ConfigOutput {
   instructions: string;
 }
 
+/**
+ * An extra file a config generator writes alongside the main config file.
+ */
 export interface AdditionalFile {
   filename: string;
   content: string;

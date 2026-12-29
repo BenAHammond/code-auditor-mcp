@@ -13,6 +13,11 @@ import type { AST, LanguageAdapter } from '../types.js';
 // Extracted table reference: what an ORM call reads or writes, and where
 // ---------------------------------------------------------------------------
 
+/**
+ * One reference to a database table found in ORM code (a query, insert,
+ * update, etc.), with its location and the flags that say when it counts.
+ * Produced by `OrmAdapter` implementations for the schema analyzer.
+ */
 export interface OrmTableReference {
   table: string;
   /** The chain's receiver root is a transaction handle the enclosing function was handed. */
@@ -36,6 +41,11 @@ export interface OrmTableReference {
 // ORM Adapter interface
 // ---------------------------------------------------------------------------
 
+/**
+ * The plug-in interface for one ORM (e.g. Drizzle, Prisma): which files it
+ * handles and how it pulls table references and schema facts out of them for
+ * the schema analyzer.
+ */
 export interface OrmAdapter {
   /** Unique name for this adapter (e.g. "drizzle", "prisma") */
   readonly name: string;

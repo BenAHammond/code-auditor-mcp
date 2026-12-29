@@ -17,6 +17,10 @@ import { resolveAuditTarget, assertAuditRan } from './mcpToolErrors.js';
 import { storedAuditSettings } from './mcp-tools/storedAuditSettings.js';
 import { indexAuditFunctions, auditCodeMap } from './mcpAuditIndexing.js';
 
+/**
+ * One parameter of an MCP tool definition: name, JSON type, whether it is
+ * required, a description, and an optional default or allowed values.
+ */
 export interface ToolParameter {
   name: string;
   type: 'string' | 'number' | 'boolean' | 'object' | 'array';
@@ -26,6 +30,10 @@ export interface ToolParameter {
   enum?: string[];
 }
 
+/**
+ * An MCP tool definition: its name, description and parameters. The server
+ * registers the list in `tools`.
+ */
 export interface Tool {
   name: string;
   description: string;

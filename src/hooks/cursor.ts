@@ -29,6 +29,10 @@ import { readStdin, runHookAudit, type HookAuditOutput } from './core.js';
 import type { Severity } from '../types.js';
 import chalk from 'chalk';
 
+/**
+ * The post-tool-use event payload Cursor sends the hook on stdin, accepting both Cursor's
+ * snake_case fields and Claude Code-style camelCase ones.
+ */
 export interface CursorPostToolUse {
   // Cursor native (camelCase)
   tool_name?: string;
@@ -45,6 +49,10 @@ export interface CursorPostToolUse {
   cwd?: string;
 }
 
+/**
+ * What the Cursor hook returns to its caller: the process exit code and the stdout and
+ * stderr text to emit.
+ */
 export interface CursorHookResult {
   exitCode: number;
   stdout: string;

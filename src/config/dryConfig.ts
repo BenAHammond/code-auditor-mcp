@@ -6,6 +6,10 @@
  * all read it.
  */
 
+/**
+ * The `dry` namespace of analyzer config: thresholds and exclusions that control when the
+ * DRY analyzer reports duplicated code.
+ */
 export interface DRYAnalyzerConfig {
   minLineThreshold?: number;
   similarityThreshold?: number;

@@ -7,6 +7,10 @@
  * module path from `go.mod`.
  */
 
+/**
+ * One block from a Go cover profile: a file's line range and its execution count, as
+ * `parseGoCover` returns it.
+ */
 export interface GoCoverBlock {
   /** The module-qualified file path as the profile names it. */
   file: string;

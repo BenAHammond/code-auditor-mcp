@@ -10,11 +10,6 @@
 import { connect } from 'node:net';
 import type { SocketRequest, SocketResponse } from './types.js';
 
-export interface SocketClientOptions {
-  socketPath: string;
-  timeoutMs: number;
-}
-
 /**
  * True if a live daemon is listening at `socketPath`.
  * @param socketPath - The Unix socket to probe.

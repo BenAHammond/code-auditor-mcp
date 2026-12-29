@@ -53,6 +53,7 @@ import { compileGlobList } from '../../utils/globLists.js';
 import { groupsDuplicatesAcrossFiles } from '../languagePolicy.js';
 import * as crypto from 'crypto';
 import { DISMISS_COMMAND, DISMISS_WITH_REASON, listLines } from '../../core/remedies.js';
+import { jaccardPrefixLength } from '../../core/setSimilarity.js';
 import type { DivergenceConfig } from '../../config/dryConfig.js';
 
 /** The shared declaration for the one import-servable DRY rule. */
@@ -786,11 +787,6 @@ function jaccardOfSorted(a: Int32Array, b: Int32Array): number {
   return union === 0 ? 0 : intersection / union;
 }
 
-/** The prefix length that guarantees two sets at Jaccard ≥ t share a prefix gram. */
-function prefixLength(size: number, threshold: number): number {
-  return size - Math.ceil(threshold * size - 1e-9) + 1;
-}
-
 /**
  * `dry/structural-similarity` across files: a block the per-file pass did not
  * report, structurally similar to a block in an earlier file, is reported once
@@ -814,7 +810,7 @@ function detectCrossFileStructuralDuplicates(
   const findings: Finding[] = [];
   for (let j = 0; j < blocks.length; j++) {
     const block = blocks[j];
-    const prefix = grams[j].subarray(0, prefixLength(grams[j].length, threshold));
+    const prefix = grams[j].subarray(0, jaccardPrefixLength(grams[j].length, threshold));
     const reportable = grams[j].length > 0
       && !already.has(`${block.file}:${block.start.line}`)
       && firstFileOfHash.get(block.hash) === block.file;

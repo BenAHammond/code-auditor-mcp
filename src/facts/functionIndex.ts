@@ -64,6 +64,11 @@ export interface ParameterInfo {
   defaultValue?: string;
 }
 
+/**
+ * One function, method or component as the `function-index` fact records it: location,
+ * kind, export status, complexity, body and signature details. Call-graph, documentation
+ * and test rules read it.
+ */
 export type FunctionIndexFact = {
   file: string;
   name: string;

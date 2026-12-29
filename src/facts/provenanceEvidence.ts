@@ -10,6 +10,10 @@ export type { ProvenanceReason } from './provenance.js';
 import type { ProvenanceReason } from './provenance.js';
 
 
+/**
+ * Why an identifier is treated as a database handle: the reason kind, a human-readable
+ * source, the propagation chain and, when known, the package it traces to.
+ */
 export interface ProvenanceEvidence {
   identifier: string;
   reason: ProvenanceReason;

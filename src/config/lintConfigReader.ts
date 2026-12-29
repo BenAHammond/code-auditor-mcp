@@ -35,6 +35,10 @@ import { readStaticModuleExport } from '../languages/staticModuleExport.js';
 // Types
 // ---------------------------------------------------------------------------
 
+/**
+ * What reading the project's ESLint config produced: the config file and kind, ESLint
+ * rule values mapped to code-auditor thresholds, and the rules that have no equivalent.
+ */
 export interface LintThresholdResult {
   /** Absolute path to the config file that supplied thresholds, or null. */
   configPath: string | null;

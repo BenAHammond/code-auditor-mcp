@@ -8,6 +8,11 @@
 import type { SqliteDatabase } from '../sqlite/types.js';
 import { MetaStore } from './meta.js';
 
+/**
+ * One file's DB-provenanced and validator-provenanced identifiers (each with reason,
+ * source and optional propagation chain), stored under a `provenance:<file>` meta key for
+ * cross-file provenance.
+ */
 export interface FileProvenanceData {
   dbProvenanced: Array<{ identifier: string; reason: string; source: string; chain?: string[] }>;
   validatorProvenanced: Array<{ identifier: string; reason: string; source: string; chain?: string[] }>;

@@ -34,6 +34,10 @@ export interface FunctionBlock {
   endLine: number;
 }
 
+/**
+ * One symbol in the `file-symbols` fact: a function, class or interface with pre-computed
+ * metrics. The SOLID and documentation rules read it.
+ */
 export type FileSymbols = FileFunctionSymbol | FileClassSymbol | FileInterfaceSymbol;
 
 /** A method, as a class symbol carries it (metrics pre-computed at process time). */
