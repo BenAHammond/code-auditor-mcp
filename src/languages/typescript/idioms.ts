@@ -37,10 +37,12 @@ export const TYPESCRIPT_IDIOMS: LanguageIdioms = {
       : 'Add a `/** … */` JSDoc block directly above it: a sentence saying what it is for and what a caller must know to use it.',
   docSkeleton: (name) => `/** <what ${name} is for, and what a caller must know to use it>. */`,
   missingTags: ({ parameters, mentioned, returnType, returnInProse }) => {
-    if (returnType) {
+    if (returnType !== undefined) {
+      const result = returnType ? `the ${'`'}${returnType}${'`'} result` : 'the result';
+      const value = returnType ? `the ${'`'}${returnType}${'`'} it returns` : 'the value it returns';
       return returnInProse
-        ? `Its doc already says what it returns in prose: turn that sentence into an \`@returns …\` tag, so editors show it on the ${'`'}${returnType}${'`'} result.`
-        : `Add \`@returns …\` to its JSDoc block: what the ${'`'}${returnType}${'`'} it returns holds, including the empty or failure case.`;
+        ? `Its doc already says what it returns in prose: turn that sentence into an \`@returns …\` tag, so editors show it on ${result}.`
+        : `Add \`@returns …\` to its JSDoc block: what ${value} holds, including the empty or failure case.`;
     }
     const tags = (parameters ?? []).map((p) => `\`@param ${p} - …\``).join(', ');
     const fresh = (parameters ?? []).filter((p) => !mentioned?.includes(p));

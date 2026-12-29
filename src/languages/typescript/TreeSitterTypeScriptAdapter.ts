@@ -580,6 +580,25 @@ class TsExtraction extends TsNameDocumentation {
   }
 
   /**
+   * Does a function hand its caller a value: an arrow with an expression body,
+   * or a `return <expr>` in its own body (not in a nested function or class)?
+   *
+   * @param fn - The function node.
+   * @returns True when some path returns a value.
+   */
+  functionReturnsValue(fn: ASTNode): boolean {
+    const body = getRawNode(fn).childForFieldName?.('body');
+    if (!body) return false;
+    if (body.type !== 'statement_block') return true;
+    const pending = [...body.namedChildren];
+    for (let n = pending.pop(); n; n = pending.pop()) {
+      if (n.type === 'return_statement' && n.namedChildCount > 0) return true;
+      if (!TS_OWN_SCOPES.has(n.type)) pending.push(...n.namedChildren);
+    }
+    return false;
+  }
+
+  /**
    * A TypeScript function or method's largest top-level blocks.
    *
    * @param fn - A function or method node.
@@ -3062,6 +3081,12 @@ export class TreeSitterTypeScriptAdapter extends TsSafetyAnalysis implements Lan
     }));
   }
 }
+
+/** Nodes whose `return` belongs to another callable, not the enclosing function. */
+const TS_OWN_SCOPES = new Set([
+  'function_declaration', 'function_expression', 'arrow_function', 'generator_function',
+  'generator_function_declaration', 'method_definition', 'class_declaration', 'class',
+]);
 
 /** Wrappers that leave a value as written: `[…] as const`, `x satisfies T`, `(x)`, `x!`. */
 const TS_VALUE_WRAPPERS = new Set(['as_expression', 'satisfies_expression', 'parenthesized_expression', 'non_null_expression']);

@@ -36,6 +36,8 @@ export function generateReport(result: AuditResult, format: ReportFormat, config
  * Create a report generator with custom formatters.
  *
  * @param customFormatters - Optional additional format name to formatter mappings.
+ * @returns The generator: `generate` a report in a format, `registerFormatter`, and
+ *   `getAvailableFormats`.
  */
 export function createReportGenerator(customFormatters?: Record<string, (result: AuditResult) => string>) {
   const formatters: Record<string, (result: AuditResult) => string> = {

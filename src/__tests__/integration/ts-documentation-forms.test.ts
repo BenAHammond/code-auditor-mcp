@@ -11,7 +11,8 @@
  * - a placeholder's wrapped continuation says nothing, a sentence after it (even one
  *   opening with `` `id` ``) still does;
  * - a documentation rule turned off in config reports that, not "clean";
- * - an accessor pair is one member: documented by either accessor, reported once.
+ * - an accessor pair is one member: documented by either accessor, reported once;
+ * - a function returning a value it does not annotate still needs `@returns`.
  *
  * Integration suite: a real audit of a temporary project.
  */
@@ -93,6 +94,30 @@ const FILES = {
     '}',
     '',
   ].join('\n'),
+  'src/returns.ts': [
+    '/** Wraps a path in a record. */',
+    'export function wrap(path: string) {',
+    '  const trimmed = path.trim();',
+    '  const lower = trimmed.toLowerCase();',
+    '  return { path: lower };',
+    '}',
+    '/** Logs each path. */',
+    'export function logAll(paths: string[]) {',
+    '  const seen = paths.map((p) => {',
+    '    return p.trim();',
+    '  });',
+    '  console.log(seen);',
+    '  return;',
+    '}',
+    '/** Doubles a number. */',
+    'export const twice = (n: number) =>',
+    '  n',
+    '  *',
+    '  2',
+    '  +',
+    '  0;',
+    '',
+  ].join('\n'),
   'src/gauge.ts': [
     '/** A gauge. */',
     'export class Gauge {',
@@ -118,7 +143,7 @@ describe('documentation rules on TypeScript forms', () => {
 
   beforeAll(async () => {
     const audited = await auditFiles(FILES);
-    docFindings = audited.findings(/^(function|method|class)-documentation$/);
+    docFindings = audited.findings(/^(function|method|class|return)-documentation$/);
   }, 120_000);
 
   const named = (name: string): Violation[] => docFindings.filter((v) => v.message.includes(`'${name}'`));
@@ -139,6 +164,15 @@ describe('documentation rules on TypeScript forms', () => {
   it('finds an overloaded function\'s and method\'s doc on the first signature', () => {
     expect(named('parse')).toEqual([]);
     expect(named('UserService.find')).toEqual([]);
+  });
+
+  it('asks for @returns on a function that returns a value it does not annotate', () => {
+    const returns = (name: string) => named(name).filter((v) => v.rule === 'return-documentation');
+    expect(returns('wrap').map((v) => v.line)).toEqual([2]);
+    expect(returns('wrap')[0].suggestion ?? returns('wrap')[0].message).toMatch(/the value it returns|missing return/);
+    expect(returns('twice').map((v) => v.line)).toEqual([16]);
+    // A bare `return;` and a nested callback's return hand the caller nothing.
+    expect(returns('logAll')).toEqual([]);
   });
 
   it('takes an accessor pair\'s doc on either accessor for both', () => {

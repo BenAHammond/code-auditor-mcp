@@ -2368,6 +2368,8 @@ function fireLedgerWrite(inputs: {
  * Create an audit runner with the given options
  *
  * @param options - Audit runner options (project root, analyzer config, thresholds).
+ * @returns The runner: `loadConfiguration`, `run` (one audit, with git lookups memoized
+ *   for its duration) and `generateReport`.
  */
 export function createAuditRunner(options: AuditRunnerOptions = {}) {
   /**
@@ -2571,7 +2573,10 @@ export function createAuditRunner(options: AuditRunnerOptions = {}) {
 }
 
 /**
- * Discover files to analyze
+ * Stop the run when its signal has been aborted: rethrow the abort reason when
+ * it is an Error, else throw an AuditAbortedError carrying it.
+ *
+ * @param signal - The run's abort signal, when it has one.
  */
 function throwIfAborted(signal?: AbortSignal): void {
   if (!signal?.aborted) return;
@@ -2582,6 +2587,9 @@ function throwIfAborted(signal?: AbortSignal): void {
   throw new AuditAbortedError(String(r ?? 'Audit aborted'));
 }
 
+/**
+ * Discover files to analyze
+ */
 async function discoverProjectFiles(
   options: AuditRunnerOptions,
   fileAccounting?: FileAccounting
@@ -2733,6 +2741,7 @@ export async function resolveFilesScope(
  * @param filesAnalyzed total number of files processed this run
  * @param unprovenSitesByAnalyzer per-analyzer count of unproven (cannot-fire) sites
  * @param unprovenSitesByRule per-rule count + cause of unproven (cannot-fire) sites (K9)
+ * @returns The run's totals by severity and category, and per-analyzer counts.
  */
 export function generateSummary(
   analyzerResults: Record<string, AnalyzerResult>,

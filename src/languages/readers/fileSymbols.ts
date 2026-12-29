@@ -65,6 +65,11 @@ function boundInFile(file: ReaderFile): (name: string) => boolean {
   };
 }
 
+/** `returnsValue` for a callable that declares no return type but returns a value. */
+function returnsValue(returnType: string | undefined, node: ASTNode | null | undefined, adapter: LanguageAdapter): { returnsValue?: true } {
+  return !returnType && node && adapter.functionReturnsValue?.(node) ? { returnsValue: true } : {};
+}
+
 /**
  * Extract every symbol (function / class / interface) from one parsed file.
  *
@@ -145,6 +150,7 @@ function extractClass(
         ? m.visibility !== 'public'
         : methodNode ? syntax.isNonPublicMethod(methodNode, adapter, source) : false,
       returnType: m.returnType,
+      ...returnsValue(m.returnType, methodNode, adapter),
     };
   });
 
@@ -209,6 +215,7 @@ function extractFunction(
     jsDoc: func.jsDoc ?? null,
     ...(func.jsDoc ? {} : lineCommentAbove(source, func.location.start.line)),
     returnType: func.returnType,
+    ...returnsValue(func.returnType, funcNode, file.adapter),
     isAnonymousOrCallback: funcNode ? syntaxOf(file).isInlineCallable(funcNode, file.adapter) : false,
   };
 }

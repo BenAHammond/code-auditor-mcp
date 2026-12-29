@@ -334,6 +334,9 @@ export interface LanguageExtraction {
   /** A function or method node's declared return type as written (`Promise<User>`, Go's `(int, error)`);
    *  undefined when it declares none. Absent for a language without return types (Lua, JSON, CSS). */
   functionReturnType?(fn: ASTNode): string | undefined;
+  /** Does a function or method node hand its caller a value though it declares no return type
+   *  (`return x`, an arrow's expression body)? Absent for a language whose returns are always declared. */
+  functionReturnsValue?(fn: ASTNode): boolean;
   /** A function or method node's largest top-level blocks (where it could be split); empty for anything else. */
   functionBlocks(fn: ASTNode): FunctionBlock[];
   extractImports(ast: AST): ImportInfo[];

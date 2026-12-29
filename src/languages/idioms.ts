@@ -31,6 +31,7 @@ export interface MissingTags {
   readonly parameters?: readonly string[];
   /** Of the parameters, those the doc's prose already mentions. */
   readonly mentioned?: readonly string[];
+  /** The return's annotated type; empty when it returns a value it does not annotate. */
   readonly returnType?: string;
   /** The prose already has a sentence saying what it returns. */
   readonly returnInProse?: boolean;

@@ -231,6 +231,8 @@ export function sortViolations(violations: Violation[]): Violation[] {
  * @param defaultConfig
  * @param fileAnalyzer
  * @param name
+ * @returns The analyzer: given files and a config, it runs `fileAnalyzer` on each and
+ *   resolves to the combined result, its violations filtered to `minSeverity` and sorted.
  */
 export function createAnalyzer(
   name: string,

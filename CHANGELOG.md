@@ -18,6 +18,8 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 
 ### Fixed
 
+- Documentation: `return-documentation` asks for `@returns` on a TypeScript function that returns a value without annotating its type (`return { path }`, an arrow's expression body). It used to fire only when a return type was written. A bare `return;` or a nested callback's `return` doesn't count.
+
 - Documentation: an accessor pair (`get value` / `set value`) is one member. A doc on either accessor documents both, as TypeDoc merges them, and an undocumented pair is reported once instead of twice.
 
 - Go invariants: a `module-boundary` crossed through the module path (`web/` importing `example.com/app/db`) is reported. Go imports were never resolved to files, so the rule did nothing on Go with no diagnostic. A `naming` rule judges exported constants (`const MaxConns`, grouped `const ( … )`) and every name of `var A, B = …`.

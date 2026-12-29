@@ -31,7 +31,7 @@ export interface MissingTags {
   readonly parameters?: readonly string[];
   /** Of those, the ones the doc's prose already mentions by name. */
   readonly mentioned?: readonly string[];
-  /** The annotated return type, when the return has no tag. */
+  /** The annotated return type when the return has no tag (empty when it returns a value it does not annotate). */
   readonly returnType?: string;
   /** The doc's prose already has a sentence saying what it returns. */
   readonly returnInProse?: boolean;
@@ -267,6 +267,8 @@ interface TagItem {
   column?: number;
   parameterNames: string[];
   returnType?: string;
+  /** Declares no return type but returns a value. */
+  returnsValue?: boolean;
   jsDoc: string;
   /** The `{@inheritDoc X}` target the run has no declaration for. */
   unresolvedInherit?: string;
@@ -316,7 +318,7 @@ function ownTagItems(symbols: readonly FileSymbols[], cfg: DocumentationConfig):
       if (f.lineCount < cfg.docsMinLines) continue;
       const doc = f.jsDoc || '';
       if (!isSubstantiveDoc(doc)) continue;
-      out.push({ name: f.name, file: f.file, line: f.line, column: f.column, parameterNames: f.parameterNames, returnType: f.returnType, jsDoc: doc });
+      out.push({ name: f.name, file: f.file, line: f.line, column: f.column, parameterNames: f.parameterNames, returnType: f.returnType, returnsValue: f.returnsValue, jsDoc: doc });
     } else if (s.kind === 'class') {
       const cls = s as FileClassSymbol;
       for (const m of cls.methods) {
@@ -324,7 +326,7 @@ function ownTagItems(symbols: readonly FileSymbols[], cfg: DocumentationConfig):
         if (m.lineCount < cfg.docsMinLines) continue;
         const doc = m.jsDoc || '';
         if (!isSubstantiveDoc(doc)) continue;
-        out.push({ name: m.name, file: cls.file, line: m.line, column: m.column, parameterNames: m.parameterNames, returnType: m.returnType, jsDoc: doc });
+        out.push({ name: m.name, file: cls.file, line: m.line, column: m.column, parameterNames: m.parameterNames, returnType: m.returnType, returnsValue: m.returnsValue, jsDoc: doc });
       }
     }
   }
@@ -394,7 +396,7 @@ function returnsNoValue(type: string): boolean {
  */
 export function missingReturnDocs(symbols: readonly FileSymbols[], cfg: DocumentationConfig): DocIssue[] {
   return tagEligibleItems(symbols, cfg)
-    .filter((item) => item.returnType && !returnsNoValue(item.returnType) && !/@returns?\b/i.test(item.jsDoc))
+    .filter((item) => (item.returnType ? !returnsNoValue(item.returnType) : item.returnsValue) && !/@returns?\b/i.test(item.jsDoc))
     .map((item) => ({
       message: `Function '${item.name}' missing return value documentation${unresolvedNote(item)}`,
       file: item.file, line: item.line, column: item.column, symbol: item.name,

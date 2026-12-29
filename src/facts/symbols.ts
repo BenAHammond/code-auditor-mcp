@@ -60,6 +60,8 @@ export type FileMethodSymbol = {
   isNonPublic: boolean;
   /** Return-type annotation (return-documentation reads this). */
   returnType?: string;
+  /** Set when it declares no return type but returns a value (return-documentation reads this). */
+  returnsValue?: boolean;
 };
 
 /** A standalone function (or a method surfaced outside its class for size rules). */
@@ -98,6 +100,8 @@ export type FileFunctionSymbol = {
   lineCommentAbove?: boolean;
   /** Return-type annotation (return-documentation reads this). */
   returnType?: string;
+  /** Set when it declares no return type but returns a value (return-documentation reads this). */
+  returnsValue?: boolean;
   /** True when an anonymous/inline callable (arrow or function expression used
    *  as a call argument, JSX value, or IIFE) — R1.1 skip. */
   isAnonymousOrCallback: boolean;
