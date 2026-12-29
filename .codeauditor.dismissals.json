@@ -36,6 +36,15 @@
       "reason": "Test input for the hardcoded-connection rule itself: a fixture URL with a placeholder password that the test asserts is reported. No real credential; no host is reachable.",
       "dismissedAt": "2026-12-26T00:31:41.894Z",
       "toolVersion": "5.7.0"
+    },
+    {
+      "fingerprint": "314b2cb218f38bbc323f63d17d1a0b4cdd7bcaadd31bdbc928b0a484014e1329",
+      "rule": "type-escape",
+      "file": "src/__tests__/integration/daemon-lifecycle.test.ts",
+      "symbol": "as unknown as { reindexing: boolean; pendingWatchPaths: Set<string>; reconcile(): Promise<void> }",
+      "reason": "White-box test of a private race (a change arriving while a re-audit runs); the cast reaches the queue and flag the race lives in, which no public API can hold still deterministically.",
+      "dismissedAt": "2026-12-29T17:55:20.087Z",
+      "toolVersion": "5.8.0"
     }
   ]
 }

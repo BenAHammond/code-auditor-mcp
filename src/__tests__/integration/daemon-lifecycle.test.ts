@@ -6,7 +6,8 @@
  * - a first audit past `seedTimeoutMs` is abandoned and recorded as a stall a hook
  *   reports, naming the root and how to narrow it;
  * - the watcher counts only files the audit reads: not build output (`dist/`), not
- *   a path the config excludes.
+ *   a path the config excludes;
+ * - a file that changes while a re-audit runs is queued for the next one, not dropped.
  *
  * Integration suite: a real DaemonCore on a temporary project.
  */
@@ -62,6 +63,19 @@ describe('daemon lifecycle', () => {
     const stall = readDaemonStall(dir) ?? expect.unreachable('no stall recorded');
     expect(stall).toMatchObject({ reason: 'seed', projectRoot: dir });
     expect(describeDaemonStall(stall)).toContain('`includePaths` or `excludePaths`');
+  }, 30_000);
+
+  it('keeps a change that arrives while a re-audit runs, for the next one', async () => {
+    const dir = await project();
+    const core = new DaemonCore({ projectRoot: dir, idleTimeoutMs: 600_000 });
+    cleanup.push(() => core.shutdown('test-end'));
+    await core.start();
+    // White-box: a re-audit is running, and a file the watcher saw change waits for it.
+    const inside = core as unknown as { reindexing: boolean; pendingWatchPaths: Set<string>; reconcile(): Promise<void> };
+    inside.reindexing = true;
+    inside.pendingWatchPaths.add(join(dir, 'src/a.ts'));
+    await inside.reconcile();
+    expect([...inside.pendingWatchPaths]).toEqual([join(dir, 'src/a.ts')]);
   }, 30_000);
 
   it('counts only files the audit reads as changes', () => {

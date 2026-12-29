@@ -523,14 +523,11 @@ export class DaemonCore extends EventEmitter {
   /** Warm re-audit of the files the watcher flagged. */
   private async reconcile(): Promise<void> {
     if (this.shutdownRequested || !this.snapshot) return;
+    // A reconcile already running leaves these queued; it runs again for them when it ends.
+    if (this.reindexing) return;
     const paths = [...this.pendingWatchPaths];
     this.pendingWatchPaths.clear();
     if (paths.length === 0) return;
-    if (this.reindexing) {
-      // A reconcile is already running — requeue and it will pick these up via
-      // the next diff, or via read-time staleness.
-      return;
-    }
 
     this.reindexing = true;
     const prevStatus = this.status;
@@ -640,6 +637,8 @@ export class DaemonCore extends EventEmitter {
       this.reindexing = false;
       if (!this.shutdownRequested) this.status = prevStatus;
       this.emitState();
+      // Files that changed while this ran were queued, not dropped: audit them now.
+      if (this.pendingWatchPaths.size > 0) void this.reconcile();
     }
   }
 
