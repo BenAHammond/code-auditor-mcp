@@ -10,7 +10,7 @@ import type {
 } from './types.js';
 import type { SqliteDatabase } from './sqlite/types.js';
 import { CodeIndexDB } from './codeIndexDB.js';
-import { resolveAuditTarget, ContextualError } from './mcpToolErrors.js';
+import { resolveAuditTarget, ContextualError, assertAuditRan } from './mcpToolErrors.js';
 import { assertCallAnalyzerConfigs } from './config/configLoader.js';
 import { createAuditJob, getAuditJob, patchAuditJob, setAuditJobProgress } from './services/auditJobService.js';
 import {
@@ -362,6 +362,7 @@ export async function runAuditJob(jobId: string, args: any, defaults: StartAudit
         ? ac.signal.reason
         : new Error(String(ac.signal.reason || 'Audit job was cancelled or timed out'));
     }
+    assertAuditRan(auditResult.metadata?.diagnostics);
 
     let indexingResult: any = null;
     if (indexFunctions && auditResult.metadata.fileToFunctionsMap) {

@@ -87,7 +87,7 @@ import { getAuditJobStatus, getAuditResultsPage, getAuditResultsAsSarif, startAu
 import { CodeIndexDB } from './codeIndexDB.js';
 import { errorMessage } from './utils/errorMessage.js';
 import { logMcpDebug, logMcpInfo, mcpDebugStderr, mcpTraceStderr } from './mcpDiagnostics.js';
-import { resolveAuditTarget, formatMcpToolErrorPayload } from './mcpToolErrors.js';
+import { resolveAuditTarget, formatMcpToolErrorPayload, assertAuditRan } from './mcpToolErrors.js';
 import { ToolRegistry, type ActionDefinition, type ToolParameter } from './tool-registry.js';
 import { initParsers } from './languages/index.js';
 import { storedAuditSettings } from './mcp-tools/storedAuditSettings.js';
@@ -317,6 +317,7 @@ const auditActions: ActionDefinition[] = [
           scope: scope !== 'all' ? (scope as AuditScope) : undefined,
           ...settings,
         }).run();
+        assertAuditRan(auditResult.metadata?.diagnostics);
 
         // Stored like `audit start`'s result, in the audited project's index, so
         // `tasks from_audit` and the other readers of "the last audit" see it.
@@ -539,6 +540,7 @@ const auditActions: ActionDefinition[] = [
           });
         },
       }).run();
+      assertAuditRan(auditResult.metadata?.diagnostics);
       const healthScore = calculateHealthScore(auditResult);
 
       const indexingResult = indexFunctions ? await indexAuditFunctions(await getDatabase(auditPath), auditResult) : null;

@@ -112,10 +112,14 @@ describe('validateConfig — analyzerConfigs shape (full depth)', () => {
 
   it('accepts dry.excludePatterns as an array of globs and rejects any other shape', () => {
     expect(validateConfig({ analyzerConfigs: { dry: { excludePatterns: ['**/b.ts', '{a,c}.ts'] } } } as any)).toEqual([]);
-    for (const bad of ['**/b.ts', [1], ['']]) {
+    for (const bad of [[1], ['']]) {
       const errors = validateConfig({ analyzerConfigs: { dry: { excludePatterns: bad } } } as any);
       expect(errors).toContain('analyzerConfigs.dry.excludePatterns must be an array of non-empty glob strings');
     }
+    // A bare string is reported once, by the kind check every key gets.
+    const bareString: Parameters<typeof validateConfig>[0] = JSON.parse('{"analyzerConfigs":{"dry":{"excludePatterns":"**/b.ts"}}}');
+    expect(validateConfig(bareString))
+      .toEqual([expect.stringContaining('analyzerConfigs.dry.excludePatterns must be a list')]);
   });
 });
 

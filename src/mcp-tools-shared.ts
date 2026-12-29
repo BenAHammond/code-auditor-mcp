@@ -13,7 +13,7 @@ import { CodeIndexDB } from './codeIndexDB.js';
 import { errorMessage } from './utils/errorMessage.js';
 import { buildDiscoveryQueries, normalizeDialect } from './mcp-tools/discoveryQueries.js';
 
-import { resolveAuditTarget } from './mcpToolErrors.js';
+import { resolveAuditTarget, assertAuditRan } from './mcpToolErrors.js';
 import { storedAuditSettings } from './mcp-tools/storedAuditSettings.js';
 import { indexAuditFunctions, auditCodeMap } from './mcpAuditIndexing.js';
 
@@ -423,6 +423,7 @@ export class ToolHandlers {
 
     // Route through the single audit entry point shared with the CLI.
     const auditResult: AuditResult = await createAuditRunner(options).run();
+    assertAuditRan(auditResult.metadata?.diagnostics);
 
     const indexingResult = indexFunctions ? await indexAuditFunctions(await getDatabase(projectRoot), auditResult) : null;
     const codeMapResult = generateCodeMap && indexingResult?.success ? await auditCodeMap(projectRoot, auditResult) : null;

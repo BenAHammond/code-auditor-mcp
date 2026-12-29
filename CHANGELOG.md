@@ -18,6 +18,9 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 
 ### Fixed
 
+- MCP `audit run`, `audit health`, `audit start` and the shared audit tool refuse a run that did not complete: when the pipeline threw, or `.codeauditor.json` holds an invalid rule, they now answer with a tool error naming the cause. Before, they answered `success` with the partial findings and a health score; the CLI already exits 1 for both.
+- An analyzer setting of the wrong kind (`"30"` where a number belongs, a string where a list of patterns belongs) is refused by `.codeauditor.json` loading, `analyzerConfigs` on a call and MCP `config set`, naming the key, the kind it takes and its default. Before, it was stored and then silently replaced by the default, or crashed the analyzer.
+
 - `flaky-mask`: a `retry`/`retries` key counts as a test's options only when a call's `(` directly encloses its object. An object in a test's table of cases (`[ { retries: 2 } ]`, inline or expanded) is no longer reported as a retry added to the test. An errgroup goroutine handed a call that returns its function (`g.Go(worker(ctx))`) is now recognised.
 - A doc comment that glues a placeholder marker to the declared name (`// Stub: fill in.` above `func Stub`) is still read as a placeholder; only the name followed by a space opens a doc.
 

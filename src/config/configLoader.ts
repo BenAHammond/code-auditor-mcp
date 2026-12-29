@@ -418,17 +418,18 @@ export function validateConfig(config: AuditConfig): string[] {
 }
 
 /**
- * Validate `analyzerConfigs.dry.excludePatterns`: an array of glob strings
+ * Validate the entries of `analyzerConfigs.dry.excludePatterns`: glob strings
  * (picomatch, matched relative to the project root — the same matcher as
- * `excludePaths`). A bare string or a non-string entry would otherwise reach
- * the matcher and fail the run, or match nothing, without saying why.
+ * `excludePaths`). A non-string or empty entry would otherwise reach the matcher
+ * and fail the run, or match nothing, without saying why. A value that is not a
+ * list at all is the kind check's (validateAnalyzerSubKeys), reported once.
  */
 function validateDryExcludePatterns(analyzerConfigs: AuditConfig['analyzerConfigs']): string[] {
   const dry = (analyzerConfigs as Record<string, unknown> | undefined)?.['dry'];
   if (dry === null || typeof dry !== 'object' || Array.isArray(dry)) return [];
   const patterns = (dry as Record<string, unknown>).excludePatterns;
-  if (patterns === undefined) return [];
-  if (!Array.isArray(patterns) || patterns.some((p) => typeof p !== 'string' || p.length === 0)) {
+  if (!Array.isArray(patterns)) return [];
+  if (patterns.some((p) => typeof p !== 'string' || p.length === 0)) {
     return ['analyzerConfigs.dry.excludePatterns must be an array of non-empty glob strings'];
   }
   return [];
@@ -700,6 +701,22 @@ function validateAnalyzerConfigs(
 }
 
 /**
+ * The kind of a config value, as a message names it; undefined for null or
+ * undefined (a default of null takes any kind).
+ * @param v - The value.
+ * @returns `a list`, `an object`, `a number`, `a string` or `true or false`.
+ */
+function valueKind(v: unknown): string | undefined {
+  if (v === null || v === undefined) return undefined;
+  if (Array.isArray(v)) return 'a list';
+  if (typeof v === 'object') return 'an object';
+  if (typeof v === 'number') return 'a number';
+  if (typeof v === 'string') return 'a string';
+  if (typeof v === 'boolean') return 'true or false';
+  return typeof v;
+}
+
+/**
  * Recursively check that every key in `user` exists at the same path in
  * `defaults`. A nested object in `defaults` is descended into; arrays, scalars
  * and null are leaf values (their contents are not key-validated). `segments` is
@@ -729,6 +746,16 @@ function validateAnalyzerSubKeys(
       continue;
     }
     const defaultValue = defaults[key];
+    // A value of another kind than its default's (`"^x"` where a list of patterns
+    // belongs, `"1"` where a number does) would crash an analyzer or be silently
+    // replaced by the default: refuse it, naming the key and the kind it takes.
+    const userValue = (user as Record<string, unknown>)[key];
+    const wanted = valueKind(defaultValue);
+    const given = valueKind(userValue);
+    if (wanted !== undefined && given !== undefined && wanted !== given) {
+      errors.push(`${renderConfigKeyPath(['analyzerConfigs', ...segments, key])} must be ${wanted} like its default (${JSON.stringify(defaultValue)}), not ${given}`);
+      continue;
+    }
     if (defaultValue !== null && typeof defaultValue === 'object' && !Array.isArray(defaultValue)) {
       errors.push(...validateAnalyzerSubKeys(
         (user as Record<string, unknown>)[key],

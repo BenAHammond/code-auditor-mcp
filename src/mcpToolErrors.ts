@@ -6,6 +6,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { discoverProjectRoot } from './dataPaths.js';
+import { configErrorFailure } from './configErrorGate.js';
 
 /** Error with structured `context` for MCP JSON responses */
 export class ContextualError extends Error {
@@ -137,4 +138,20 @@ export function formatMcpToolErrorPayload(tool: string, error: unknown): Record<
     };
   }
   return { ...base, error: String(error) };
+}
+
+/**
+ * Refuse an audit that did not run: the pipeline threw, or the project's
+ * `.codeauditor.json` is invalid. Its findings are partial or none, so reporting
+ * them (`success`, a health score) would read a broken run as a clean one; the
+ * CLI exits 1 for both. Throws a tool error naming the cause.
+ * @param diagnostics - The audit's `metadata.diagnostics`.
+ */
+export function assertAuditRan(diagnostics: ReadonlyArray<{ kind?: string; message?: string }> | undefined): void {
+  const pipeline = (diagnostics ?? []).find((d) => d.kind === 'pipeline-error');
+  if (pipeline) {
+    throw new ContextualError(`The audit pipeline failed, so no complete result exists: ${pipeline.message ?? '(no message)'}`, { kind: 'pipeline-error' });
+  }
+  const badConfig = configErrorFailure(diagnostics ?? []);
+  if (badConfig) throw new ContextualError(badConfig.message, { kind: 'config-error' });
 }
