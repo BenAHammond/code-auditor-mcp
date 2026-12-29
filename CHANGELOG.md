@@ -18,6 +18,8 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 
 ### Fixed
 
+- Documentation: an accessor pair (`get value` / `set value`) is one member. A doc on either accessor documents both, as TypeDoc merges them, and an undocumented pair is reported once instead of twice.
+
 - Go invariants: a `module-boundary` crossed through the module path (`web/` importing `example.com/app/db`) is reported. Go imports were never resolved to files, so the rule did nothing on Go with no diagnostic. A `naming` rule judges exported constants (`const MaxConns`, grouped `const ( … )`) and every name of `var A, B = …`.
 
 - Invariants judge files a path profile takes out of analysis (`excludeFromAnalysis`). Their import and export data came from the function index, which skipped those files, and the rule engine dropped a file without data silently, so an `import-ban` or `module-boundary` there never fired. Invariants ignore path profiles, as documented.

@@ -10,7 +10,8 @@
  * - a comment that says nothing is to be replaced, not added to;
  * - a placeholder's wrapped continuation says nothing, a sentence after it (even one
  *   opening with `` `id` ``) still does;
- * - a documentation rule turned off in config reports that, not "clean".
+ * - a documentation rule turned off in config reports that, not "clean";
+ * - an accessor pair is one member: documented by either accessor, reported once.
  *
  * Integration suite: a real audit of a temporary project.
  */
@@ -92,6 +93,22 @@ const FILES = {
     '}',
     '',
   ].join('\n'),
+  'src/gauge.ts': [
+    '/** A gauge. */',
+    'export class Gauge {',
+    '  #v = 0;',
+    '  /** The current reading. */',
+    '  get value(): number { return this.#v; }',
+    '  set value(v: number) { this.#v = v; }',
+    '}',
+    '/** A meter. */',
+    'export class Meter {',
+    '  #v = 0;',
+    '  get level(): number { return this.#v; }',
+    '  set level(v: number) { this.#v = v; }',
+    '}',
+    '',
+  ].join('\n'),
   'go.mod': 'module example.com/ctx\n\ngo 1.22\n',
   'ctx/ctx.go': 'package ctx\n\n// Context carries values.\ntype Context interface{}\n\n// TODO returns a non-nil, empty Context.\nfunc TODO() Context { return nil }\n\n// Stub: fill in.\nfunc Stub() {}\n',
 };
@@ -122,6 +139,14 @@ describe('documentation rules on TypeScript forms', () => {
   it('finds an overloaded function\'s and method\'s doc on the first signature', () => {
     expect(named('parse')).toEqual([]);
     expect(named('UserService.find')).toEqual([]);
+  });
+
+  it('takes an accessor pair\'s doc on either accessor for both', () => {
+    expect(named('Gauge.value')).toEqual([]);
+  });
+
+  it('reports an undocumented accessor pair once', () => {
+    expect(named('Meter.level').map((v) => v.line)).toEqual([11]);
   });
 
   it('does not judge a #private method as public', () => {

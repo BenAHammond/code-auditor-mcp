@@ -632,10 +632,15 @@ export function undocumentedMethods(
     const cls = s as FileClassSymbol;
     if (isExempt(cls.file, cfg.exemptPatterns, cfg.projectRoot)) continue;
     if (cfg.scope === 'public' && !cls.isExported) continue;
+    // Members of one class sharing a name are an accessor pair (`get value` / `set value`) or
+    // overloads: one doc covers them all (as TypeDoc merges them), and one finding reports them.
+    const documentedNames = new Set(cls.methods.filter((m) => isSubstantiveDoc(m.jsDoc || '', m.name)).map((m) => m.name));
+    const reported = new Set<string>();
     for (const m of cls.methods) {
       if (cfg.scope === 'public' && m.isNonPublic) continue;
-      if (isSubstantiveDoc(m.jsDoc || '', m.name)) continue;
+      if (documentedNames.has(m.name) || reported.has(m.name)) continue;
       if (documentedByInterface(cls.file, classTypeKey(cls), m.name, m.parameterCount)) continue;
+      reported.add(m.name);
       out.push({
         message: lacksDoc(`public method '${cls.name}.${m.name}'`, m.jsDoc),
         file: cls.file, line: m.line, column: m.column, symbol: `${cls.name}.${m.name}`, missing: missing(m.name, false, undefined, undefined, m.jsDoc),
