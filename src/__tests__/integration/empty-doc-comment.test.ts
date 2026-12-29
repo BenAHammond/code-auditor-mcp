@@ -74,6 +74,16 @@ describe('a doc comment that says nothing', () => {
     expect(found.find((v) => v.message.includes("function 'f'"))?.message).toContain(`says nothing (\`${shown}\`)`);
   }, 60_000);
 
+  it.each([
+    ['a sentence after a TODO line with no end punctuation', '/**\n * TODO: move to the workflows app\n * This route updates the status of the monitors and sends notifications.\n */'],
+    ['a word before a parenthesis', '/** Stub (in-memory) implementation of the mailer used by tests. */'],
+    ['a HACK note explaining the code', '/** HACK: works around a Safari bug in date parsing. */'],
+    ['a marker inside a word', '/** XXX-large sizes are rendered with the compact grid. */'],
+  ])('is documentation: %s', async (_label, doc) => {
+    const found = await docFindings('src/a.ts', `${doc}\nexport function f(): number {\n  return 1;\n}\n`, TS);
+    expect(found.filter((v) => /function 'f' (lacks|has a doc comment that says nothing)/.test(v.message))).toEqual([]);
+  }, 60_000);
+
   it('is documentation when a sentence opens with an acronym that is also a marker', async () => {
     const found = await docFindings('src/a.ts', '/** WIP builds are skipped by the release job, so this returns early. */\nexport function f(): number {\n  return 1;\n}\n', TS);
     expect(found.filter((v) => /function 'f' (lacks|has a doc comment that says nothing)/.test(v.message))).toEqual([]);

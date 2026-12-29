@@ -114,16 +114,20 @@ export function isExempt(name: string, patterns: readonly string[], root?: strin
 
 // ── Substance ─────────────────────────────────────────────────────────────────
 
-// A placeholder marker opens a line. `TODO`, `FIXME`, `XXX` and `HACK` in capitals mark one whatever
-// follows; `WIP`, `TBD`, `STUB` and `PLACEHOLDER` are also ordinary words and acronyms ("WIP builds
-// are skipped …"), so they mark one only before a colon, a parenthesis or the line's end, as any
-// marker in any case does (`todo:`, `Placeholder`). `@todo` is JSDoc's placeholder tag.
-const PLACEHOLDER_TAG = /^(?:TODO|FIXME|XXX|HACK)\b/;
-const PLACEHOLDER_WORD = /^(?:todo|fixme|xxx|hack|wip|tbd|stub|placeholder)\s*(?:[:(]|$)/i;
+// A placeholder marker opens a line. `TODO`, `FIXME` and `XXX` in capitals mark one when they stand
+// alone (`TODO fix`, `FIXME: …`, `XXX(ann)`), not inside a word (`XXX-large`). `WIP`, `TBD`, `STUB` and
+// `PLACEHOLDER` are also ordinary words and acronyms ("WIP builds are skipped …", "Stub (in-memory)
+// implementation"), so they — like any marker in any case (`todo:`) — mark one only before a colon,
+// optionally after an owner (`todo(ann):`), or alone on the line. `@todo` is JSDoc's placeholder tag.
+// A `HACK:` note explains the code as it stands, so it is documentation.
+const PLACEHOLDER_TAG = /^(?:TODO|FIXME|XXX)(?=$|[\s:(!])/;
+const PLACEHOLDER_WORD = /^(?:todo|fixme|xxx|wip|tbd|stub|placeholder)\s*(?:\([^)]*\)\s*)?(?::|$)/i;
 const PLACEHOLDER_JSDOC = /^@todo\b/i;
 const isPlaceholderLine = (line: string): boolean => PLACEHOLDER_TAG.test(line) || PLACEHOLDER_WORD.test(line) || PLACEHOLDER_JSDOC.test(line);
 /** A line that ends a sentence: what follows it starts afresh. */
 const ENDS_SENTENCE = /[.?!;]$/;
+/** A line opening with a capital starts a sentence of its own, so a placeholder before it has ended. */
+const STARTS_SENTENCE = /^[A-Z]/;
 
 const DOC_STOP_WORDS = new Set([
   'the', 'a', 'an', 'this', 'that', 'these', 'those', 'and', 'or', 'of', 'to',
@@ -140,12 +144,12 @@ const DOC_STOP_WORDS = new Set([
  */
 export function isSubstantiveDoc(doc: string): boolean {
   // A placeholder (`TODO: …`) says nothing, and neither does its wrapped continuation: a line it
-  // runs on to before ending a sentence. The lines after it still may.
+  // runs on to (one not opening a new sentence) before ending a sentence. The lines after it still may.
   const kept: string[] = [];
   let inPlaceholder = false;
   for (const raw of doc.replace(/\/\*\*?|\*\//g, ' ').split('\n')) {
     const line = raw.replace(/^\s*(\/\/+|\*+)?\s?/, '').trim();
-    if (!line || line.startsWith('@')) inPlaceholder = false;
+    if (!line || line.startsWith('@') || STARTS_SENTENCE.test(line)) inPlaceholder = false;
     if (line && isPlaceholderLine(line)) inPlaceholder = true;
     if (line && !inPlaceholder) kept.push(line);
     if (inPlaceholder && ENDS_SENTENCE.test(line)) inPlaceholder = false;
