@@ -230,11 +230,14 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
   const files = new Set([...results.map((r) => r.filePath), ...exportSymbols.map((e) => e.file)]);
   const declares = new Map(results.map((r) => [r.filePath, new Set(r.components.filter((c) => c.isExported).map((c) => c.name))]));
   const reexports = new Map<string, ExportSymbolFact[]>();
-  // Each file's own default-exported binding (`export default Table`, `export { run as default }`).
+  // Each file's own default-exported binding (`export default Table`, `export { run as default }`):
+  // of a wrapping call's candidates, the first that is a component here, else the first.
   const defaults = new Map<string, string>();
   for (const e of exportSymbols) {
-    // A wrapped default (`export default memo(Button)`) renders what it wraps.
-    if (e.source === undefined && (e.isDefault || e.exported === 'default')) defaults.set(e.file, e.wraps ?? e.name);
+    if (e.source === undefined && (e.isDefault || e.exported === 'default')) {
+      const candidates = e.wraps ?? [e.name];
+      defaults.set(e.file, candidates.find((c) => declares.get(e.file)?.has(c)) ?? candidates[0]);
+    }
     if (e.source === undefined) continue;
     const list = reexports.get(e.file);
     if (list) list.push(e);

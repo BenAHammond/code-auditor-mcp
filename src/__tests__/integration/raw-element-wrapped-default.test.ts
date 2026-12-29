@@ -57,6 +57,9 @@ describe('raw-element with a wrapped default export beside other components', ()
     // outer argument); the importers call it StyledButton, so only the recorded binding can name Button.
     ['styled(Button)`…`', 'declare const styled: any;\nexport default styled(Button)`color: red;`;', BUTTON, 'StyledButton'],
     ['styled(Button)({ … })', "declare const styled: any;\nexport default styled(Button)({ color: 'red' });", BUTTON, 'StyledButton'],
+    // The component is not always the first argument: of the candidates, the one that is a component.
+    ['styled(Button)(styles)', "declare const styled: any;\nconst styles = { color: 'red' };\nexport default styled(Button)(styles);", BUTTON, 'StyledButton'],
+    ['withTheme(theme, Button)', 'declare const withTheme: any;\nconst theme = {};\nexport default withTheme(theme, Button);', BUTTON, 'ThemedButton'],
     // A default no binding names at all: the tag decides, as before.
     ['new Store(Button)', 'declare const Store: any;\nexport default new Store(Button);', BUTTON],
   ])('names ui/Button.tsx through %s', async (_label, defaultLine, button, local?: string) => {
@@ -74,6 +77,8 @@ describe('raw-element when a file\'s default is a different component from its B
   it.each([
     ['memo(LinkButton)', 'export default memo(LinkButton);'],
     ['an anonymous arrow', 'export default () => <a href="#" />;'],
+    ['memo(() => …)', 'export default memo(() => <a href="#" />);'],
+    ['forwardRef((props, ref) => …)', "import { forwardRef } from 'react';\nexport default forwardRef((props, ref) => <a href=\"#\" />);"],
   ])('names kit/Button.tsx when the default is %s', async (_label, defaultLine) => {
     const found = await rawElementFindings({
       'src/kit/Button.tsx': '/** The kit button. */\nexport function Button() {\n  return <button className="kit" />;\n}\n',

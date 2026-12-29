@@ -51,36 +51,39 @@ const FUNCTION_LIKE = new Set(['function_expression', 'function', 'generator_fun
  * name, a named function or class expression's name, `*default*` for an
  * anonymous one. Any other expression (a call, `new`, an assignment) binds
  * nothing a consumer can name: `name` is undefined, and a call may still
- * record the binding it `wraps`, which only a renderer reads.
+ * record the bindings it `wraps`, which only a renderer reads.
  */
-function defaultBinding(value: SyntaxNode): { name?: string; wraps?: string } {
+function defaultBinding(value: SyntaxNode): { name?: string; wraps?: string[] } {
   if (TRANSPARENT.has(value.type)) return value.namedChildren[0] ? defaultBinding(value.namedChildren[0]) : {};
   if (value.type === 'identifier') return { name: value.text };
   if (FUNCTION_LIKE.has(value.type)) return { name: value.childForFieldName('name')?.text ?? ANONYMOUS_DEFAULT };
   if (value.type === 'call_expression') {
-    const wraps = wrappedBinding(value);
-    return wraps === undefined ? {} : { wraps };
+    const wraps = wrappedBindings(value);
+    return wraps.length === 0 ? {} : { wraps };
   }
   return {};
 }
 
 /**
- * The binding a wrapping call wraps: its first argument's (`memo(Button)`,
- * `forwardRef(function Button …)`), else its callee call's (`styled(Button)\`…\``,
- * `styled(Button)({ … })`); `connect(map)(Panel)` wraps Panel.
+ * The bindings a wrapping call may wrap, nearest first: its own arguments,
+ * then its callee call's (`connect(map)(Panel)` → Panel, map;
+ * `styled(Button)(styles)` → styles, Button; `memo(() => …)` → `*default*`).
+ * Which of them is the component, only a reader that knows the components
+ * can say.
  */
-function wrappedBinding(call: SyntaxNode): string | undefined {
+function wrappedBindings(call: SyntaxNode): string[] {
+  const out: string[] = [];
   const args = call.childForFieldName('arguments');
-  let first = args?.type === 'arguments' ? args.namedChildren[0] : undefined;
-  while (first && TRANSPARENT.has(first.type)) first = first.namedChildren[0];
-  const fromArg = !first ? undefined
-    : first.type === 'identifier' ? first.text
-    : FUNCTION_LIKE.has(first.type) ? first.childForFieldName('name')?.text
-    : first.type === 'call_expression' ? wrappedBinding(first)
-    : undefined;
-  if (fromArg !== undefined) return fromArg;
+  for (let arg of args?.type === 'arguments' ? args.namedChildren : []) {
+    while (arg && TRANSPARENT.has(arg.type)) arg = arg.namedChildren[0];
+    if (!arg) continue;
+    if (arg.type === 'identifier') out.push(arg.text);
+    else if (FUNCTION_LIKE.has(arg.type)) out.push(arg.childForFieldName('name')?.text ?? ANONYMOUS_DEFAULT);
+    else if (arg.type === 'call_expression') out.push(...wrappedBindings(arg));
+  }
   const callee = call.childForFieldName('function');
-  return callee?.type === 'call_expression' ? wrappedBinding(callee) : undefined;
+  if (callee?.type === 'call_expression') out.push(...wrappedBindings(callee));
+  return out;
 }
 
 /**
@@ -102,8 +105,8 @@ export function collectExports(
   ast: AST,
   adapter: LanguageAdapter,
   sourceCode: string,
-): Array<{ name: string; source?: string; isDefault: boolean; exported?: string; wraps?: string }> {
-  const out: Array<{ name: string; source?: string; isDefault: boolean; exported?: string; wraps?: string }> = [];
+): Array<{ name: string; source?: string; isDefault: boolean; exported?: string; wraps?: string[] }> {
+  const out: Array<{ name: string; source?: string; isDefault: boolean; exported?: string; wraps?: string[] }> = [];
   const stmts = adapter.findNodes(ast, { type: 'export_statement' });
 
   for (const stmt of stmts) {
