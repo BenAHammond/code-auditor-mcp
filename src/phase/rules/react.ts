@@ -2,7 +2,7 @@
  * Spec 68 §3.2 — the react slice, migrated to `analyze(ctx)`.
  *
  * Per component, `analyzeComponent`; across components,
- * `checkCircularDependencies` / `checkErrorBoundaryUsage` / `checkRawElements`.
+ * `checkErrorBoundaryUsage` / `checkRawElements`.
  * Both read the `react-component` fact, whose producer (`scanParsedFile`) did
  * the tree-sitter walk that builds the component universe and lets the tree die
  * with the file.
@@ -11,9 +11,9 @@
  * and run the detectors over it. `extractHooks` is pinned true in the producer;
  * `hooks-naming` gates on `checkHooksRules` itself.
  *
- * `complexity` aggregates both emitters that share the rule ID:
- * the per-component `checkComponentComplexity` (inside `analyzeComponent`) and
- * the cross-component `checkCircularDependencies`. `performance` likewise
+ * `complexity` is the per-component `checkComponentComplexity` (inside
+ * `analyzeComponent`); a cycle of components rendering each other is an import
+ * cycle, which circular-dependency reports, once. `performance`
  * aggregates every `analyzeComponent` finding whose `rule` is `performance`
  * (memoization, inline-`onClick`, and missing-list-keys all share it).
  *
@@ -33,12 +33,10 @@ import type { ReactComponentScan } from '../../facts/react.js';
 import type { ReactViolation, ReactAnalyzerConfig, ComponentScanResult } from '../../types.js';
 import {
   analyzeComponent,
-  checkCircularDependencies,
   checkErrorBoundaryUsage,
   checkRawElements,
   DEFAULT_REACT_CONFIG,
 } from '../../analyzers/reactAnalyzer.js';
-import { buildComponentTree } from '../../core/componentTree.js';
 import { registryFields } from '../../analyzers/ruleRegistry.js';
 
 /** The shared declaration for every react rule in this slice. */
@@ -111,7 +109,9 @@ function memoVisibleIn(sr: ComponentScanResult, memoByFile: ReadonlyMap<string, 
   for (const imp of sr.imports ?? []) {
     imported.add(imp.name);
     const target = imp.candidates?.find((file) => memoByFile.has(file));
-    if (target !== undefined ? memoByFile.get(target)?.has(imp.name) : anywhere.has(imp.name)) visible.add(imp.name);
+    // The module's own name for it (`Cell` for `{ Cell as Other }`); a default import goes by its local name.
+    const theirs = imp.imported !== undefined && imp.imported !== 'default' ? imp.imported : imp.name;
+    if (target !== undefined ? memoByFile.get(target)?.has(theirs) : anywhere.has(theirs)) visible.add(imp.name);
   }
   for (const name of anywhere) if (!declared.has(name) && !imported.has(name)) visible.add(name);
   return visible;
@@ -130,12 +130,9 @@ const complexity: RuleDefinition<ReactNeeds> = {
   analyze(ctx): Finding[] {
     const all = scans(ctx.facts['react-component']);
     const cfg = reactConfig(ctx.thresholds);
-    const findings = perComponent(all, cfg)
+    return perComponent(all, cfg)
       .filter((v) => v.rule === 'complexity')
       .map(toFinding);
-    // The cross-component arm runs unconditionally in the legacy finalizer.
-    findings.push(...checkCircularDependencies(buildComponentTree(all)).map(toFinding));
-    return findings;
   },
 };
 

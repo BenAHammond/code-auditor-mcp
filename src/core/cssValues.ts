@@ -329,7 +329,9 @@ function tryNormalizeLength(raw: string): NormalizedLength | null {
   const unit = match[2] || 'px'; // Unitless values: treat as px
   const scale = PX_PER_UNIT[unit];
   // A unit relative to its context (em, %, vh, ch, ...) stays in that unit: it has no fixed px size.
-  return scale === undefined ? { type: 'length', value, unit } : { type: 'length', value: value * scale, unit: 'px' };
+  // A converted size is rounded to 1/10000 px, past any visible difference, so the conversion's float
+  // error neither misses a scale step (2.54mm is 9.6px, not 9.600000000000001) nor prints in a message.
+  return scale === undefined ? { type: 'length', value, unit } : { type: 'length', value: Math.round(value * scale * 1e4) / 1e4, unit: 'px' };
 }
 
 /**

@@ -11,7 +11,7 @@
  * visitor ran — projected onto plain data before the AST dies with the file.
  * The rules re-cast this shape back to `ComponentMetadata`/`ComponentScanResult`
  * (structurally identical) and run the existing `analyzeComponent` /
- * `checkCircularDependencies` / `checkErrorBoundaryUsage` / `checkRawElements`
+ * `checkErrorBoundaryUsage` / `checkRawElements`
  * detectors.
  */
 export type ReactComponentScan = {

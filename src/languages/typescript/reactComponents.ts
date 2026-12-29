@@ -13,7 +13,7 @@
  * universe (metadata, imports, JSX elements, hooks, props, complexity). The
  * rules own the classification: they re-cast the fact back to
  * `ComponentScanResult` (structurally identical) and run the existing
- * `analyzeComponent` / `checkCircularDependencies` / `checkErrorBoundaryUsage` /
+ * `analyzeComponent` / `checkErrorBoundaryUsage` /
  * `checkRawElements` detectors.
  *
  * `extractHooks` is always true here: `hooks-naming` gates on

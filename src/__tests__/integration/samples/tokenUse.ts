@@ -62,6 +62,8 @@ export const TOKEN_USE_CASES: CaseSamples = {
       scaled('a value equal to a named spacing token is the project\'s own', 'app.css', sheet('margin-top', '3px'), GAP_STEPS),
       scaled('a value referencing a token is not judged', 'app.css', sheet('margin-top', 'var(--space-odd)'), STEPS),
       scaled('a typography scale named by role is a scale: its sizes are on it', 'app.css', sheet('font-size', '12px', '13px'), ROLES),
+      scaled('a metric length equal to a step once converted is on the scale', 'app.css', sheet('margin-top', '2.54mm'),
+        rootVars(['4.8px', '9.6px', '14.4px', '19.2px'].map((v, i) => [`--space-${i + 1}`, v]))),
     ],
     invalid: [
       scaled('a scale of numbered steps judges, naming the nearest steps', 'app.css', sheet('margin-top', '13px'), STEPS,
@@ -76,6 +78,8 @@ export const TOKEN_USE_CASES: CaseSamples = {
         { count: 1, mentions: ['Off-scale "padding" values: "13px" (13px; Nearest scale values: var(--space-3) (12px) or var(--space-4) (16px)), "5px" (5px; Nearest scale values: var(--space-1) (4px) or var(--space-2) (8px))'] }),
       scaled('a role-named typography scale judges a size between its steps', 'app.css', sheet('font-size', '14px'), ROLES,
         { count: 1, mentions: ['Nearest scale values: var(--text-small) (13px) or var(--text-body) (15px)'] }),
+      scaled('a metric length off the scale prints its px size rounded', 'app.css', sheet('margin-top', '1mm'), STEPS,
+        { count: 1, mentions: ['Off-scale "margin-top" value: "1mm" (3.7795px)'] }),
     ],
   },
   'styles/mechanism-fragmentation': {

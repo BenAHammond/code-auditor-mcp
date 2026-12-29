@@ -137,6 +137,14 @@ export const REACT_CASES: CaseSamples = {
         code: [1, 2, 3, 4, 5].map((i) => `/** Pick ${i}. */\nexport function Pick${i}() {\n  return <select />;\n}\n`).join('\n') },
     ],
   },
+  'complexity': {
+    valid: [
+      { name: 'two components that render each other: an import cycle, which circular-dependency reports, not a second finding here', path: 'Ping.tsx', ownProject: true,
+        code: "import { Pong } from './Pong';\n\n/** Ping. */\nexport function Ping({ n }: { n: number }) {\n  return n > 0 ? <Pong n={n - 1} /> : <span>ping</span>;\n}\n",
+        files: { 'Pong.tsx': "import { Ping } from './Ping';\n\n/** Pong. */\nexport function Pong({ n }: { n: number }) {\n  return n > 0 ? <Ping n={n - 1} /> : <span>pong</span>;\n}\n" },
+      },
+    ],
+  },
   'missing-props': {
     invalid: [
       { name: 'props typed any validate nothing', path: 'Price.tsx', count: 1,
