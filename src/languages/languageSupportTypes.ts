@@ -303,6 +303,10 @@ export interface LanguageSupport {
    *  config maps (tsconfig `paths`: `components/*`), so project code though it
    *  is shaped like a package. Absent where the language has none. */
   isPathsAlias?(specifier: string, importer: string): boolean;
+  /** Whether a bare specifier names a package of the importing file's own workspace
+   *  (a monorepo member), so project code though shaped like a package. Absent where
+   *  the language has no workspaces. */
+  isWorkspacePackage?(specifier: string, importer: string): boolean;
   /** A SQL template with each package-constant mark replaced by that constant's
    *  text (Go: names a sibling file declares); unchanged where the language has none. */
   fillPackageConstants(template: string, constantSql: ReadonlyMap<string, string>): string;

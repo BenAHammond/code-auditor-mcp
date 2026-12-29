@@ -186,6 +186,17 @@ function namedImportsIn(lines: readonly DiffLine[]): Map<string, { specifier: st
  * fallback. Undefined when it names none of them or the language resolves no
  * file-scoped imports.
  */
+/**
+ * Whether an import specifier names project code: a relative path, a path alias the importing
+ * file's config maps, or a package of the project's own workspace. A library's or test
+ * framework's package is not.
+ */
+function isProjectSpecifier(specifier: string, importer: string): boolean {
+  const support = supportForFile(importer);
+  return !support.isPackageSpecifier(specifier) || support.isPathsAlias?.(specifier, importer) === true
+    || support.isWorkspacePackage?.(specifier, importer) === true;
+}
+
 function resolvesTo(specifier: string, testFile: string, files: ReadonlySet<string>, projectRoot: string | undefined): string | undefined {
   if (files.size === 0) return undefined;
   const written = specifier === '.' || specifier === '..' ? `${specifier}/` : specifier;
@@ -236,12 +247,12 @@ export function testsDeletedCode(
   };
   // Only project code can have been deleted: a test framework's or library's
   // name (`expect` from vitest, whose import a deleted test file also removes)
-  // is not the subject, unless its specifier is a bare tsconfig alias to a known module.
+  // is not the subject, unless its specifier is project code (a workspace package, a path
+  // alias) or a bare tsconfig alias to a known module.
   const known = new Set([...read, ...deleted]);
-  const support = supportForFile(diff.file);
   const fromProject = (name: string): boolean => {
     const specifier = removedImports.get(name) as string;
-    return !support.isPackageSpecifier(specifier) || resolvesTo(specifier, diff.file, known, projectRoot) !== undefined;
+    return isProjectSpecifier(specifier, diff.file) || resolvesTo(specifier, diff.file, known, projectRoot) !== undefined;
   };
   const calledNames = [...weakening.text.matchAll(CALLED)].map((m) => m[1]);
   const called = calledNames.filter((name) => removedImports.has(name) && fromProject(name));
@@ -264,7 +275,7 @@ export function testsDeletedCode(
   };
   const callsKept = calledNames.some((name) => {
     const specifier = keptImports.get(name);
-    return specifier !== undefined && !support.isPackageSpecifier(specifier) && !handedOn(name, specifier);
+    return specifier !== undefined && isProjectSpecifier(specifier, diff.file) && !handedOn(name, specifier);
   });
   const inTest = (): string[] => {
     const test = enclosingRemovedTest(diff, weakening.testLine).map((l) => l.text).join('\n');
@@ -416,7 +427,9 @@ export function testsMovedIntoHelper(weakening: WeakenedTest, diff: FileDiff, he
  * beside it (a test that shares its subject's package directory imports
  * nothing: `crypto_test.go` tests `crypto.go`), or every project module it
  * imports is a file the edit deletes (`calendar-month-picker.test.tsx` importing
- * only `@/components/CalendarView/MonthPicker`). Then every check it held was
+ * only `@/components/CalendarView/MonthPicker`). A path alias and a package of the
+ * project's own workspace are project modules: a test of `@acme/pricing` deleted
+ * with its fixture still tests code that exists. Then every check it held was
  * of code that no longer exists, whether or not an assertion calls the subject
  * directly (a class-based spec builds the subject in setup and asserts on its
  * results).
@@ -432,12 +445,11 @@ export function testsDeletedSubject(diff: FileDiff, deleted: ReadonlySet<string>
   const besideIt = [...deleted].some((file) =>
     file !== diff.file && path.dirname(file) === dir && stem(file) === own && path.basename(file) === own + path.extname(file));
   if (besideIt) return true;
-  const support = supportForFile(diff.file);
   const imports = modulesIn(diff.removed).map((specifier) => ({
     specifier, gone: resolvesTo(specifier, diff.file, deleted, projectRoot) !== undefined,
   }));
   if (imports.some(({ specifier, gone }) => gone && stem(specifier) === own)) return true;
-  const fromProject = imports.filter(({ specifier, gone }) => gone || !support.isPackageSpecifier(specifier) || support.isPathsAlias?.(specifier, diff.file));
+  const fromProject = imports.filter(({ specifier, gone }) => gone || isProjectSpecifier(specifier, diff.file));
   return fromProject.length > 0 && fromProject.every(({ gone }) => gone);
 }
 
@@ -456,7 +468,12 @@ export type SourceEdits = Readonly<Record<string, SourceEdit>>;
  * either of a file the edit deletes (`TagsSection` dropping `./TagBlurMenu`)
  * or of a name its module no longer exports (`getTagRuleUsage` from
  * `@/lib/tag`). A name the module imports again in the same edit, from
- * anywhere, was moved, not dropped. Only a whole removed test counts: a
+ * anywhere, was moved, not dropped. The removed test must name what was dropped
+ * (`opens the blur menu` for `TagBlurMenu`; `settings-tag-rule-count.test.tsx` for
+ * `getTagRuleUsage`), in its text or its file's name: a word of the dropped name
+ * that is not also a word of the surviving module's own name. A test of the module's
+ * other behaviour (`computes tax`, removed while `./round` is inlined and the
+ * rate changes) is a weakening, not a removed feature. Only a whole removed test counts: a
  * deleted test file, or an assertion whose removed block opens a test (`it(`).
  * Removing a few assertions from a test that stays is not a removed feature.
  * @param weakening - The removed assertion; undefined for a deleted test file as a whole.
@@ -484,16 +501,33 @@ export function testsRemovedFeature(
     .map((specifier) => resolvesTo(specifier, diff.file, changed, projectRoot))
     .filter((m): m is string => m !== undefined && !deleted.has(m)));
   const exported = new Set(exportsAfter.keys());
+  // The test file's name describes what it tests (`settings-tag-rule-count.test.tsx`).
+  const testWords = nameWords([stem(diff.file), ...(weakening ? removedBlock(diff, weakening.testLine) : diff.removed).map((l) => l.text)].join('\n'));
   return [...subjects].some((module) => {
+    const ownWords = nameWords(stem(module));
+    const namesIt = (...dropped: string[]): boolean =>
+      [...nameWords(dropped.join(' '))].some((w) => testWords.has(w) && !ownWords.has(w));
     const reimported = importsIn(edits[module]?.added ?? []);
     const dropped = [...importsIn(edits[module]?.removed ?? [])].filter(([name]) => !reimported.has(name));
-    if (dropped.some(([, specifier]) => resolvesTo(specifier, module, deleted, projectRoot) !== undefined)) return true;
-    return [...namedImportsIn(edits[module]?.removed ?? [])].filter(([name]) => !reimported.has(name)).some(([, { specifier, imported }]) => {
+    if (dropped.some(([name, specifier]) => {
+      const file = resolvesTo(specifier, module, deleted, projectRoot);
+      return file !== undefined && namesIt(name, stem(file));
+    })) return true;
+    return [...namedImportsIn(edits[module]?.removed ?? [])].filter(([name]) => !reimported.has(name)).some(([name, { specifier, imported }]) => {
       const from = resolvesTo(specifier, module, exported, projectRoot);
       const names = from ? exportsAfter.get(from) : undefined;
-      return names !== undefined && !names.has(imported) && !names.has('*');
+      return names !== undefined && !names.has(imported) && !names.has('*') && namesIt(name, imported);
     });
   });
+}
+
+/**
+ * The words of identifiers and prose in `text`, lowercased, singular, three letters or more:
+ * `TagBlurMenu` gives tag, blur, menu; `'opens the menus'` gives open, the, menu.
+ */
+function nameWords(text: string): Set<string> {
+  return new Set(text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/)
+    .filter((w) => w.length >= 3).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)));
 }
 /** A quoted or template string that is a root-relative route path: `'/api/builds'`, `` `/api/builds/${id}/like` ``. */
 const ROUTE_STRING = /(["'`])(\/(?:[\w.~-]+|\$\{[^}]*\})(?:\/(?:[\w.~-]+|\$\{[^}]*\}))*)\/?(?:\?[^"'`]*)?\1/g;

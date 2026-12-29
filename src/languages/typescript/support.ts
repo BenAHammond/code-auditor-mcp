@@ -10,7 +10,7 @@ import { extractTestFileRoot } from '../readers/functionIndex.js';
 import { isPackageSpecifier } from './moduleSpecifier.js';
 import { isTsconfigPathsAlias, nearestTsconfigAliases } from './importClassification.js';
 import { tsGuardSurface } from './importedGuards.js';
-import { TsDependencyJudge } from './dependencyJudge.js';
+import { TsDependencyJudge, isWorkspacePackage } from './dependencyJudge.js';
 import { TsDeprecationNotes } from './deprecationNotes.js';
 import { TS_MODULE_SYSTEM } from './moduleSystem.js';
 import { buildTsCallResolver } from './callResolution.js';
@@ -40,6 +40,7 @@ export const TYPESCRIPT_SUPPORT: LanguageSupport = {
   methodsReachableByName: false,
   isPackageSpecifier: (specifier) => isPackageSpecifier(specifier),
   isPathsAlias: (specifier, importer) => isTsconfigPathsAlias(specifier, nearestTsconfigAliases(path.dirname(importer))),
+  isWorkspacePackage,
   fillPackageConstants: (template) => template,
   guardSurface: (exportFacts, projectRoot, scoped) => tsGuardSurface(exportFacts, projectRoot, scoped),
   promiseReturning: (calls, projectRoot) => asyncFloatingCalls(calls, projectRoot),

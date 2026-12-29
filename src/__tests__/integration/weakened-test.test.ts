@@ -40,6 +40,8 @@ const SPEC_HEADER = ['diff --git a/src/price.spec.ts b/src/price.spec.ts', '--- 
 /** A hunk header for an edit that replaces line 2. */
 const LINE_2_HUNK = '@@ -2 +2 @@';
 const LINE_3_HUNK = '@@ -3 +3 @@';
+/** A hunk header for an edit that replaces three opening lines with two. */
+const THREE_TO_TWO_HUNK = '@@ -1,3 +1,2 @@';
 /** The hunk header of an edit that removes line 2 (an import). */
 const LINE_2_REMOVED = '@@ -2 +1,0 @@';
 /** The edit's change to src/price.ts (line 3). */
@@ -513,7 +515,7 @@ describe('a removed test of a feature the edit removes from a component that sta
       ...(featureRemoved ? {} : { 'src/menu.ts': "/** m */\nexport const menu = (): string => 'menu';\n" }),
     });
     const sectionHunk = moved ? ['@@ -1 +1 @@', `-${SECTION_BEFORE[0]}`, `+${after[0]}`] : featureRemoved
-      ? ['@@ -1,3 +1,2 @@', ...SECTION_BEFORE.map((l) => `-${l}`), ...SECTION_AFTER.map((l) => `+${l}`)]
+      ? [THREE_TO_TWO_HUNK, ...SECTION_BEFORE.map((l) => `-${l}`), ...SECTION_AFTER.map((l) => `+${l}`)]
       : [LINE_3_HUNK, `-${SECTION_BEFORE[2]}`, `+${after[2]}`];
     const diff = [
       'diff --git a/src/section.ts b/src/section.ts', '--- a/src/section.ts', '+++ b/src/section.ts', ...sectionHunk,
@@ -544,12 +546,12 @@ describe('a removed test of a feature the edit removes from a component that sta
 
   /**
    * An edit that deletes src/rule-count.spec.ts (testing src/section.ts) and
-   * removes `usage` from src/tag.ts and section.ts's import of it.
+   * removes `ruleUsage` from src/tag.ts and section.ts's import of it.
    */
   it('does not report a deleted test file when the component drops its import of an export the edit removes', async () => {
     const spec = [VITEST_IMPORT, "import { section } from './section.js';", "it('counts', () => {", "  expect(section()).toContain('2');", '});'];
-    const sectionBefore = ["import { usage } from './tag.js';", '/** s */', 'export const section = (): string => `tags ${usage()}`;'];
-    const tagBefore = ['/** u */', "export const usage = (): string => '2';", '/** l */', "export const label = (): string => 'l';"];
+    const sectionBefore = ["import { ruleUsage } from './tag.js';", '/** s */', 'export const section = (): string => `tags ${ruleUsage()}`;'];
+    const tagBefore = ['/** u */', "export const ruleUsage = (): string => '2';", '/** l */', "export const label = (): string => 'l';"];
     const tagAfter = ['/** l */', "export const label = (): string => 'l';"];
     const dir = workspace('ca-weak-feature-export-', {
       'package.json': '{"name":"we","type":"module"}\n',
@@ -557,7 +559,7 @@ describe('a removed test of a feature the edit removes from a component that sta
       'src/tag.ts': `${tagAfter.join('\n')}\n`,
     });
     const diff = [
-      'diff --git a/src/section.ts b/src/section.ts', '--- a/src/section.ts', '+++ b/src/section.ts', '@@ -1,3 +1,2 @@',
+      'diff --git a/src/section.ts b/src/section.ts', '--- a/src/section.ts', '+++ b/src/section.ts', THREE_TO_TWO_HUNK,
       ...sectionBefore.map((l) => `-${l}`), ...SECTION_AFTER.map((l) => `+${l}`),
       'diff --git a/src/tag.ts b/src/tag.ts', '--- a/src/tag.ts', '+++ b/src/tag.ts', '@@ -1,4 +1,2 @@',
       ...tagBefore.map((l) => `-${l}`), ...tagAfter.map((l) => `+${l}`),
@@ -566,6 +568,66 @@ describe('a removed test of a feature the edit removes from a component that sta
     ].join('\n');
     stubEdit(dir, diff, ['src/rule-count.spec.ts']);
     expect(await weakenedFindings(dir, 'src/section.ts', 'src/tag.ts')).toEqual([]);
+  });
+});
+
+describe('a removed test that names nothing the edit dropped', () => {
+  /**
+   * An edit that deletes src/price-round.ts and inlines it into src/price.ts (dropping the
+   * import), changes the tax rate, and removes `computes the price tax` from src/price.spec.ts.
+   * The test checked the rate, not the rounding: dropping ./price-round is no excuse for removing
+   * it. `price` is shared, but it names the module that stays, not what was dropped.
+   */
+  it('reports a removed test of other behaviour of the module whose dependency the edit deleted', async () => {
+    const priceBefore = ["import { round2 } from './price-round.js';", '/** t */', 'export const tax = (n: number): number => round2(n * 0.2);'];
+    const priceAfter = ['/** t */', 'export const tax = (n: number): number => Math.round(n * 25) / 100;'];
+    const roundText = ['/** r */', 'export const round2 = (n: number): number => Math.round(n * 100) / 100;'];
+    const kept = [VITEST_IMPORT, "import { tax } from './price.js';", "it('is a number', () => {", "  expect(typeof tax(1)).toBe('number');", '});'];
+    const removed = ["it('computes the price tax', () => {", '  expect(tax(10)).toBe(2);', '});'];
+    const dir = workspace('ca-weak-unnamed-', {
+      'package.json': '{"name":"wu","type":"module"}\n',
+      'src/price.ts': `${priceAfter.join('\n')}\n`,
+      'src/price.spec.ts': `${kept.join('\n')}\n`,
+    });
+    const diff = [
+      'diff --git a/src/price.ts b/src/price.ts', '--- a/src/price.ts', '+++ b/src/price.ts', THREE_TO_TWO_HUNK,
+      ...priceBefore.map((l) => `-${l}`), ...priceAfter.map((l) => `+${l}`),
+      ...SPEC_HEADER,
+      `@@ -6,${removed.length} +5,0 @@`, ...removed.map((l) => `-${l}`),
+      ...deletionHunk('src/price-round.ts', roundText),
+      '',
+    ].join('\n');
+    stubEdit(dir, diff, ['src/price-round.ts']);
+    const found = await weakenedFindings(dir, 'src/price.ts');
+    expect(found.map((v) => v.message)).toEqual([expect.stringContaining('expect(tax(10)).toBe(2)')]);
+  });
+});
+
+describe('a deleted test of a workspace package', () => {
+  /**
+   * An edit in a monorepo that deletes packages/app/test/total.test.ts and its fixture, and
+   * changes `total` in the workspace package @acme/pricing it imports. The fixture was the only
+   * relative import, but the subject is a project package that still exists.
+   */
+  it('reports the deleted test though its only relative import was deleted with it', async () => {
+    const test = [VITEST_IMPORT, "import { total } from '@acme/pricing';", "import { cart } from './fixtures/cart.js';", '', "it('totals the cart', () => {", '  expect(total(cart)).toBe(6);', '});'];
+    const dir = workspace('ca-weak-workspace-', {
+      'package.json': '{"name":"root","private":true,"workspaces":["packages/*"]}\n',
+      'packages/app/package.json': '{"name":"@acme/app","type":"module","dependencies":{"@acme/pricing":"workspace:*"}}\n',
+      'packages/app/src/app.ts': "/** a */\nexport const app = 1;\n",
+      'packages/pricing/package.json': '{"name":"@acme/pricing","main":"src/index.ts","type":"module"}\n',
+      'packages/pricing/src/index.ts': '/** t */\nexport function total(items: number[]): number {\n  return items.reduce((a, b) => a + b, 1);\n}\n',
+    });
+    const diff = [
+      'diff --git a/packages/pricing/src/index.ts b/packages/pricing/src/index.ts', '--- a/packages/pricing/src/index.ts', '+++ b/packages/pricing/src/index.ts',
+      '@@ -3 +3 @@', '-  return items.reduce((a, b) => a + b, 0);', '+  return items.reduce((a, b) => a + b, 1);',
+      ...deletionHunk('packages/app/test/total.test.ts', test),
+      ...deletionHunk('packages/app/test/fixtures/cart.ts', ['export const cart = [1, 2, 3];']),
+      '',
+    ].join('\n');
+    stubEdit(dir, diff, ['packages/app/test/total.test.ts', 'packages/app/test/fixtures/cart.ts']);
+    const found = await weakenedFindings(dir, 'packages/pricing/src/index.ts');
+    expect(found.map((v) => v.message)).toEqual([expect.stringContaining('expect(total(cart)).toBe(6)')]);
   });
 });
 
@@ -957,7 +1019,7 @@ describe('a test file the edit only removes lines from, holding older findings',
     const kept = ['// TODO: cover the refund path', PRICE_IMPORT, '', "it('prices', () => {",
       '  // @ts-ignore legacy fixture', '  const n: number = price(2 as any);', '  expect(n).toBe(4);', '});'];
     const dir = workspace('ca-weak-older-', { 'src/price.spec.ts': `${kept.join('\n')}\n`, 'src/price.ts': '/** Doubles. */\nexport const price = (n: number): number => n * 2;\n' });
-    stubEdit(dir, ['diff --git a/src/price.spec.ts b/src/price.spec.ts', '--- a/src/price.spec.ts', '+++ b/src/price.spec.ts',
+    stubEdit(dir, [...SPEC_HEADER,
       '@@ -8,0 +7 @@', '-  expect(price(3)).toBe(6);', ''].join('\n'));
     const result = await runAudit({ projectRoot: dir, scope: [join(dir, 'src/price.spec.ts')] } as never);
     const onEdit = violationsOf(result).filter((v) => v.file.endsWith('price.spec.ts')).map((v) => v.rule);

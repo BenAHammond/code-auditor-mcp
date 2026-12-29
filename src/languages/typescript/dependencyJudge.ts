@@ -172,6 +172,43 @@ function workspaceMembers(dir: string, workspaces: unknown): string[] {
   return names;
 }
 
+const workspaceNamesByDir = new Map<string, ReadonlySet<string>>();
+
+/**
+ * The package names of every workspace a directory sits in: the members each package.json
+ * (`workspaces`) or pnpm-workspace.yaml from `dir` upward declares. Cached per directory.
+ * @param dir - The directory to start from (absolute).
+ * @returns The workspace members' package names.
+ */
+function workspaceNamesAbove(dir: string): ReadonlySet<string> {
+  const hit = workspaceNamesByDir.get(dir);
+  if (hit) return hit;
+  const parent = path.dirname(dir);
+  const names = new Set(parent === dir ? [] : workspaceNamesAbove(parent));
+  const text = readText(path.join(dir, 'package.json'));
+  let workspaces: unknown;
+  try {
+    workspaces = text === null ? undefined : (JSON.parse(text) as { workspaces?: unknown }).workspaces;
+  } catch {
+    workspaces = undefined;
+  }
+  for (const member of workspaceMembers(dir, workspaces)) names.add(member);
+  workspaceNamesByDir.set(dir, names);
+  return names;
+}
+
+/**
+ * Whether a bare specifier names a package of the importing file's own workspace (a monorepo
+ * member: `@acme/pricing` beside `packages/app`), so project code though shaped like a package.
+ * @param specifier - The import specifier.
+ * @param importer - The importing file (absolute).
+ * @returns Whether the specifier's package is a workspace member.
+ */
+export function isWorkspacePackage(specifier: string, importer: string): boolean {
+  if (specifier.startsWith('.') || specifier.startsWith('/')) return false;
+  return workspaceNamesAbove(path.dirname(importer)).has(packageName(specifier));
+}
+
 /** The immediate subdirectories of `dir`. */
 function subdirectories(dir: string): string[] {
   try {
