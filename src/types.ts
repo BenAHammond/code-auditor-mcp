@@ -382,6 +382,10 @@ export interface VisitorContext {
   filePath: string;
   config: Record<string, unknown>;
   abortSignal?: AbortSignal;
+  /** The file is taken out of analysis by a path profile (`excludeFromAnalysis`):
+   *  only a visitor that `feedsInvariants` sees it, to give the invariants what
+   *  they read, which ignore path profiles. */
+  analysisExcluded?: boolean;
 }
 
 /** Context passed to reducers in stages 3 and 4. */
@@ -436,6 +440,10 @@ export interface Stage2Visitor {
    *  Undefined = backward-compat: receives all parsed tuples, skips raw tuples.
    *  Set to e.g. ['.sql'] to receive raw tuples for .sql files. */
   extensions?: string[];
+  /** The visitor supplies facts the invariants read (imports, exports), so it
+   *  also runs on a file a path profile takes out of analysis, with
+   *  `context.analysisExcluded` set: invariants ignore path profiles. */
+  feedsInvariants?: true;
   visit(ast: unknown, adapter: unknown, context: VisitorContext, sourceCode: string): Promise<VisitorResult>;
   getRuleIds(): string[];
   defaultConfig: Record<string, unknown>;

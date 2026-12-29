@@ -351,8 +351,9 @@ export async function runStage2(
       const fileExt = path.extname(tuple.file);
       for (const visitor of visitors) {
         // Spec 44 reason 7 — a path-profile `excludeFromAnalysis` opt-out skips
-        // every visitor for this file (no stage-2 work runs).
-        if (fileAnalysisExcluded) continue;
+        // every visitor for this file, except one feeding the invariants, which
+        // ignore path profiles (it gives them the file's imports and exports).
+        if (fileAnalysisExcluded && !visitor.feedsInvariants) continue;
         // Dispatch check: backward-compat visitors see only parsed tuples.
         // Visitors that declare extensions see only tuples whose extension they consume.
         if (visitor.extensions) {
@@ -369,6 +370,7 @@ export async function runStage2(
           filePath: tuple.file,
           config: visitorConfig,
           abortSignal: config.abortSignal,
+          ...(fileAnalysisExcluded ? { analysisExcluded: true } : {}),
         };
 
         try {

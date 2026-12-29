@@ -170,10 +170,20 @@ export function createFunctionIndexVisitor(): Stage2Visitor {
   return {
     name: 'function-index',
     stage: 'visitor',
+    feedsInvariants: true,
     getRuleIds: () => [],
     async visit(ast: unknown, adapter: unknown, context: VisitorContext, sourceCode: string) {
       const filePath = context.filePath;
       if (!filePath) return { violations: [], facts: {} };
+
+      // A file a path profile takes out of analysis is not indexed; the
+      // invariants still judge it, so it gets its imports and exports alone.
+      if (context.analysisExcluded) {
+        const { imports, exports } = collectImportExportFacts({
+          ast: ast as AST, adapter: adapter as LanguageAdapter, sourceCode, filePath, context, indexFacts: [],
+        });
+        return { violations: [], facts: { [filePath]: { imports, exports: exports.map((exp) => ({ ...exp, kind: null })) } } };
+      }
 
       const indexFacts: IndexFactsEntry[] = [];
 

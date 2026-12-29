@@ -1,7 +1,9 @@
 /**
  * Invariants ignore path profiles and always gate: a profile that takes a
  * directory out of the gate (`excludeFromGate`) holds out the built-in rules'
- * findings there, but never an invariant the project declared for it. Driven
+ * findings there, but never an invariant the project declared for it; one that
+ * takes it out of analysis (`excludeFromAnalysis`) skips the built-in rules
+ * there, but never the invariants. Driven
  * through `changed --json`, the hook's contract: exit 2 when a finding blocks.
  *
  * Integration suite — the real CLI in-process, on the in-memory overlay.
@@ -45,5 +47,16 @@ describe('a path profile excluding a directory from the gate', () => {
     const out = await changed({ pathProfiles: LEGACY });
     expect(out.rules.length).toBeGreaterThan(0);
     expect(out.exitCode).toBe(0);
+  }, 60_000);
+});
+
+describe('a path profile taking a directory out of analysis', () => {
+  const SKIPPED = [{ name: 'vendored', paths: ['src/**'], overrides: { excludeFromAnalysis: true } }];
+  const rules = [{ id: 'no-lodash', kind: 'import-ban', severity: 'critical', module: 'lodash', message: 'Use the standard library' }];
+
+  it('still blocks on an invariant there', async () => {
+    const out = await changed({ rules, pathProfiles: SKIPPED });
+    expect(out.rules).toEqual(['no-lodash']);
+    expect(out.exitCode).toBe(2);
   }, 60_000);
 });
