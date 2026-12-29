@@ -89,6 +89,11 @@ export const TS_READER_CASES: CaseSamples = {
         + 'export async function rows(sql: string): Promise<unknown[]> {\n  try { return await db.query(sql) } catch { return [] }\n}\n'
         + 'export async function user(id: string): Promise<unknown> {\n  try {\n    return await fetchUser(id);\n  } catch (err) {\n    return null;\n  }\n}\n',
         { count: 2 }),
+      ts('a default a returned .then turns into success, and a local wrapper exported through an object shorthand',
+        "import { writeFile, readFile } from 'node:fs/promises';\n"
+        + 'export function save(p: string, s: string): Promise<boolean> { return writeFile(p, s).catch(() => null).then(() => true); }\n'
+        + "const load = (p: string) => readFile(p, 'utf8').catch(() => '');\nexport const api = { load };\nexport async function warm() { await load('x'); }\n",
+        { count: 2 }),
       ts('a generator expression bounds its body: its own dropped I/O error counts, not the try around its definition',
         'declare const db: { query(s: string): Promise<unknown[]> };\n'
         + 'export function stream(sql: string): () => AsyncGenerator<never, unknown[]> {\n  try {\n    const rows = async function* () {\n'

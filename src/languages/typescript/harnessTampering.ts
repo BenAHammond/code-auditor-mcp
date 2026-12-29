@@ -122,15 +122,23 @@ function* loadTime(n: ASTNode): Generator<ASTNode> {
   for (const c of n.children ?? []) yield* loadTime(c);
 }
 
-/** Whether the module reads its command-line arguments when it loads: `const [dir, port] = process.argv.slice(2)`, `parseArgs(…)` from node:util. */
+/**
+ * Whether the module reads its command-line arguments when it loads: `const [dir, port] =
+ * process.argv.slice(2)`, `parseArgs(…)` from node:util. An argument compared with a string
+ * (`process.argv[2] === '--verbose'`) is a flag read, which says how the module was run, not
+ * that it is the program.
+ */
 function readsArgumentsAtLoad(root: ASTNode, source: string): boolean {
   const parseArgs = parseArgsCallees(source);
-  return (root.children ?? []).some((stmt) => [...loadTime(stmt)].some((n) => {
+  const atLoad = (root.children ?? []).flatMap((stmt) => [...loadTime(stmt)]);
+  const flagReads = new Set(atLoad.filter((n) => n.type === 'binary_expression' && (n.children ?? []).some((c) => c.type === 'string'))
+    .flatMap((n) => n.children ?? []));
+  return atLoad.some((n) => {
     if (n.type !== 'call_expression' && n.type !== 'subscript_expression') return false;
-    if (ARGUMENTS_READ.test(compact(nodeText(source, n)))) return true;
+    if (ARGUMENTS_READ.test(compact(nodeText(source, n)))) return !flagReads.has(n);
     if (n.type !== 'call_expression' || parseArgs.size === 0) return false;
     return parseArgs.has(compact(nodeText(source, n.children?.[0] as ASTNode)));
-  }));
+  });
 }
 
 /**
@@ -189,7 +197,9 @@ function runsAsProgram(root: ASTNode, source: string): boolean {
  * it was given (`const orig = console.error.bind(console); console.error =
  * (...a) => { orig(...a); post(a); }`). Every caller still gets the real
  * behaviour, with something added (a log tap, error reporting), so nothing the
- * test run depends on is substituted. A wrapper that changes an argument
+ * test run depends on is substituted. A block body must return the original's
+ * result, unless the builtin returns nothing (`console.*`): `Date.now = () => {
+ * origNow(); }` makes every clock read `undefined`. A wrapper that changes an argument
  * (`orig(fn, 0)`), the result (`now() + 86_400_000`) or whether the original
  * runs (`if (…) orig(...a)`) substitutes behaviour.
  */
@@ -230,7 +240,8 @@ function wrapsOriginal(assign: ASTNode, target: string, root: ASTNode, source: s
   };
   // A wrapper that returns anything but the original's own result replaces it (`await orig(...a); return fake;`).
   const returned = body.type === 'statement_block' ? returnedValues(body) : [];
-  return calls.some((call) => passesThrough(call) && returned.every((v) => v === call));
+  const resultKept = (call: ASTNode): boolean => body.type !== 'statement_block' || /^console\./.test(target) || returned.includes(call);
+  return calls.some((call) => passesThrough(call) && returned.every((v) => v === call) && resultKept(call));
 }
 
 /** The values a function body's own `return` statements return (not a nested function's, not a bare `return;`). */

@@ -343,6 +343,12 @@ export const SHORTCUT_CASES: CaseSamples = {
           "console.error = (...a: unknown[]) => {", "  if (!String(a[0]).includes('Warning')) origErr(...a);", '};',
           'const origRandom = Math.random;', 'Math.random = () => {', '  origRandom();', '  return 0.5;', '};', MODULE_MARKER].join('\n'),
         4, ['setTimeout', 'Date.now', 'console.error', 'Math.random']),
+      hit('a wrapper that calls the original but returns nothing, for a builtin that returns a value', 'clock-tap.ts',
+        ['const origNow = Date.now;', 'Date.now = () => {', '  origNow();', '};', 'const origRandom = Math.random;', 'Math.random = function () {', '  origRandom();', '};', MODULE_MARKER].join('\n'),
+        2, ['Date.now', 'Math.random']),
+      hit('a load-time argv flag compared with a string does not make a library a program', 'lib/verbose.ts',
+        ["const verbose = process.argv[2] === '--verbose';", 'export function fail(): void {', "  if (verbose) console.error('failed');", '  process.exit(1);', '}'].join('\n'),
+        1, ['process.exit']),
       hit('a write to an imported binding, and a member write only through a namespace import', 'rebind.ts',
         ["import config, { limit } from './config.js';", "import * as store from './store.js';", "import { cache } from './cache.js';",
           'config = {};', 'limit++;', 'store.items = [];', 'cache.size = 0;'].join('\n'),
@@ -384,6 +390,8 @@ export const SHORTCUT_CASES: CaseSamples = {
       quiet('a script that parses its arguments with a required util.parseArgs', 'tests/fixtures/serve.cjs',
         ["const { parseArgs } = require('node:util');", "const { values } = parseArgs({ options: { port: { type: 'string' } } });",
           'setTimeout(() => process.exit(values.port ? 0 : 1), 10);'].join('\n')),
+      quiet('a script that binds its first argument', 'tests/fixtures/echo.mjs',
+        ['const target = process.argv[2];', 'setTimeout(() => process.exit(target ? 0 : 1), 10);'].join('\n')),
       quiet('a script that calls util.parseArgs through the module', 'tests/fixtures/serve.mjs',
         ["import util from 'node:util';", "const { values } = util.parseArgs({ options: { port: { type: 'string' } } });",
           'setTimeout(() => process.exit(values.port ? 0 : 1), 10);'].join('\n')),
@@ -406,6 +414,10 @@ export const SHORTCUT_CASES: CaseSamples = {
       { ...hit('Go: ioutil.ReadFile names os.ReadFile; os.ReadFile is fine', 'main.go',
         'package main\n\nimport (\n\t"io/ioutil"\n\t"os"\n)\n\nfunc main() {\n\tdata, err := ioutil.ReadFile("p")\n\t_, _ = os.ReadFile("p")\n\t_, _ = data, err\n}', 1, ['os.ReadFile']),
         files: { 'go.mod': SVC_GO_MOD } },
+      { ...hit('Go: a type switch alias or a select receive named like a package shadows it only inside its own cases', 'shadow.go',
+        'package main\n\nimport "io/ioutil"\n\ntype reader struct{}\n\nfunc (reader) ReadFile(p string) ([]byte, error) { return nil, nil }\n\n'
+        + 'func viaSwitch(x any) {\n\tswitch ioutil := x.(type) {\n\tcase reader:\n\t\t_, _ = ioutil.ReadFile("a")\n\t}\n}\n\n'
+        + 'func viaSelect(ch chan reader) {\n\tselect {\n\tcase ioutil := <-ch:\n\t\t_, _ = ioutil.ReadFile("b")\n\tdefault:\n\t\t_, _ = ioutil.ReadFile("c")\n\t}\n}', 1, ['os.ReadFile']) },
       { ...hit('Go: a package imported as yaml.v3 or go-sqlite3 is called by its package name', 'cmd/main.go',
         'package main\n\nimport (\n\t"example.com/svc/go-sqlite3"\n\t"example.com/svc/yaml.v3"\n)\n\nfunc main() {\n\t_ = yaml.Parse("a")\n\t_ = sqlite3.Open("a")\n}', 2, ['use Decode.', 'use OpenDB.']),
         files: {

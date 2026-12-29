@@ -224,7 +224,8 @@ function boundPromiseFunction(declarator: ASTNode): { name: ASTNode; call: ASTNo
 
 /**
  * The names a file exports: `export const f = …`, `export function f`,
- * `export { f, g as h }`, and CommonJS `module.exports = { f }` /
+ * `export { f, g as h }`, any name an export statement's value reaches
+ * (`export const api = { load }`, `export default { load: load }`), and CommonJS `module.exports = { f }` /
  * `exports.f =`. (`export default f` is a use of `f` that is not a discarded
  * call, which already keeps it from being excused.)
  * Their callers include other files, so how this file uses them proves nothing
@@ -245,6 +246,7 @@ function exportedNames(root: ASTNode, source: string): Set<string> {
           const local = n.children?.find((c) => c.type === 'identifier');
           if (local) out.add(nodeText(source, local));
         }
+        if (n.type === 'shorthand_property_identifier' || n.type === 'identifier') out.add(nodeText(source, n));
       }
     } else if (/^\s*(?:module\.)?exports\b/.test(text)) {
       for (const m of text.matchAll(/[A-Za-z_$][\w$]*/g)) out.add(m[0]);
@@ -311,8 +313,10 @@ export function findDroppedErrors(root: ASTNode, source: string): DroppedError[]
           for (const arg of waitUntilArguments(n, source)) discarded.add(arg);
           // Outer calls are visited first, so whether this call's own value is
           // discarded is already known when its parts are reached.
+          // Only when the chain's own result is discarded too: `return write().catch(() => null)
+          // .then(() => true)` reads it, and reports a failed write as success.
           const ignored = thenIgnoringValue(n, source);
-          if (ignored) discarded.add(ignored);
+          if (ignored && discarded.has(n)) discarded.add(ignored);
           if (discarded.has(n)) for (const p of combinedPromises(n, source)) discarded.add(p);
           const callee = n.children?.[0];
           if (callee?.type === 'identifier') calledAs.set(callee, n);

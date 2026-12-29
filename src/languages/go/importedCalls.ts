@@ -34,8 +34,9 @@ interface LocalName { name: string; from: number; to: number }
 
 /** The nodes whose leading identifiers declare locals: parameters, `:=`, `var`/`const` specs, `range` variables. */
 const DECLARING = new Set(['parameter_declaration', 'variadic_parameter_declaration', 'short_var_declaration', 'range_clause', 'var_spec', 'const_spec']);
-/** The nodes that bound a local's scope: a block, and the statements whose header declares (`for`, `if`, `switch`). */
-const SCOPES = new Set(['block', 'for_statement', 'if_statement', 'expression_switch_statement', 'type_switch_statement', 'select_statement']);
+/** The nodes that bound a local's scope: a block, the statements whose header declares (`for`, `if`, `switch`), and a case clause (its body is no block). */
+const SCOPES = new Set(['block', 'for_statement', 'if_statement', 'expression_switch_statement', 'type_switch_statement', 'select_statement',
+  'expression_case', 'type_case', 'default_case', 'communication_case']);
 const FUNCTION_SCOPES = new Set([...FUNCTION_TYPES, 'func_literal']);
 
 /** The innermost ancestor of one of `types`, or undefined. */
@@ -50,12 +51,24 @@ function innermost(ancestors: readonly ASTNode[], types: ReadonlySet<string>): A
  * innermost block (or `for`/`if`/`switch` header) holding it, and a parameter
  * or named result over its function's body only, so `func get(url *url.URL)`
  * still names the package in its signature. Inside that span a local named
- * like an imported package (`for _, url := range urls`) shadows it.
+ * like an imported package (`for _, url := range urls`) shadows it. A type
+ * switch's alias (`switch ioutil := x.(type)`) is in scope over every case, and
+ * a `select` receive's (`case ioutil := <-ch:`) over its own case.
  */
 function localNames(root: ASTNode, source: string): LocalName[] {
   const out: LocalName[] = [];
   const ancestors: ASTNode[] = [];
+  const declared = (ids: readonly ASTNode[], from: number, scope: ASTNode | undefined): void => {
+    if (scope) for (const id of ids) if (id.type === 'identifier') out.push({ name: nodeText(source, id), from, to: scope.range[1] });
+  };
   const walk = (n: ASTNode): void => {
+    // The names opening a type switch or a receive: an alias `:=` declares, or (a receive) an
+    // assignment `x = <-ch`, whose target is a local already, since no variable can share an
+    // imported package's name; either way the name is not the package there.
+    const left = n.children?.[0];
+    if ((n.type === 'type_switch_statement' || n.type === 'receive_statement') && left?.type === 'expression_list') {
+      declared(left.children ?? [], left.range[1], n.type === 'type_switch_statement' ? n : innermost(ancestors, SCOPES));
+    }
     if (DECLARING.has(n.type)) {
       const left = n.type === 'short_var_declaration' || n.type === 'range_clause' ? n.children?.[0] : n;
       const ids = left?.type === 'expression_list' ? left.children ?? [] : left === n ? (n.children ?? []).filter((c) => c.type === 'identifier') : left ? [left] : [];
