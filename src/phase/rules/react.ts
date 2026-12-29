@@ -279,12 +279,18 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
   // rebuilt against it. Final maps never depend on which file an audit reaches first.
   const maps = new Map<string, Map<string, Declared>>();
   const depthOf = new Map<string, number>();
-  const provisional = new Map<string, Map<string, Declared>>();
+  // A provisional map, with the shallowest unfinished module it read: a reader inherits that.
+  const provisional = new Map<string, { map: Map<string, Declared>; reach: number }>();
   const provisionalOrder: string[] = [];
   let reach = Infinity; // the shallowest unfinished module the current build has read
   const exportMap = (file: string): Map<string, Declared> => {
-    const known = maps.get(file) ?? provisional.get(file);
-    if (known) return known;
+    const final = maps.get(file);
+    if (final) return final;
+    const pending = provisional.get(file);
+    if (pending) {
+      reach = Math.min(reach, pending.reach);
+      return pending.map;
+    }
     const onStack = depthOf.get(file);
     if (onStack !== undefined) {
       reach = Math.min(reach, onStack);
@@ -336,7 +342,7 @@ function withResolvedImports(results: ComponentScanResult[], exportSymbols: read
       for (const f of provisionalOrder.splice(provisionalFrom)) provisional.delete(f);
       reach = outerReach;
     } else {
-      provisional.set(file, out);
+      provisional.set(file, { map: out, reach });
       provisionalOrder.push(file);
       reach = Math.min(outerReach, reach);
     }

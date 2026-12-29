@@ -7,6 +7,7 @@
  * `provenance.ts` folds — so this module must not import `handleIdentification`
  * (that import made the two modules a cycle).
  */
+import { getRawNode } from '../tree-sitter/rawNode.js';
 import { walkAST, walkASTNodes, walkASTNodesWithState } from '../astWalk.js';
 import type { AST, LanguageAdapter, ASTNode } from '../types.js';
 import { DB_PACKAGES, handleTypesForPackage } from './tsEcosystem.js';
@@ -805,7 +806,10 @@ export function extractTsWithinFileProvenance(
     wrapperClasses.push({ name, classCalls });
   }
 
-  return { seeds, bindings, localFunctions, propagationRules, wrapperFunctions, wrapperClasses, returningFunctions, interfaceFields };
+  // A top-level import or export statement (`export {}` included) makes the file a module.
+  const isModule = (getRawNode(ast.root)?.namedChildren ?? []).some((c) => c.type === 'import_statement' || c.type === 'export_statement');
+
+  return { seeds, bindings, localFunctions, propagationRules, wrapperFunctions, wrapperClasses, returningFunctions, interfaceFields, isModule };
 }
 
 // ── Reverse assignment graph (receiver inference, R2) ────────────────────────

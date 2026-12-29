@@ -1,0 +1,77 @@
+/**
+ * A Workers handler's `env: Env` resolves through an ambient declaration file
+ * (wrangler's worker-configuration.d.ts) only when that file is a global script:
+ * a top-level export or import makes it a module, whose `Env` is module-scoped.
+ * An `export` inside `declare module 'x' {}` or a namespace belongs to that
+ * module or namespace, not to the file, so it leaves the file a script.
+ * Hermetic: in-memory project.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runAudit } from '../../auditRunner.js';
+import { initializeLanguages } from '../../languages/index.js';
+import { initParsers } from '../../languages/tree-sitter/parser.js';
+
+type Violation = { rule?: string; file: string; line: number };
+const dirs: string[] = [];
+beforeAll(async () => {
+  initializeLanguages();
+  await initParsers();
+});
+afterAll(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
+
+const HANDLER = `/** The worker. */
+export default {
+  /** Fetch. @param request - req. @param env - bindings. @returns rows. */
+  async fetch(request: Request, env: Env) {
+    const id = new URL(request.url).searchParams.get('id');
+    return Response.json(await env.DB.prepare(\`SELECT * FROM users WHERE id = \${id}\`).all());
+  },
+};
+`;
+const ENV = 'interface Env {\n  DB: D1Database;\n}\n';
+
+/**
+ * Audit a Workers project whose worker-configuration.d.ts is `ENV` plus `extra`.
+ * @param extra - What the declaration file holds beside `interface Env`.
+ * @returns Whether src/index.ts's interpolated query is reported as SQL injection.
+ */
+async function injectionFound(extra: string): Promise<boolean> {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ca-ambient-')));
+  dirs.push(dir);
+  mkdirSync(join(dir, 'src'));
+  // The workers types make `D1Database` a database handle.
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'w', type: 'module', devDependencies: { '@cloudflare/workers-types': '4.0.0' } }));
+  writeFileSync(join(dir, 'worker-configuration.d.ts'), `${ENV}${extra}`);
+  writeFileSync(join(dir, 'src/index.ts'), HANDLER);
+  const result = await runAudit({ projectRoot: dir } as never);
+  return Object.values((result as { analyzerResults?: Record<string, { violations?: Violation[] }> }).analyzerResults ?? {})
+    .flatMap((a) => a.violations ?? [])
+    .some((v) => v.file.endsWith('src/index.ts') && v.rule === 'sql-injection-risk');
+}
+
+describe('an ambient declaration file', () => {
+  it.each([
+    ['nothing else', ''],
+    ['a declare module with exports', "declare module 'cloudflare:workers' {\n  export function waitUntil(p: Promise<unknown>): void;\n  export default function init(): void;\n  export abstract class Entry {}\n}\n"],
+    ['a declare namespace with exports', 'declare namespace Cloudflare {\n  export function helper(): void;\n  export const version: string;\n}\n'],
+  ])('is a script with %s: Env is ambient and the query is a database call', async (_label, extra) => {
+    expect(await injectionFound(extra)).toBe(true);
+  }, 60_000);
+
+  it.each([
+    ['export const', 'export const version = 1;\n'],
+    ['export =', 'declare const bindings: Env;\nexport = bindings;\n'],
+    ['export import', 'declare namespace Lib {\n  const v: number;\n}\nexport import V = Lib.v;\n'],
+    ['export module', 'export module Mod {}\n'],
+    // No name, but a module all the same.
+    ['export {}', 'export {};\n'],
+    ['a type-only import', "import type { Fetcher } from '@cloudflare/workers-types';\n"],
+  ])('is a module with %s: its Env is not ambient', async (_label, extra) => {
+    expect(await injectionFound(extra)).toBe(false);
+  }, 60_000);
+});

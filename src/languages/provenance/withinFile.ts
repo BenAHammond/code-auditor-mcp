@@ -112,6 +112,7 @@ export function extractWithinFileProvenance(file: ReaderFile): WithinFileProvena
               fields: [...fields.entries()].map(([field, typeText]) => ({ name: field, typeText })),
             }),
           ),
+          ...(extract.projection.isModule ? { isModule: true as const } : {}),
         },
       },
     ];

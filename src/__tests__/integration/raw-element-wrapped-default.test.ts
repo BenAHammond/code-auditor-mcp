@@ -163,6 +163,22 @@ describe('raw-element through barrels that cycle, collide or wrap an imported co
     expect(found.every((v) => v.message.includes(`${home}/Button.tsx, rendered in 3 files`))).toBe(true);
   }, 120_000);
 
+  // a ⇄ p, and q reads p: built from a, p is provisional while q reads it, so q must not be
+  // finished without a's names either.
+  it('follows a three-barrel export * cycle read through a barrel outside the first one built', async () => {
+    const found = await rawElementFindings({
+      'src/a/Button.tsx': button('ui'),
+      'src/a/index.ts': "export * from '../p';\nexport * from '../q';\nexport * from './Button';\n",
+      'src/p/index.ts': "export * from '../a';\n",
+      'src/q/index.ts': "export * from '../p';\n",
+      ...DOCS,
+      ...users("import { Button } from './q';"),
+      ...RAW_BUTTONS,
+    });
+    expect(found).toHaveLength(7);
+    expect(found.every((v) => v.message.includes('a/Button.tsx, rendered in 3 files'))).toBe(true);
+  }, 120_000);
+
   it('treats a name two export * provide as ambiguous: it reaches neither', async () => {
     const found = await rawElementFindings({
       'src/a/Button.tsx': button('a'),

@@ -21,9 +21,12 @@ const EXPORT_DECLARATION_TYPES = new Set([
   'interface_declaration',
   'enum_declaration',
   'type_alias_declaration',
-  // `export function f(): void;` (an overload or a .d.ts signature) and `export namespace N {}`.
+  // `export function f(): void;` (an overload or a .d.ts signature), `export namespace N {}`,
+  // `export module M {}` and `export import A = B.C`.
   'function_signature',
   'internal_module',
+  'module',
+  'import_alias',
   // `export declare …`: the declaration inside.
   'ambient_declaration',
 ]);
@@ -46,8 +49,14 @@ function declaredNames(decl: SyntaxNode): string[] {
         return name ? bindingNames(name) : [];
       });
   }
+  if (decl.type === 'import_alias') {
+    const alias = decl.namedChildren[0];
+    return alias?.type === 'identifier' ? [alias.text] : [];
+  }
   const name = decl.childForFieldName('name');
-  return name ? [name.text] : [];
+  // `namespace A.B {}` exports A; `declare module 'x' {}` names no binding.
+  if (name?.type === 'nested_identifier') return name.namedChildren[0]?.type === 'identifier' ? [name.namedChildren[0].text] : [];
+  return name && name.type !== 'string' ? [name.text] : [];
 }
 
 /** The identifiers a binding pattern introduces (`{ a, b: c, d = 1, ...r }`, `[e, [f]]`). */
@@ -179,7 +188,10 @@ export function collectExports(
   sourceCode: string,
 ): Array<{ name: string; source?: string; isDefault: boolean; exported?: string; wraps?: string[] }> {
   const out: Array<{ name: string; source?: string; isDefault: boolean; exported?: string; wraps?: string[] }> = [];
-  const stmts = adapter.findNodes(ast, { type: 'export_statement' });
+  // Only the file's own statements: an `export` inside `declare module 'x' {}` or a namespace
+  // exports from that module or namespace, not from this file.
+  const stmts = adapter.findNodes(ast, { type: 'export_statement' }).filter((s) => getRawNode(s)?.parent?.type === 'program');
+  const declared = new Set<string>();
 
   for (const stmt of stmts) {
     const children = adapter.getChildren(stmt);
@@ -203,18 +215,31 @@ export function collectExports(
     }
 
     // A declaration wrapped by export.
-    const decl = getRawNode(stmt)?.namedChildren.find((c) => EXPORT_DECLARATION_TYPES.has(c.type));
+    const raw = getRawNode(stmt);
+    const decl = raw?.namedChildren.find((c) => EXPORT_DECLARATION_TYPES.has(c.type));
     if (decl) {
       const names = declaredNames(decl);
       // An overload's signatures and its implementation export one name.
-      for (const name of names) if (!out.some((e) => e.name === name && e.source === source && e.isDefault === isDefault)) out.push({ name, source, isDefault });
+      for (const name of names) {
+        const key = `${isDefault}\0${name}`;
+        if (declared.has(key)) continue;
+        declared.add(key);
+        out.push({ name, source, isDefault });
+      }
       if (names.length === 0 && isDefault) out.push({ name: ANONYMOUS_DEFAULT, source, isDefault: true });
+      continue;
+    }
+
+    // `export = x` is the module's default (what `import x from` reads under interop).
+    if (raw?.children.some((c) => c.type === '=')) {
+      const value = raw.namedChildren[0];
+      out.push({ name: value?.type === 'identifier' ? value.text : ANONYMOUS_DEFAULT, source, isDefault: true });
       continue;
     }
 
     // `export default <expression>` (no declaration).
     if (isDefault) {
-      const value = getRawNode(stmt)?.childForFieldName?.('value');
+      const value = raw?.childForFieldName('value');
       // Every default is recorded, `*default*` when nothing names it: a default that exists is never
       // mistaken for one that was not seen.
       const binding = value ? defaultBinding(value) : {};

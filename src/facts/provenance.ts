@@ -146,6 +146,8 @@ export type FileScopedProvenanceProjection = {
   readonly wrapperClasses: readonly { readonly name: string; readonly classCalls: readonly ClassCall[] }[];
   readonly returningFunctions: readonly { readonly name: string; readonly returnExprs: readonly ExpressionDescriptor[] }[];
   readonly interfaceFields: readonly InterfaceFieldFact[];
+  /** Present when the file is a module (a top-level `import` or `export`, `export {}` included). */
+  readonly isModule?: true;
 };
 
 /**

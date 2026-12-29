@@ -368,11 +368,12 @@ export function computeReceiverProvenance(
  * `worker-configuration.d.ts` (wrangler-generated, no import/export) even though
  * the handler file itself never declares `interface Env`.
  *
- * The `import-specifiers`/`export-symbols` facts are the two halves of the
- * script/module discriminant: a file that appears in *either* is a module, whose
- * declarations are module-scoped and must never leak into the ambient map (that
- * would be a guessed clean, the exact failure this project pins against). Only a
- * file in *neither* is a global script, and only its `interfaceFields` contribute.
+ * A file is a module when its within-file fact says so (any top-level `import`
+ * or `export`, `export {}` included) or it appears in the `import-specifiers` or
+ * `export-symbols` facts. A module's declarations are module-scoped and must
+ * never leak into the ambient map (that would be a guessed clean, the exact
+ * failure this project pins against). Only a global script's `interfaceFields`
+ * contribute.
  *
  * @param withinFacts the `within-file-provenance` facts (one per code file)
  * @param importFacts the `import-specifiers` facts (one per import statement)
@@ -392,7 +393,7 @@ export function computeAmbientInterfaceFields(
   const out = new Map<string, ReadonlyMap<string, string>>();
   for (const fact of withinFacts) {
     const fileScoped = fileScopedProjection(fact);
-    if (!fileScoped || moduleFiles.has(fact.file)) continue;
+    if (!fileScoped || fileScoped.isModule || moduleFiles.has(fact.file)) continue;
     for (const iface of fileScoped.interfaceFields) {
       if (out.has(iface.name)) continue; // first-wins across the corpus
       out.set(iface.name, new Map(iface.fields.map((f) => [f.name, f.typeText])));

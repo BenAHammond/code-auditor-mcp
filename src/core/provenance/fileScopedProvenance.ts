@@ -178,6 +178,9 @@ export interface FileScopedProvenanceExtract {
    * (Spec 70 decision B3). Absent for Go.
    */
   readonly interfaceFields?: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  /** Whether the file is a module: a top-level `import` or `export`, `export {}` included. A
+   *  module's interfaces are its own; only a global script's are ambient. */
+  readonly isModule?: boolean;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

@@ -7,6 +7,7 @@ import { walkASTNodes } from '../astWalk.js';
 import type { ReaderFile } from '../readerFile.js';
 import type { ASTNode } from '../types.js';
 import { getRawNode } from '../tree-sitter/rawNode.js';
+import type { SyntaxNode } from '../tree-sitter/syntaxTree.js';
 import { countNodeTypes, type SyntaxCount } from '../syntaxCounts.js';
 
 /** file-symbols — count function-like, class, and interface declaration nodes
@@ -49,7 +50,7 @@ export function countExportForm(file: ReaderFile): number {
   }).length;
 }
 
-/** The declaration node types `collectExports` (receiverResolution.ts) treats as
+/** The declaration node types `collectExports` (exportCollection.ts) treats as
  *  a declaration wrapped by `export`. Kept here (not imported) so the oracle is
  *  an independent count, not the producer's own `EXPORT_DECLARATION_TYPES`. */
 const EXPORT_DECLARATION_TYPES = new Set([
@@ -62,7 +63,31 @@ const EXPORT_DECLARATION_TYPES = new Set([
   'interface_declaration',
   'enum_declaration',
   'type_alias_declaration',
+  'function_signature',
+  'internal_module',
+  'module',
+  'import_alias',
+  'ambient_declaration',
 ]);
+
+/** A lower bound on the names an exported declaration binds: one per declarator
+ *  named by an identifier (a destructuring pattern counts none), the declaration
+ *  inside `declare …`, else one when it carries an identifier name. */
+function declarationNames(decl: SyntaxNode): string[] {
+  if (decl.type === 'ambient_declaration') {
+    const inner = decl.namedChildren.find((c) => EXPORT_DECLARATION_TYPES.has(c.type));
+    return inner ? declarationNames(inner) : [];
+  }
+  if (decl.type === 'lexical_declaration' || decl.type === 'variable_declaration') {
+    return decl.namedChildren.flatMap((c) => {
+      const name = c.type === 'variable_declarator' ? c.childForFieldName('name') : null;
+      return name?.type === 'identifier' ? [name.text] : [];
+    });
+  }
+  if (decl.type === 'import_alias') return decl.namedChildren[0]?.type === 'identifier' ? [decl.namedChildren[0].text] : [];
+  const name = decl.childForFieldName('name');
+  return name && (name.type === 'identifier' || name.type === 'type_identifier') ? [name.text] : [];
+}
 
 /** Iterate an AST subtree (inclusive) for nodes matching a predicate — the
  *  `collectNodes` walk the producer uses, re-declared so the oracle does not
@@ -127,7 +152,9 @@ function unquoteText(text: string): string {
 }
 
 /** export-symbols — count the exported names the producer emits, mirroring
- *  `collectExports` (one fragment per named / default / star-reexported name).
+ *  `collectExports` (one fragment per named / default / star-reexported name,
+ *  over the file's own top-level statements: an `export` inside `declare module`
+ *  or a namespace is not the file's).
  *  A raw `export_statement` count is neither an upper nor a lower bound here: it
  *  under-counts multi-name `export { a, b, c }` (one statement, three names) and
  *  over-counts the empty `export {}` (one statement, zero names). So this counts
@@ -142,10 +169,12 @@ export function countExportSymbols(file: ReaderFile): number {
   const astFile = file;
   const { ast, adapter, source } = astFile;
   let n = 0;
-  const stmts = adapter.findNodes(ast, { type: 'export_statement' });
+  const stmts = adapter.findNodes(ast, { type: 'export_statement' }).filter((s) => getRawNode(s)?.parent?.type === 'program');
+  const declared = new Set<string>();
 
   for (const stmt of stmts) {
     const children = adapter.getChildren(stmt);
+    const raw = getRawNode(stmt);
     const isDefault = children.some(
       (c) => c.type === 'default' || adapter.getNodeText(c, source) === 'default',
     );
@@ -160,18 +189,25 @@ export function countExportSymbols(file: ReaderFile): number {
       if (id) n++;
     }
 
-    // A declaration wrapped by export (its name counts once; then no default/star).
-    const decl = children.find((c) => EXPORT_DECLARATION_TYPES.has(c.type));
+    // A declaration wrapped by export: each name it binds, once (overloads share one); then no default/star.
+    const decl = raw?.namedChildren.find((c) => EXPORT_DECLARATION_TYPES.has(c.type));
     if (decl) {
-      if (adapter.getNodeName(decl)) n++;
+      const names = declarationNames(decl);
+      for (const name of names) {
+        if (declared.has(`${isDefault}\0${name}`)) continue;
+        declared.add(`${isDefault}\0${name}`);
+        n++;
+      }
+      if (names.length === 0 && isDefault) n++;
       continue;
     }
 
-    // `export default <identifier>` (no declaration).
-    if (isDefault) {
-      const value = children.find((c) => c.type === 'identifier');
-      if (value) n++;
+    // `export = x` and `export default <expression>`: one default each.
+    if (raw?.children.some((c) => c.type === '=')) {
+      n++;
+      continue;
     }
+    if (isDefault && raw?.childForFieldName('value')) n++;
 
     // `export * from '…'`.
     const star = children.some((c) => adapter.getNodeText(c, source) === '*');
