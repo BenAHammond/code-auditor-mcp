@@ -7,7 +7,10 @@
  * - an ECMAScript `#private` method is not public API;
  * - a doc in any script says something, and so does TSDoc's block `@inheritDoc`;
  * - a Go doc opening with its function's name (`// TODO returns …` on `func TODO`) is no placeholder;
- * - a comment that says nothing is to be replaced, not added to.
+ * - a comment that says nothing is to be replaced, not added to;
+ * - a placeholder's wrapped continuation says nothing, a sentence after it (even one
+ *   opening with `` `id` ``) still does;
+ * - a documentation rule turned off in config reports that, not "clean".
  *
  * Integration suite: a real audit of a temporary project.
  */
@@ -76,6 +79,16 @@ const FILES = {
     '  save(): void {}',
     '  /** TODO */',
     '  load(): void {}',
+    '  /**',
+    '   * TODO: rewrite',
+    '   * `key` must be non-empty.',
+    '   */',
+    '  check(key: string): void {}',
+    '  /**',
+    '   * TODO: describe how the',
+    '   * cache is warmed',
+    '   */',
+    '  warm(): void {}',
     '}',
     '',
   ].join('\n'),
@@ -137,4 +150,43 @@ describe('documentation rules on TypeScript forms', () => {
     expect(load.suggestion).toContain('Replace the comment above line');
     expect(load.suggestion).not.toContain('Insert above');
   });
+});
+
+describe('a placeholder line and what follows it', () => {
+  let docFindings: Violation[];
+  beforeAll(async () => {
+    docFindings = (await auditFiles(FILES)).findings(/^method-documentation$/);
+  }, 120_000);
+  const named = (name: string): Violation[] => docFindings.filter((v) => v.message.includes(`'${name}'`));
+
+  it('keeps a sentence after a placeholder, though it opens with a code span', () => {
+    expect(named('Mem.check')).toEqual([]);
+  });
+
+  it('still drops the placeholder\'s wrapped continuation', () => {
+    expect(named('Mem.warm').map((v) => v.message)).toEqual([expect.stringContaining('says nothing')]);
+  });
+});
+
+describe('a documentation rule turned off in config', () => {
+  /** The coverage state and reason of each documentation rule, after an audit with these settings. */
+  async function coverageWith(documentation: Record<string, unknown>) {
+    const { result } = await auditFiles(FILES, { analyzerConfigs: { documentation } });
+    return new Map((result.metadata.coverage ?? []).map((c) => [c.ruleId, c]));
+  }
+
+  it('reports function and method documentation as turned off, not clean, when requireFunctionDocs is false', async () => {
+    const coverage = await coverageWith({ requireFunctionDocs: false });
+    for (const rule of ['function-documentation', 'method-documentation']) {
+      expect(coverage.get(rule)).toMatchObject({ state: 'notApplicable', reason: expect.stringContaining('requireFunctionDocs is false') });
+    }
+    // The other documentation rules still run.
+    expect(coverage.get('class-documentation')?.state).not.toBe('notApplicable');
+  }, 120_000);
+
+  it('reports class documentation as turned off when requireClassDocs is false', async () => {
+    const coverage = await coverageWith({ requireClassDocs: false });
+    expect(coverage.get('class-documentation')).toMatchObject({ state: 'notApplicable', reason: expect.stringContaining('requireClassDocs is false') });
+    expect(coverage.get('function-documentation')?.state).toBe('fired');
+  }, 120_000);
 });

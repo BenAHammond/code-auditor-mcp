@@ -1020,6 +1020,11 @@ export interface RuleDefinition<N extends Needs> {
    *  where a project asks for it, and reports `notApplicable` (naming the key)
    *  everywhere else — and the facts only it reads are not built. */
   readonly enabledBy?: ThresholdKey;
+  /** A rule's off switch: the threshold key a project sets to `false` to turn
+   *  the rule off (`requireFunctionDocs`). The rule then does not run, and
+   *  reports `notApplicable` naming the key, not `clean`: a rule that was
+   *  turned off has judged nothing. */
+  readonly disabledBy?: ThresholdKey;
   /** An edit-scoped rule judges the lines an edit adds, not the file: in a
    *  `changed` audit its findings are kept only on lines the edit added against
    *  the base commit, and where there is no edit to measure (a full audit, or no

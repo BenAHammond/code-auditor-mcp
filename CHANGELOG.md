@@ -18,6 +18,9 @@ The `feat/eval-precision` batch: one language-neutral analysis core, a round of 
 
 ### Fixed
 
+- A documentation rule turned off in config (`requireFunctionDocs: false` for `function-documentation` and `method-documentation`, `requireClassDocs: false` for `class-documentation`) reports `notApplicable` naming the setting. It reported `clean`, as if it had judged every function and found nothing. Rules declare such a switch with `disabledBy`.
+- A doc comment with a placeholder line keeps the sentence after it when that sentence opens with a code span, quote or digit (`` `id` must be non-empty. ``). Only a line opening in lowercase continues the placeholder.
+
 - Function index rows keep their signatures: each TypeScript and Go function's parameters (name, declared type, optional, default) and its declared return type. Every row was stored with no parameters and no return type, so search results and `search definition` showed none. A TypeScript parameter with a default (`c = 2`) now reads as optional.
 
 - Search applies excluded terms (`-word`) and a call's `filters` before it pages. They ran after LIMIT/OFFSET, so a page came back short or empty while later functions matched, and `totalCount` counted functions they drop.

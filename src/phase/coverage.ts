@@ -123,6 +123,8 @@ export function deriveCoverage(input: CoverageInput): RuleCoverage[] {
             : `rule "${rule.id}" judges the lines an edit adds, not whole files: it runs in a changed audit, not a full audit`)
           : rule.enabledBy
           ? `rule "${rule.id}" is opt-in: set analyzerConfigs["${rule.analyzer}"].${rule.enabledBy} in .codeauditor.json to run it`
+          : rule.disabledBy
+          ? `rule "${rule.id}" is turned off: analyzerConfigs["${rule.analyzer}"].${rule.disabledBy} is false, so nothing was judged`
           : `rule "${rule.id}" not enabled`,
       } as RuleCoverage;
     }

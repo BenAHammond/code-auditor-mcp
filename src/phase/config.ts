@@ -46,7 +46,8 @@ export function resolvePhaseThresholds(
 
 /**
  * The rules this run enables: every migrated rule, less each opt-in rule
- * (`enabledBy`) whose switch the resolved thresholds do not carry.
+ * (`enabledBy`) whose switch the resolved thresholds do not carry, and each
+ * rule whose off switch (`disabledBy`) they set to `false`.
  *
  * Edit-scoped rules (`judgesEdits`) run only when the run has an edit to judge;
  * whole-repository rules (`judgesWholeRepository`) only when the run is not scoped.
@@ -60,6 +61,7 @@ export function enabledPhaseRules(thresholds: ReadonlyMap<string, ThresholdValue
   return new Set(
     MIGRATED_RULES
       .filter((rule) => !rule.enabledBy || thresholds.get(rule.id)?.[rule.enabledBy] != null)
+      .filter((rule) => !rule.disabledBy || thresholds.get(rule.id)?.[rule.disabledBy] !== false)
       .filter((rule) => !rule.judgesEdits || editJudged)
       .filter((rule) => !rule.judgesWholeRepository || !scoped)
       .map((rule) => rule.id),

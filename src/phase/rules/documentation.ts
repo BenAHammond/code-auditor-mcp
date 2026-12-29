@@ -158,6 +158,7 @@ function findings(rule: (typeof DOC_RULES)[keyof typeof DOC_RULES], issues: read
 
 const functionDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
   id: 'function-documentation', analyzer: 'documentation', needs: SYMBOL_DOC_NEEDS, severity: 'high',
+  disabledBy: 'requireFunctionDocs',
   ...registryFields('function-documentation'),
   analyze: (ctx) => findings(DOC_RULES['function-documentation'],
     undocumentedFunctions(ctx.facts['file-symbols'], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds, ctx.projectRoot))),
@@ -177,6 +178,7 @@ const returnDocumentation: RuleDefinition<typeof DOC_TAG_NEEDS> = {
 
 const classDocumentation: RuleDefinition<typeof TYPE_DOC_NEEDS> = {
   id: 'class-documentation', analyzer: 'documentation', needs: TYPE_DOC_NEEDS, severity: 'high',
+  disabledBy: 'requireClassDocs',
   ...registryFields('class-documentation'),
   analyze: (ctx) => findings(DOC_RULES['class-documentation'],
     undocumentedTypes(ctx.facts['file-symbols'] ?? [], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds, ctx.projectRoot))),
@@ -191,6 +193,8 @@ const valueDocumentation: RuleDefinition<typeof VALUE_DOC_NEEDS> = {
 
 const methodDocumentation: RuleDefinition<typeof SYMBOL_DOC_NEEDS> = {
   id: 'method-documentation', analyzer: 'documentation', needs: SYMBOL_DOC_NEEDS, severity: 'high',
+  // Methods follow the function switch (core/documentation undocumentedMethods).
+  disabledBy: 'requireFunctionDocs',
   ...registryFields('method-documentation'),
   analyze: (ctx) => findings(DOC_RULES['method-documentation'],
     undocumentedMethods(ctx.facts['file-symbols'], ctx.facts['declaration-docs'] ?? [], resolveConfig(ctx.thresholds, ctx.projectRoot),

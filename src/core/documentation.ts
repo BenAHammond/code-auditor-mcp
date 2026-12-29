@@ -132,8 +132,9 @@ const isPlaceholderLine = (line: string, name?: string): boolean =>
 const INHERIT_BLOCK = /(?:^|[\s*])@inheritDoc\b/i;
 /** A line that ends a sentence: what follows it starts afresh. */
 const ENDS_SENTENCE = /[.?!;]$/;
-/** A line opening with a capital starts a sentence of its own, so a placeholder before it has ended. */
-const STARTS_SENTENCE = /^[A-Z]/;
+/** A placeholder's wrapped continuation runs on mid-sentence, so it opens with a lowercase
+ *  letter; any other line (a capital, `` `id` ``, a quote, a digit) starts afresh. */
+const CONTINUES_SENTENCE = /^\p{Ll}/u;
 
 const DOC_STOP_WORDS = new Set([
   'the', 'a', 'an', 'this', 'that', 'these', 'those', 'and', 'or', 'of', 'to',
@@ -157,7 +158,7 @@ export function isSubstantiveDoc(doc: string, name?: string): boolean {
   let inPlaceholder = false;
   for (const raw of doc.replace(/\/\*\*?|\*\//g, ' ').split('\n')) {
     const line = raw.replace(/^\s*(\/\/+|\*+)?\s?/, '').trim();
-    if (!line || line.startsWith('@') || STARTS_SENTENCE.test(line)) inPlaceholder = false;
+    if (!line || line.startsWith('@') || !CONTINUES_SENTENCE.test(line)) inPlaceholder = false;
     if (line && isPlaceholderLine(line, name)) inPlaceholder = true;
     if (line && !inPlaceholder) kept.push(line);
     if (inPlaceholder && ENDS_SENTENCE.test(line)) inPlaceholder = false;
@@ -420,7 +421,7 @@ export function undocumentedFunctions(
   declarations: readonly DeclarationDocFact[],
   cfg: DocumentationConfig,
 ): DocIssue[] {
-  if (!cfg.requireFunctionDocs) return [];
+  // Turned off by requireFunctionDocs: false through the rule's `disabledBy`, which reports it.
   const out: DocIssue[] = [];
   for (const s of symbols) {
     if (s.kind !== 'function') continue;
@@ -459,7 +460,7 @@ export function undocumentedTypes(
   declarations: readonly DeclarationDocFact[],
   cfg: DocumentationConfig,
 ): DocIssue[] {
-  if (!cfg.requireClassDocs) return [];
+  // Turned off by requireClassDocs: false through the rule's `disabledBy`, which reports it.
   const out: DocIssue[] = [];
   for (const s of symbols) {
     if (s.kind !== 'class') continue;
@@ -615,8 +616,7 @@ export function undocumentedMethods(
   cfg: DocumentationConfig,
   interfaceDocumented: (file: string) => InterfaceDocumentedMethods | undefined = () => undefined,
 ): DocIssue[] {
-  // Gated by requireFunctionDocs, not requireClassDocs.
-  if (!cfg.requireFunctionDocs) return [];
+  // Turned off by requireFunctionDocs (not requireClassDocs) through the rule's `disabledBy`.
   const methodsOf = methodNamesByType(symbols);
   const documentedByInterface = (file: string, typeKey: string, name: string, parameters: number): boolean => {
     const sets = interfaceDocumented(file);
