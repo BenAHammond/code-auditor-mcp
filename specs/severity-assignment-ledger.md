@@ -24,7 +24,7 @@ Checked by `src/analyzers/__tests__/registry-ledger-membership.test.ts`:
   ladder (`CoverageDiagnostic.kind`): `config-error` and `engine-error`
   (invariants) and `styles/undefined-class-disabled` (styles).
 - No severity is emitted outside the registry. `missing-schemas` went with the
-  unused legacy `UniversalSchemaAnalyzer` (5.8.0); `reserved-word` was removed
+  unused legacy `UniversalSchemaAnalyzer` (5.8.1); `reserved-word` was removed
   earlier (it reported only ORM accessors, whose identifiers the ORM quotes).
 
 Every live severity rule gets a row. Diagnostics are accounted for with a note
@@ -193,7 +193,7 @@ and `raw-element` is dynamic (`warning` when `componentMap` is set, else
 ## Session 7 — schema (23 live)
 
 Emit sites: `jsonSchema.ts` (JSON validation), `codeAnalysis.ts` (SQL/table
-rules). (`missing-schemas` was removed in 5.8.0 with the legacy class; `file-error` was
+rules). (`missing-schemas` was removed in 5.8.1 with the legacy class; `file-error` was
 removed in 4.1.0 — see Session 19; `stale-table-reference` was added in
 Session 16, bringing the analyzer to 24 live.)
 

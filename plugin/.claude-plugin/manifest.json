@@ -1,7 +1,7 @@
 {
-  "version": "5.8.0",
+  "version": "5.8.1",
   "files": {
-    ".claude-plugin/plugin.json": "837eb26ff8c3f1698bc72173e44835176266e8ef3c2e15ca18f5925fe055b6a5",
+    ".claude-plugin/plugin.json": "b1b74a424f2611a83bbf67e36515963ad0bfeb5fbddc9561bf29261528b617b5",
     "README.md": "b3ffc8a2c82014510d9ab3bdb65eec07dc961da02daaadd84e495e4d43f790c3",
     "hooks/hooks.json": "ad0f827dbfb8ff4b633d2138d8ff2ed60bec85fa7b48ad1235dfaefb20a01187",
     "scripts/hook-audit.sh": "46a544cab1fd9f6d0bbc932a74acb2ef8ff34dcdc7fea62ad5e8876c0ec9912e",
@@ -12,6 +12,6 @@
     "scripts/hook.mjs": "a07e9d36249ea94107c074829a291b93cf809ba0cb211153b6d0020b6ec63a0e",
     "skills/code-auditor/SKILL-RULE-KINDS.md": "11a26a3e3a94f3e42ac440ae2a39ba241100ad2b49a1f4604b5ae6d8f1c8f09a",
     "skills/code-auditor/SKILL-SEARCH.md": "95d2df4474995bc5b18e14cc55ac55fb828024541463f109239567e2aa5ab7b0",
-    "skills/code-auditor/SKILL.md": "f1c28b7fab6021620547f5c6e004f4bfc737328f2a074ed6e5155c682fff5892"
+    "skills/code-auditor/SKILL.md": "bbaad69e0aec87014bf73f843c020f5d5dc5ad7b3e32a6fc710bb0c250cd8ebb"
   }
 }
